@@ -216,6 +216,33 @@ func _rules() -> void:
 	await _steps(45)
 	_check(b.hp < 100, "attack out of a slide connects from 4 m (%.1f)" % (100 - b.hp))
 
+	# katana: quick, and at its best out of a slide
+	var ka := Gear.stats(Gear.PRESETS[5])
+	var shielded: Dictionary = Gear.PRESETS[5].duplicate()
+	shielded.offhand = 1
+	_check(ka.slide > Gear.stats(sword).slide and ka.windup < Gear.stats(shielded).windup, "katana: strong slides, slower with a shield")
+	var power := []
+	for l in Gear.PRESETS:
+		var s := Gear.stats(l)
+		power.append("%s %.0f dmg %.2f s" % [Gear.weapon_name(l), s.damage, s.windup + s.active + s.recover])
+	print("  note  ", " | ".join(power))
+	Game.leave()
+	await _steps(3)
+	fs = await _start(Gear.PRESETS[5], sword)
+	for v in get_tree().root.find_children("*", "PlayerView", true, false):
+		v.dev = ""
+	for far in [1.6, 4.2]:
+		fs[1].hp = 100
+		_put(fs[0], Vector3(-16, 0.05, 0.4 + far), 0)
+		_put(fs[1], Vector3(-16, 0.05, 0.4), 180)
+		await _steps(10)
+		if far > 3.0:
+			_press(fs[0], Dev.DODGE, Vector2(0, -1))
+			await _steps(9)
+		_press(fs[0], Dev.LIGHT, Vector2(0, -1))
+		await _steps(45)
+		_check(fs[1].hp < 95 and fs[1].hp > 50, "katana hits from %.1f m (%.1f damage)" % [far, 100 - fs[1].hp])
+
 	# chain weapons
 	for head in [4, 3, 0]:
 		Game.leave()
@@ -890,7 +917,7 @@ func _looks() -> void:
 
 
 func _moves() -> void:
-	var fs := await _start({"handle": 0, "head": 0, "material": 3, "extra": 0, "offhand": 1, "armor": 2},
+	var fs := await _start(Gear.PRESETS[5] if _args.has("katana") else {"handle": 0, "head": 0, "material": 3, "extra": 0, "offhand": 1, "armor": 2},
 		{"handle": 1, "head": 4, "material": 2, "extra": 2, "offhand": 0, "armor": 1})
 	var m: Match = Game.match_node
 	for v in m.views:

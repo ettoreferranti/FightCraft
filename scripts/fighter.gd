@@ -323,7 +323,7 @@ func strike_mods() -> Array:
 	var m: Array = {FROM_RIGHT: [1.0, 1.0, 0.0, 1.0, 0.0], FROM_LEFT: [1.0, 1.0, 0.0, 1.0, 0.0],
 		CHOP: [1.2, 0.6, 0.1, 1.1, 0.15], RISE: [0.9, 0.7, 0.0, 1.2, 0.0], THRUST: [1.0, 1.0, 0.3, 0.9, 0.0]}[dir].duplicate()
 	if slide:
-		m[0] *= 1.2
+		m[0] *= st.slide
 		m[3] *= 1.6
 	return m
 

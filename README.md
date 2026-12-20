@@ -77,6 +77,7 @@ Good to know:
   fighters lose track of you. It rests you too, so you cannot dodge until you let go.
 - Poles with a rope around them can be smashed by any weapon. The platform they hold creaks,
   then lands on whoever is below, followed by its crates.
+- The katana is quick and cuts deepest out of a slide. It wants both hands, so a shield slows it.
 - A chain makes the weapon's head swing freely. It hits where the head really is.
 - Hits from behind, and hits while falling, do extra damage.
 - Bushes hide you. Ladders and ledges up to about 2.5 m can be climbed.
