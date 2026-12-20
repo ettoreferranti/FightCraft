@@ -22,10 +22,12 @@ button, then Enter starts. If you are alone, a computer fighter joins you.
 |---|---|---|---|
 | Join / ready | Space | N | A |
 | Move | WASD | Arrows | Left stick |
+| Sprint (uses stamina) | Double-tap W | Double-tap Up | Push forward twice |
+| Sneak (hold) | C | K | LT |
 | Look | Mouse | Follows your enemy | Right stick |
 | Attack | Left click | , | RB |
 | Heavy attack | F | . | RT or Y |
-| Block | Right click | / | LB or LT |
+| Block | Right click | / | LB |
 | Jump / climb | Space | N | A |
 | Dodge | Left Shift | Right Shift | B |
 | Shove | E | M | X |
@@ -42,6 +44,7 @@ Keys are named by their position on a US keyboard.
 One computer picks **Host a network game**, the others **Join a network game**. Games
 on the same network are listed by themselves; otherwise type the address shown on the
 host's screen. Up to 4 fighters, and split-screen players can join too.
+All computers need the same version of the game.
 The game uses UDP port 24545 (and 24546 to find games).
 
 ## Crafting
@@ -58,6 +61,10 @@ Good to know:
 - Your movement picks the slash: left or right cuts that way, forward chops (or thrusts with
   a lance), back cuts upwards and lifts people. Standing still alternates.
 - Attack again near the end of a swing to chain blows. Attack while dodging for a sliding hit.
+- Sneaking is slow but silent: no footsteps, nobody can lock on to you from afar, and computer
+  fighters lose track of you. It rests you too, so you cannot dodge until you let go.
+- Poles with a rope around them can be smashed by any weapon. The platform they hold creaks,
+  then lands on whoever is below, followed by its crates.
 - A chain makes the weapon's head swing freely. It hits where the head really is.
 - Hits from behind, and hits while falling, do extra damage.
 - Bushes hide you. Ladders and ledges up to about 2.5 m can be climbed.
@@ -67,15 +74,14 @@ Good to know:
 - [x] Crafting before the fight
 - [x] Split screen, computer fighters, rounds
 - [x] Climbing, crates, breakable walls
+- [x] Sprinting, and sneaking without dodging (Davide)
+- [x] Blood, with a switch in the main menu and the pause menu (Davide)
+- [x] Breakable poles that bring down platforms and the crates on them (Davide)
 - [x] Network play (Mac and iPad)
 - [ ] Controllers (written, not yet tested with a real one)
 - [x] iPad version with keyboard
 - [ ] Mouse on iPad (new, waiting for a first try)
 - [ ] Ready-made downloads for Linux, Mac and Windows
-- [ ] Blood, with a setting to turn it off (Davide)
-- [ ] Sprinting: double-tap forward, uses stamina (Davide)
-- [ ] Sneaking with its own key; no dodging while sneaking (Davide)
-- [ ] Breakable poles that bring down platforms and the crates on them (Davide)
 - [ ] Crafting during the fight
 - [ ] Fantasy phase
 

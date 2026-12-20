@@ -85,9 +85,20 @@ func _menu() -> void:
 	v.add_child(first)
 	v.add_child(Ui.button("Host a network game", func(): _notice.text = Game.start_host()))
 	v.add_child(Ui.button("Join a network game", _join_page))
+	v.add_child(_blood_button())
 	if not OS.has_feature("ios"): # iPad apps are closed by swiping them away
 		v.add_child(Ui.button("Quit", func(): get_tree().quit()))
 	first.grab_focus()
+
+
+func _blood_button() -> Button:
+	var b := Ui.button("", func(): pass)
+	var show_it := func(): b.text = "Blood: " + ("on" if Game.blood else "off")
+	show_it.call()
+	b.pressed.connect(func():
+		Game.set_blood(not Game.blood)
+		show_it.call())
+	return b
 
 
 func _join_page() -> void:
@@ -232,6 +243,7 @@ func _show_pause() -> void:
 	p.add_child(v)
 	var b := Ui.button("Keep fighting", _resume)
 	v.add_child(b)
+	v.add_child(_blood_button())
 	v.add_child(Ui.button("Leave the game", func(): Game.leave()))
 	b.grab_focus()
 	if not Game.online:

@@ -3,10 +3,13 @@ extends Node3D
 ## The castle courtyard. Built in a fixed order, so a block or crate has the
 ## same index on every computer.
 
+const DECK_WARNING := 0.4 # seconds between the pole breaking and the platform falling
 const SPAWNS := [Vector3(-16, 0.1, 0), Vector3(16, 0.1, 0), Vector3(0, 0.1, -11.5), Vector3(0, 0.1, 11.5)]
 
 var blocks: Array = [] # {node, hp, min, above, col}
 var props: Array[Prop] = []
+var decks: Array = [] # platforms held up by poles: {node, size, down}
+var _stains: Array = []
 var _mats := {}
 
 
@@ -22,6 +25,7 @@ func _ready() -> void:
 		for t in [-1.0, 1.0]:
 			_tower(Vector3(s * 20, 0, t * 20))
 		_balcony(s)
+		_scaffold(Vector3(-s, 0, s * 8.2))
 	_keep()
 	for s in [-1.0, 1.0]:
 		_wall(Vector3(s * 10.5, 0, 0), true, 3, 2, "brick")
@@ -123,17 +127,77 @@ func _tower(pos: Vector3) -> void:
 
 
 ## Walkway along the north/south wall: ramp at one end, ladder at the other.
+## Every pole holds up its own piece, so smashing one drops that piece.
 func _balcony(s: float) -> void:
 	var z := s * 18.2
-	_box(Vector3(0, 2.25, z), Vector3(22, 0.4, 4), "wood")
-	for x in [-10.5, -5.0, 0.0, 5.0, 10.5]:
-		_box(Vector3(x, 1.0, s * 16.5), Vector3(0.5, 2.1, 0.5), "dark")
+	for part in [[-11.0, -7.0, -9.0], [-7.0, -2.5, -5.0], [-2.5, 2.5, 0.0], [2.5, 7.0, 5.0], [7.0, 11.0, 9.0]]:
+		var deck := _deck(Vector3((part[0] + part[1]) * 0.5, 2.25, z), Vector3(part[1] - part[0], 0.4, 4))
+		_pole(Vector3(part[2], 1.0, s * 16.5), 2.1, deck)
 	var run := 5.0
 	var ramp := _box(Vector3(s * (11 + run * 0.5 - 0.1), 1.13, s * 18.8), Vector3(sqrt(run * run + 2.45 * 2.45), 0.3, 2.6), "wood")
 	ramp.rotation.z = -s * atan2(2.45, run)
 	_ladder(Vector3(-s * 11.1, 1.25, z), Vector3(0.2, 2.5, 1.2))
-	for x in [-7.5, -2.5, 2.5, 7.5]:
+	for x in [-9.0, -5.0, 0.0, 5.0, 9.0]:
 		_prop(Vector3(x, 3.05, s * 16.9), false)
+
+
+## Platform in the open, with crates on top and room to walk underneath.
+func _scaffold(pos: Vector3) -> void:
+	var deck := _deck(pos + Vector3.UP * 2.25, Vector3(3.6, 0.3, 3.6))
+	for x in [-1.5, 1.5]:
+		for z in [-1.5, 1.5]:
+			_pole(pos + Vector3(x, 1.05, z), 2.1, deck)
+	_prop(pos + Vector3(-0.8, 3.0, 0.4), false)
+	_prop(pos + Vector3(0.8, 3.0, -0.4), false)
+
+
+func _deck(pos: Vector3, size: Vector3) -> int:
+	var b := _box(pos, size, "wood")
+	for i in int(size.x / 0.5):
+		Gear.add(b, Gear.box(0.03, size.y + 0.02, size.z), Vector3(-size.x * 0.5 + 0.25 + i * 0.5, 0, 0), Gear.mat(Color("2e1f14")))
+	decks.append({"node": b, "size": size, "down": false})
+	return decks.size() - 1
+
+
+## Rope around the middle marks the poles that can be smashed.
+func _pole(pos: Vector3, height: float, deck: int) -> void:
+	var b := _box(pos, Vector3(0.4, height, 0.4), "dark")
+	for y in [-0.12, 0.0, 0.12]:
+		Gear.add(b, Gear.box(0.46, 0.07, 0.46), Vector3(0, y, 0), Gear.mat(Color("d8b87a")))
+	b.set_meta("block", blocks.size())
+	blocks.append({"node": b, "hp": 30.0, "min": 4.0, "above": -1, "kind": "dark", "deck": deck})
+
+
+## Who or what is on top of (or below) a platform.
+func on_deck(index: int, at: Vector3, below := false, margin := 0.2) -> bool:
+	var d: Dictionary = decks[index]
+	var to: Vector3 = at - d.node.get_meta("home", d.node.position)
+	if absf(to.x) > d.size.x * 0.5 + margin or absf(to.z) > d.size.z * 0.5 + margin:
+		return false
+	return to.y < -0.8 if below else to.y > 0.0 and to.y < 3.0
+
+
+## Runs everywhere: the platform creaks and tilts, then comes down.
+func drop_deck(index: int) -> void:
+	var n: Node3D = decks[index].node
+	decks[index].down = true
+	n.set_meta("home", n.position)
+	var tw := n.create_tween()
+	tw.tween_property(n, "rotation", Vector3(0.05, 0, 0.05), DECK_WARNING)
+	tw.tween_property(n, "position:y", 0.25, 0.32).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
+	tw.parallel().tween_property(n, "rotation", Vector3(0.12, 0, -0.1), 0.32)
+	tw.tween_callback(_shatter_deck.bind(index))
+
+
+func _shatter_deck(index: int) -> void:
+	var n: Node3D = decks[index].node
+	var size: Vector3 = decks[index].size
+	n.visible = false
+	n.collision_layer = 0
+	for i in 4:
+		var at := n.position + Vector3(randf_range(-0.4, 0.4) * size.x, 0.2, randf_range(-0.4, 0.4) * size.z)
+		burst(at, _material("wood"), 14, 0.3, 5.0)
+		Gear.add(self, Gear.box(0.3, 0.06, randf_range(1.0, 2.2)), Vector3(at.x, 0.04 + i * 0.01, at.z), _material("wood"), Vector3(0, randf() * 180, 0))
 
 
 func _ladder(pos: Vector3, size: Vector3) -> void:
@@ -256,7 +320,53 @@ func break_block(index: int) -> void:
 	burst(b.node.global_position, _material(b.kind), 26, 0.28, 5.0)
 
 
-func burst(pos: Vector3, m: Material, count: int, size: float, speed: float) -> void:
+## Drops flying away from the blow, and stains where they land.
+func bleed(pos: Vector3, away: Vector3, amount: float) -> void:
+	var red := _blood_material()
+	burst(pos, red, int(clampf(8 + amount, 8, 45)), 0.05, 3.0 + amount * 0.06, away + Vector3.UP * 0.5, 35)
+	for i in clampi(int(amount / 6.0) + 1, 1, 6):
+		var off := away * randf_range(0.2, 1.8) + Vector3(randf_range(-0.6, 0.6), 0, randf_range(-0.6, 0.6))
+		_stain(pos + off, randf_range(0.08, 0.16) + amount * 0.004)
+
+
+func pool(pos: Vector3) -> void:
+	var s := _stain(pos, 0.75)
+	if s:
+		var full := s.scale
+		s.scale = full * 0.1
+		s.create_tween().tween_property(s, "scale", full, 2.5).set_ease(Tween.EASE_OUT)
+
+
+func _blood_material() -> StandardMaterial3D:
+	if not _mats.has("blood"):
+		_mats.blood = Gear.mat(Color("7d0f0c"), 0.0, 0.3)
+	return _mats.blood
+
+
+func _stain(pos: Vector3, radius: float) -> MeshInstance3D:
+	var q := PhysicsRayQueryParameters3D.create(pos + Vector3.UP * 0.2, pos + Vector3.DOWN * 6.0, Fighter.WORLD)
+	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	if not hit or hit.normal.y < 0.5:
+		return null
+	# child of what it landed on, so it goes away together with a platform
+	var s := Gear.add(hit.collider, Gear.cyl(radius, radius, 0.01, 10), Vector3.ZERO, _blood_material())
+	var side: Vector3 = hit.normal.cross(Vector3.FORWARD).normalized()
+	s.global_transform = Transform3D(Basis(side, hit.normal, side.cross(hit.normal)), hit.position + hit.normal * randf_range(0.004, 0.012))
+	s.scale = Vector3(randf_range(0.7, 1.3), 1, randf_range(0.7, 1.3))
+	s.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_stains.append(s)
+	if _stains.size() > 150:
+		_stains.pop_front().queue_free()
+	return s
+
+
+func clean_blood() -> void:
+	for s in _stains:
+		s.queue_free()
+	_stains.clear()
+
+
+func burst(pos: Vector3, m: Material, count: int, size: float, speed: float, way := Vector3.UP, spread := 120.0) -> void:
 	var p := CPUParticles3D.new()
 	p.one_shot = true
 	p.explosiveness = 0.95
@@ -264,8 +374,8 @@ func burst(pos: Vector3, m: Material, count: int, size: float, speed: float) -> 
 	p.lifetime = 1.1
 	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
 	p.emission_sphere_radius = size * 2.0
-	p.direction = Vector3.UP
-	p.spread = 120
+	p.direction = way
+	p.spread = spread
 	p.initial_velocity_min = speed * 0.3
 	p.initial_velocity_max = speed
 	p.gravity = Vector3(0, -14, 0)

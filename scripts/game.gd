@@ -8,13 +8,15 @@ signal notice(text: String)
 
 const PORT := 24545
 const DISCOVERY_PORT := 24546
-const DISCOVERY_TAG := "FIGHTCRAFT1"
+const DISCOVERY_TAG := "FIGHTCRAFT2" # change it when old versions can no longer join
 const MAX_PLAYERS := 4
 const WINS_NEEDED := 3
 const COLORS := [Color("c0392b"), Color("2e6fc9"), Color("2f9e54"), Color("d9a520")]
 const COLOR_NAMES := ["Red", "Blue", "Green", "Gold"]
 
 var save_path := "user://loadouts.cfg"
+var settings_path := "user://settings.cfg"
+var blood := true # only how it looks on this computer
 var slots: Array = [] # {id, peer, dev, bot, loadout, ready, wins, color}
 var phase := "menu" # menu, lobby, craft, fight
 var round_no := 0
@@ -29,6 +31,7 @@ var _beacon := 0.0
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	load_settings()
 	multiplayer.peer_connected.connect(_on_peer_connected)
 	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
 	multiplayer.connected_to_server.connect(func(): notice.emit("Connected!"))
@@ -329,6 +332,24 @@ func snapshot(r: int, data: Array) -> void:
 func event(kind: String, data: Array) -> void:
 	if match_node:
 		match_node.on_event(kind, data)
+
+
+# --- settings on this computer -----------------------------------------------------
+
+func load_settings() -> void:
+	var c := ConfigFile.new()
+	c.load(settings_path)
+	blood = c.get_value("look", "blood", true) == true
+
+
+func set_blood(on: bool) -> void:
+	blood = on
+	if match_node and not on:
+		match_node.arena.clean_blood()
+	var c := ConfigFile.new()
+	c.load(settings_path)
+	c.set_value("look", "blood", on)
+	c.save(settings_path)
 
 
 # --- remembering gear per device ------------------------------------------------
