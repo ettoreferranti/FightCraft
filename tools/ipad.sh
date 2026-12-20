@@ -12,7 +12,7 @@ IPAD=$(python3 -c '
 import json, sys
 for d in json.load(open(sys.argv[1]))["result"]["devices"]:
     h = d.get("hardwareProperties", {})
-    if h.get("deviceType") == "iPad" and h.get("reality") == "physical" and h.get("udid"):
+    if h.get("deviceType") == "iPad" and h.get("reality") != "simulated" and h.get("udid"):
         print(h["udid"]); break' "$LIST")
 [ -n "$IPAD" ] || { echo "No iPad found. Plug it in, unlock it and tap Trust."; exit 1; }
 rm -rf build/ios && mkdir -p build/ios && touch build/.gdignore
