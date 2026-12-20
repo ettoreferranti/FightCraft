@@ -32,8 +32,8 @@ button, then Enter starts. If you are alone, a computer fighter joins you.
 | Lock on | Q | L | Press right stick |
 | Pause | Esc | Esc | Start |
 
-On an iPad, use a keyboard with the arrow-key controls, or a controller. Mouse look does not
-work there, and there are no touch controls yet (menus can be tapped).
+On an iPad, use a keyboard (with or without a mouse) or a controller. There are no touch
+controls yet, but menus can be tapped. To close the game, swipe it away.
 
 Keys are named by their position on a US keyboard.
 
@@ -62,9 +62,10 @@ Good to know:
 - [x] Crafting before the fight
 - [x] Split screen, computer fighters, rounds
 - [x] Climbing, crates, breakable walls
-- [x] Network play (tested with two copies on one Mac, not yet on two machines)
+- [x] Network play (Mac and iPad)
 - [ ] Controllers (written, not yet tested with a real one)
-- [ ] iPad version (builds, not yet tried on a real iPad)
+- [x] iPad version with keyboard
+- [ ] Mouse on iPad (new, waiting for a first try)
 - [ ] Ready-made downloads for Linux, Mac and Windows
 - [ ] Crafting during the fight
 - [ ] Fantasy phase
@@ -85,5 +86,6 @@ play uses the same path.
 | `player_view.gd`, `dev.gd` | Camera and HUD; input devices |
 | `main.gd`, `craft_panel.gd`, `ui.gd` | Menus and workbench |
 | `bot.gd` | Computer fighters |
+| `tablet_mouse.gd`, `tools/ipad_mouse.swift` | Mouse support on iPad |
 
 Automated checks: `godot --headless --path . -- rules` (other modes are listed in `tools/autotest.gd`).

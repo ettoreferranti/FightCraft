@@ -63,7 +63,7 @@ func shake(amount: float) -> void:
 
 
 func _input(e: InputEvent) -> void:
-	if dev == "kbm" and e is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+	if dev == "kbm" and e is InputEventMouseMotion and Dev.mouse_captured:
 		yaw -= e.relative.x * 0.003
 		pitch = clampf(pitch - e.relative.y * 0.003, -1.1, 0.9)
 
