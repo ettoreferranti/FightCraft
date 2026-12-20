@@ -62,6 +62,13 @@ var _steps_taken := 0
 var _fall_speed := 0.0
 var _net_pos := Vector3.ZERO
 var _net_yaw := 0.0
+var _net_vel := Vector3.ZERO
+var _net_clock := -1.0
+var _net_age := 0.0
+# The rules run 60 times a second, screens often 120: draw in between the steps.
+var _glide := Node3D.new()
+var _was_pos := Vector3.ZERO
+var _was_yaw := 0.0
 var _shape: CollisionShape3D
 
 
@@ -86,7 +93,8 @@ func setup(slot: Dictionary, color: Color) -> void:
 	_shape.position.y = 0.9
 	add_child(_shape)
 	rig = Rig.new()
-	add_child(rig)
+	add_child(_glide)
+	_glide.add_child(rig)
 	rig.setup(slot.loadout, color)
 
 
@@ -96,6 +104,9 @@ func place(pos: Vector3, yaw: float) -> void:
 	in_yaw = yaw
 	_net_pos = pos
 	_net_yaw = yaw
+	_net_vel = Vector3.ZERO
+	_was_pos = pos
+	_was_yaw = yaw
 
 
 func set_input(move: Vector2, yaw: float, pitch: float, held: int, presses: PackedByteArray) -> void:
@@ -131,7 +142,14 @@ func _take(button: int) -> bool:
 	return false
 
 
+## Where to draw this fighter right now.
+func shown_position() -> Vector3:
+	return _glide.global_position
+
+
 func simulate(dt: float) -> void:
+	_was_pos = global_position
+	_was_yaw = rotation.y
 	state_t += dt
 	_queue_t -= dt
 	_combo_t -= dt
@@ -168,8 +186,15 @@ func simulate(dt: float) -> void:
 			elif state_t > 0.36:
 				_go(IDLE)
 		STUN:
+			# staggered, but never frozen: you can turn, stumble and defend yourself early
+			target = wish * st.speed * 0.4
+			_turn(in_yaw, dt * 8.0)
 			if state_t > _stun_len:
 				_go(IDLE)
+			elif _stun_len < 1.0 and state_t > _stun_len * 0.55 and active:
+				if _queued == Dev.DODGE or in_held & (1 << Dev.BLOCK):
+					_go(IDLE)
+					_free_actions(wish)
 		CLIMB:
 			var k := state_t / 0.45
 			global_position = _climb_from.lerp(Vector3(_climb_from.x, _climb_to.y, _climb_from.z), minf(k * 1.6, 1.0))
@@ -180,10 +205,10 @@ func simulate(dt: float) -> void:
 			if k >= 1.0:
 				_go(IDLE)
 			return
-	var accel := 45.0 if grounded else 14.0
+	var accel := (30.0 if state == STUN else 45.0) if grounded else 14.0
 	velocity.x = move_toward(velocity.x, target.x + _knock.x, accel * dt)
 	velocity.z = move_toward(velocity.z, target.z + _knock.z, accel * dt)
-	_knock = _knock.move_toward(Vector3.ZERO, 30.0 * dt)
+	_knock *= exp(-9.0 * dt)
 	var on_ladder := false
 	if state in [IDLE, BLOCK] and wish.length() > 0.3:
 		on_ladder = _ladder(wish.normalized())
@@ -349,7 +374,9 @@ func _attack(dt: float) -> void:
 		_ball_was = ball
 		if state_t < wind:
 			_turn(in_yaw, dt * 10.0)
-		elif state_t > done_at:
+		else:
+			_turn(in_yaw, dt * 3.5)
+		if state_t > done_at:
 			_go(IDLE)
 		return
 	if state_t < wind:
@@ -361,8 +388,10 @@ func _attack(dt: float) -> void:
 		else:
 			match_ref.melee(self, _hit_already, not _struck)
 		_struck = true
-	elif state_t > done_at:
-		_go(IDLE)
+	else: # swing is over: follow the camera again
+		_turn(in_yaw, dt * 8.0)
+		if state_t > done_at:
+			_go(IDLE)
 
 
 func damage_out() -> float:
@@ -405,7 +434,7 @@ func take_hit(amount: float, from: Vector3, knock: float, pierce := 0.0, guard :
 		_stun_len = 1.1
 		_go(STUN)
 	elif result == "hit" and (state != ATTACK or dealt > 12.0):
-		_stun_len = 0.28 + knock * 0.08
+		_stun_len = clampf(0.1 + dealt * 0.006 + knock * 0.05, 0.14, 0.5) # a scratch barely slows you
 		_go(STUN)
 	return result
 
@@ -470,6 +499,13 @@ func pack() -> Array:
 
 
 func unpack(d: Array) -> void:
+	var gap: float = match_ref.clock - _net_clock
+	_net_clock = match_ref.clock
+	if gap > 0.0:
+		_net_vel = (d[1] - _net_pos) / gap if gap < 0.3 else Vector3.ZERO
+		if _net_vel.length() > 25.0:
+			_net_vel = Vector3.ZERO
+		_net_age = 0.0
 	_net_pos = d[1]
 	_net_yaw = d[2]
 	if d[3] != state or d[4] < state_t - 0.1 or d[4] > state_t + 0.15:
@@ -492,8 +528,15 @@ func _process(dt: float) -> void:
 		state_t += dt
 		if global_position.distance_to(_net_pos) > 4.0:
 			global_position = _net_pos
-		global_position = global_position.lerp(_net_pos, 1.0 - exp(-dt * 20.0))
+		_net_age += dt # keep moving between two messages instead of stopping and starting
+		global_position = global_position.lerp(_net_pos + _net_vel * minf(_net_age, 0.1), 1.0 - exp(-dt * 20.0))
 		rotation.y = lerp_angle(rotation.y, _net_yaw, 1.0 - exp(-dt * 20.0))
+	elif global_position.distance_to(_was_pos) < 1.0:
+		var f := Engine.get_physics_interpolation_fraction()
+		_glide.global_position = _was_pos.lerp(global_position, f)
+		_glide.rotation.y = wrapf(lerp_angle(_was_yaw, rotation.y, f) - rotation.y, -PI, PI)
+	else:
+		_glide.transform = Transform3D.IDENTITY
 	rig.pose(state, state_t, heavy, shown_speed, grounded, in_pitch, dt, dir, slide, sneaking)
 	_footsteps()
 

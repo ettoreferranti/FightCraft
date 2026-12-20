@@ -18,6 +18,10 @@ var _meshes: Array = []
 var _walk := 0.0
 var _hold := 0.0
 var _crouch := 0.0
+# a blow pushes these like a spring: [pitch, twist, roll]
+var _jolt := Vector3.ZERO
+var _jolt_v := Vector3.ZERO
+var _whip := Vector3.ZERO # the head follows a moment later
 var _joints: Array = []
 var _smooth: Array = []
 var _lean := Vector3.ZERO
@@ -187,12 +191,28 @@ func strides() -> int:
 	return int(_walk / PI)
 
 
+## Recoil away from a blow. `away` is in the fighter's own space.
+func jolt(away: Vector3, side: float, strength: float) -> void:
+	_jolt_v += Vector3(away.z, side * 0.6, -away.x) * strength * 9.0
+
+
+func _spring(dt: float) -> void:
+	var left := minf(dt, 0.05)
+	while left > 0.0: # small steps, so it behaves the same on every screen
+		var h := minf(left, 0.008)
+		_jolt_v += (-_jolt * 190.0 - _jolt_v * 15.0) * h
+		_jolt += _jolt_v * h
+		left -= h
+	_whip = _whip.lerp(_jolt, 1.0 - exp(-dt * 14.0))
+
+
 func hold(time: float) -> void:
 	_hold = time
 
 
 func pose(state: int, t: float, heavy: bool, speed: float, grounded: bool, pitch: float, dt: float, dir := 0, slide := false, sneak := false) -> void:
 	_hold -= dt
+	_spring(dt)
 	if _hold <= 0.0:
 		for i in _smooth.size(): # targets are set from scratch, then eased towards
 			_joints[i].quaternion = _smooth[i]
@@ -206,6 +226,8 @@ func pose(state: int, t: float, heavy: bool, speed: float, grounded: bool, pitch
 		else:
 			_head.rotation_degrees.x = 0
 		position.y -= 0.28 * _crouch
+		if state != Fighter.DEAD:
+			_recoil()
 		var quick := 45.0 if state == Fighter.ATTACK else 20.0
 		var w := 1.0 - exp(-dt * quick)
 		var eased := []
@@ -217,6 +239,16 @@ func pose(state: int, t: float, heavy: bool, speed: float, grounded: bool, pitch
 		_sway(dt, state)
 	_swing_chain(dt)
 	_draw_trail(state, t, heavy)
+
+
+func _recoil() -> void:
+	_body.rotation += _jolt
+	_head.rotation.x += (_jolt.x - _whip.x) * -1.2
+	_head.rotation.z = (_jolt.z - _whip.z) * -1.2
+	_arm_l.rotation.x -= _whip.x * 1.5
+	_arm_l.rotation.z -= absf(_whip.x) * 1.2
+	_arm_r.rotation.z += absf(_whip.x) * 0.8
+	position.y -= minf(_jolt.length() * 0.18, 0.12) # knees give way
 
 
 ## Lean into acceleration and turns, so running has some weight.
@@ -378,9 +410,11 @@ func _set_pose(state: int, t: float, heavy: bool, speed: float, grounded: bool, 
 			_leg_r.rotation_degrees.x = 70
 			_leg_l.rotation_degrees.x = -50
 		Fighter.STUN:
-			_body.rotation_degrees = Vector3(22, sin(t * 18) * 8, 0)
-			_arm_l.rotation_degrees.x = -25
-			_aim_weapon(-15, 0)
+			# the recoil does most of it; only a long stun (broken guard) looks dizzy
+			var dizzy := clampf((t - 0.3) * 4.0, 0.0, 1.0)
+			_body.rotation_degrees = Vector3(6 + 12 * dizzy, sin(t * 9) * 10 * dizzy, sin(t * 7) * 6 * dizzy)
+			_arm_l.rotation_degrees.x = lerpf(20, -20, dizzy)
+			_aim_weapon(lerpf(30, -10, dizzy), lerpf(40, 5, dizzy))
 		Fighter.CLIMB:
 			_arm_l.rotation_degrees.x = 165 - t * 180
 			_aim_weapon(165 - t * 180, 120)

@@ -6,6 +6,7 @@ extends Node
 ##   keys dir=...   plays through the menus and a fight with simulated keys (needs a window)
 ##   arenas n=..    builds n generated arenas and checks them (first= to start elsewhere)
 ##   weather dir=.. pictures of every weather and theme (needs a window)
+##   smooth         is running smooth on this screen? (needs a window)
 ##   maps dir=...   pictures of generated arenas from above (needs a window)
 ##   davide         sprinting, sneaking, blood and falling platforms
 ##   looks dir=...  pictures of sneaking, blood and a falling platform (needs a window)
@@ -216,6 +217,34 @@ func _rules() -> void:
 	await _steps(45)
 	_check(b.hp < 100, "attack out of a slide connects from 4 m (%.1f)" % (100 - b.hp))
 
+	# being hit must not freeze you
+	_put(a, Vector3(-16, 0.05, 2), 0)
+	_put(b, Vector3(-16, 0.05, 0.4), 180)
+	b.hp = 100
+	await _steps(10)
+	_press(a, Dev.LIGHT)
+	var waited := 0
+	while b.state != Fighter.STUN and waited < 60:
+		await get_tree().physics_frame
+		waited += 1
+	var facing := b.rotation.y
+	b.in_yaw = facing + PI * 0.5
+	_press(b, -1, Vector2(0, -1))
+	var locked := 0
+	while b.state == Fighter.STUN and locked < 90:
+		await get_tree().physics_frame
+		locked += 1
+	_check(waited < 60 and locked < 18 and absf(angle_difference(facing, b.rotation.y)) > 0.8,
+		"hit: control back after %.2f s, turned %.0f degrees meanwhile" % [locked / 60.0, rad_to_deg(absf(angle_difference(facing, b.rotation.y)))])
+	b.take_hit(12.0, a.global_position, 1.0)
+	_press(b, -1)
+	await _steps(8)
+	_press(b, Dev.DODGE, Vector2(0, 1))
+	await _steps(6)
+	_check(b.state == Fighter.DODGE, "can dodge out of a light hit early")
+	b.hp = 100
+	await _steps(40)
+
 	# katana: quick, and at its best out of a slide
 	var ka := Gear.stats(Gear.PRESETS[5])
 	var shielded: Dictionary = Gear.PRESETS[5].duplicate()
@@ -244,6 +273,7 @@ func _rules() -> void:
 		_check(fs[1].hp < 95 and fs[1].hp > 50, "katana hits from %.1f m (%.1f damage)" % [far, 100 - fs[1].hp])
 
 	# chain weapons
+	var chain_hits := 0
 	for head in [4, 3, 0]:
 		Game.leave()
 		await _steps(3)
@@ -254,7 +284,7 @@ func _rules() -> void:
 		b = fs[1]
 		_put(b, Vector3(-16, 0.05, -14), 0)
 		_put(a, Vector3(-16, 0.05, 2), 0)
-		await _steps(60)
+		await _steps(150)
 		_check(a.rig._points[-1].y < a.rig._points[0].y - 0.4, "chain hangs down at rest")
 		for dist in [1.2, 1.8, 2.4]:
 			var hits := ""
@@ -275,7 +305,11 @@ func _rules() -> void:
 						fastest = maxf(fastest, was.distance_to(a.rig.ball_position()) * 60)
 					hits += " %.0f(%.0f m/s)" % [100 - b.hp, fastest]
 					landed += int(b.hp < 100)
-			_check(landed >= 5, "%s on a chain at %.1f m: %d of 8 hit:%s" % [Gear.PARTS.head[head].name, dist, landed, hits])
+			chain_hits += landed
+			_check(landed >= 3, # single swings vary a lot
+				 "%s on a chain at %.1f m: %d of 8 hit:%s" % [Gear.PARTS.head[head].name, dist, landed, hits])
+
+	_check(chain_hits >= 54, "chain weapons land %d of 72 swings" % chain_hits)
 
 	# bow
 	Game.leave()
@@ -360,9 +394,20 @@ func _join() -> void:
 	var start := me.global_position
 	var p := PackedByteArray()
 	p.resize(Dev.COUNT)
-	for i in 300:
-		await get_tree().physics_frame
-		Game.send_input.rpc_id(1, me.id, Vector2(0, -1), me.rotation.y, 0.0, 0, p)
+	var speeds := []
+	var pass_on := func(): Game.send_input.rpc_id(1, me.id, Vector2(0, -1), me.rotation.y, 0.0, 0, p)
+	get_tree().physics_frame.connect(pass_on)
+	var until := Time.get_ticks_msec() + 5000
+	while Time.get_ticks_msec() < until:
+		var was := me.shown_position()
+		await get_tree().process_frame
+		var speed := me.shown_position().distance_to(was) / maxf(get_process_delta_time(), 0.001)
+		if me.shown_speed > 4.5:
+			speeds.append(speed)
+	get_tree().physics_frame.disconnect(pass_on)
+	speeds.sort()
+	if speeds.size() > 20:
+		print("  note  running speed as the client sees it: %.1f to %.1f m/s (%d pictures)" % [speeds[speeds.size() / 10], speeds[speeds.size() * 9 / 10], speeds.size()])
 	print("  note  arena ", Game.arena_seed, " ", Game.look, " ", hash(_stamp(Game.match_node.arena)))
 	_check(me.global_position.distance_to(start) > 1.0, "client sees their fighter move")
 	while Game.phase == "fight":
@@ -934,7 +979,19 @@ func _looks() -> void:
 				await _shot("blood_hit")
 	await _steps(120)
 	await _shot("blood_after")
+	b.state = Fighter.IDLE
+	b.hp = 100
 	m.over = false
+	_put(a, Vector3(-16, 0.05, 1.6), 0)
+	_put(b, Vector3(-16, 0.05, 0), 180)
+	cam.look_at_from_position(Vector3(-12.6, 1.5, 0.6), Vector3(-16, 1.0, 0.6))
+	await _steps(40)
+	_press(a, Dev.HEAVY)
+	while b.hp == 100:
+		await get_tree().physics_frame
+	for k in 6:
+		await _shot("hit_%d" % k)
+		await _steps(4)
 	var s := m.arena.decks.filter(func(d): return d.size.x < 3.7)[0] as Dictionary
 	var at: Vector3 = s.node.position
 	b.state = Fighter.IDLE
@@ -953,6 +1010,32 @@ func _looks() -> void:
 	cam.look_at_from_position(Vector3(0, 3.5, 6), Vector3(0, 1.5, 18))
 	await _steps(5)
 	await _shot("balcony")
+
+
+## How even the movement on screen is, at whatever rate this screen draws.
+func _smooth() -> void:
+	var fs := await _start(Gear.PRESETS[0], Gear.PRESETS[1])
+	for v in Game.match_node.views:
+		v.dev = ""
+	var f: Fighter = fs[0]
+	_put(f, Vector3(-19, 0.05, 5), 0)
+	_press(f, -1, Vector2(0, -1))
+	await _steps(40)
+	var drawn := []
+	var raw := []
+	var last := f.shown_position()
+	var last_raw := f.global_position
+	var begun := Time.get_ticks_usec()
+	for i in 100:
+		await get_tree().process_frame
+		var now := f.shown_position()
+		drawn.append(now.distance_to(last))
+		raw.append(f.global_position.distance_to(last_raw))
+		last = now
+		last_raw = f.global_position
+	print("  note  %.0f pictures a second" % (100.0e6 / (Time.get_ticks_usec() - begun)))
+	var still := func(l): return l.filter(func(x): return x < 0.005).size()
+	_check(still.call(drawn) < 5, "pictures without movement while running: %d of 100 (before: %d)" % [still.call(drawn), still.call(raw)])
 
 
 func _moves() -> void:

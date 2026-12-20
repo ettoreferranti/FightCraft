@@ -157,7 +157,7 @@ func chain_sweep(a: Fighter, from: Vector3, to: Vector3, dt: float, done: Array)
 			continue
 		var feet := f.global_position + Vector3.UP * 0.3
 		var near := Geometry3D.get_closest_points_between_segments(from, to, feet, feet + Vector3.UP * 1.4)
-		if near[0].distance_to(near[1]) > 0.72 or a._ray(a.center(), f.center(), Fighter.WORLD):
+		if near[0].distance_to(near[1]) > 0.8 or a._ray(a.center(), f.center(), Fighter.WORLD):
 			continue
 		done.append(f)
 		strike(a, f, a.damage_out() * power, a.global_position, a.st.knock * mods[3] * power, a.st.pierce, a.st.guard + mods[4])
@@ -428,9 +428,12 @@ func _show_hit(d: Array) -> void:
 	var blocked: bool = d[2] == "block"
 	Sfx.play("clang" if blocked else "hit", -6.0 if blocked else 0.0)
 	var by: Fighter = fighters.get(d[4])
-	f.rig.hold(0.07) # a split-second freeze gives the blow weight
+	f.rig.hold(0.025) # a split-second freeze gives the blow weight
+	var push := (f.global_position - by.global_position).slide(Vector3.UP).normalized() if by else f.forward() * -1.0
+	var side := -1.0 if by and by.dir == Fighter.FROM_LEFT else 1.0
+	f.rig.jolt(f.global_basis.inverse() * push, side, clampf(0.35 + d[1] * 0.035, 0.4, 1.4) * (0.5 if blocked else 1.0))
 	if by:
-		by.rig.hold(0.07)
+		by.rig.hold(0.045)
 		for v in views:
 			if v.fighter == by:
 				v.shake(0.1)

@@ -146,7 +146,7 @@ func _process(dt: float) -> void:
 		return
 	if dev == "": # spectating (tests)
 		yaw = lerp_angle(yaw, fighter.in_yaw, dt * 4.0)
-	_pos = _pos.lerp(fighter.global_position, 1.0 - exp(-dt * 25.0))
+	_pos = _pos.lerp(fighter.shown_position(), 1.0 - exp(-dt * 25.0))
 	var look_basis := Basis.from_euler(Vector3(pitch, yaw, 0))
 	# Sweep a small ball head -> shoulder -> camera, so the camera never enters a wall.
 	var head := _pos + Vector3.UP * PIVOT_UP
