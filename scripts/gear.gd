@@ -24,6 +24,7 @@ const PARTS := {
 		{"name": "Lance tip", "cost": 15, "w": 0.5, "dmg": 18.0, "reach": 0.6, "arc": 45.0, "struct": 0.3, "knock": 1.0, "desc": "Long narrow thrusts"},
 		{"name": "Bow", "cost": 25, "w": 0.6, "dmg": 15.0, "ranged": 34.0, "windup": 0.45, "recover": 0.35, "struct": 0.2, "knock": 0.5, "desc": "Shoots arrows"},
 		{"name": "Crossbow", "cost": 30, "w": 1.8, "dmg": 27.0, "ranged": 48.0, "windup": 0.2, "recover": 1.5, "struct": 0.4, "knock": 1.2, "desc": "Powerful bolts, slow reload"},
+		{"name": "Katana", "cost": 26, "w": 0.7, "dmg": 17.5, "reach": 1.0, "arc": 125.0, "struct": 0.25, "knock": 0.7, "slide": 1.5, "two_hands": true, "desc": "Razor sharp. Deadly out of a slide, best without a shield"},
 	],
 	"material": [
 		{"name": "Wood", "cost": 0, "w": 0.6, "dmg": 0.7, "col": Color("8a5a33"), "metal": 0.0, "desc": "Free and light, but weak"},
@@ -57,6 +58,7 @@ const PRESETS := [
 	{"handle": 0, "head": 1, "material": 3, "extra": 4, "offhand": 1, "armor": 1},
 	{"handle": 2, "head": 5, "material": 2, "extra": 0, "offhand": 0, "armor": 2},
 	{"handle": 1, "head": 4, "material": 1, "extra": 1, "offhand": 1, "armor": 1},
+	{"handle": 0, "head": 8, "material": 3, "extra": 4, "offhand": 0, "armor": 2},
 ]
 
 ## Santa's gear: big, strong and made to look like a candy cane by Rig.
@@ -102,7 +104,7 @@ static func stats(l: Dictionary) -> Dictionary:
 	var total_w: float = weapon_w + of.w + ar.w
 	var ranged: float = he.get("ranged", 0.0)
 	var slow: float = ex.get("speed", 1.0)
-	if l.offhand > 0 and (l.handle == 2 or ranged > 0.0):
+	if l.offhand > 0 and (l.handle == 2 or ranged > 0.0 or he.has("two_hands")):
 		slow *= 1.25
 	var dmg: float = he.dmg * ma.dmg + ex.get("dmg", 0.0)
 	var s := {}
@@ -122,6 +124,7 @@ static func stats(l: Dictionary) -> Dictionary:
 	s.structure = dmg * he.struct * ex.get("struct", 1.0)
 	s.knock = he.knock * ex.get("knock", 1.0)
 	s.pierce = he.get("pierce", 0.0)
+	s.slide = he.get("slide", 1.2) # damage of attacks out of a dodge
 	s.guard = ex.get("guard", 0.0)
 	s.block = of.block
 	s.def = ar.def
@@ -249,6 +252,22 @@ static func build_weapon(l: Dictionary) -> Node3D:
 		5:
 			add(root, cyl(0.03, 0.06, 0.1), Vector3(0, y, 0), metal)
 			add(root, cyl(0.0, 0.08, 0.5, 4), Vector3(0, y + 0.28, 0), metal)
+		8: # katana: round guard, long slim blade that curves away from its edge
+			add(root, cyl(0.1, 0.1, 0.025, 16), Vector3(0, y, 0), mat(Color("c9a040"), 1.0))
+			add(root, cyl(0.035, 0.035, 0.06), Vector3(0, y + 0.04, 0), mat(Color("c9a040"), 1.0))
+			var edge := mat(Color("f4f8ff"), 0.6)
+			for i in 8:
+				var a := (i + 0.5) / 8.0
+				var lean := Vector3(a * 18, 0, 0)
+				var at := Vector3(0, y + 0.05 + a * 0.96, 0.15 * a * a)
+				add(root, box(0.022, 0.135, 0.045), at, metal, lean)
+				add(root, box(0.01, 0.135, 0.02), at + Vector3(0, 0, -0.03), edge, lean)
+			add(root, cyl(0.0, 0.035, 0.12, 4), Vector3(0, y + 1.06, 0.165), edge, Vector3(8, 0, 0)).scale = Vector3(0.35, 1, 1)
+			if l.extra != 2: # wrapped grip
+				add(root, cyl(0.04, 0.04, 0.5), Vector3(0, y - 0.28, 0), mat(Color("17171c")))
+				for i in 5:
+					for x in [-1.0, 1.0]:
+						add(root, box(0.01, 0.05, 0.05), Vector3(x * 0.036, y - 0.09 - i * 0.09, 0), mat(Color("efe9dc")), Vector3(45, 0, 0))
 	_add_extra(root, l, tip)
 	return whole
 

@@ -356,7 +356,7 @@ func _set_pose(state: int, t: float, heavy: bool, speed: float, grounded: bool, 
 	_arm_l.rotation_degrees = Vector3(30 - swing * 18, 0, -8)
 	_arm_r.rotation_degrees = Vector3(0, 0, 8)
 	_aim_weapon(38 + swing * 12, 55)
-	if loadout.head >= 6:
+	if st.ranged > 0.0:
 		_aim_weapon(50, 60)
 	if not grounded:
 		_leg_r.rotation_degrees.x = 35
@@ -392,6 +392,9 @@ func _set_pose(state: int, t: float, heavy: bool, speed: float, grounded: bool, 
 			_arm_l.rotation_degrees.z = -60 * f
 	if state != Fighter.BLOCK:
 		_grip.rotation_degrees.z = 0
+	if Gear.part(loadout, "head").has("two_hands") and loadout.offhand == 0 and not st.chain and state in [Fighter.IDLE, Fighter.ATTACK]:
+		_arm_r.rotation_degrees.z = -22 # both hands on the grip
+		_arm_l.rotation_degrees = Vector3(_arm_r.rotation_degrees.x - 6, 0, 34)
 
 
 func _pose_attack(t: float, heavy: bool, pitch: float, dir: int, slide: bool) -> void:
