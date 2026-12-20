@@ -186,6 +186,15 @@ func _fight() -> void:
 		grid.add_child(view)
 	if mine.any(func(s): return s.dev == "kbm"):
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	if OS.has_feature("mobile"): # tablet keyboards often have no Esc key
+		var b := Button.new()
+		b.text = "II"
+		b.focus_mode = Control.FOCUS_NONE
+		b.top_level = true
+		b.position = Vector2(20, 20)
+		b.custom_minimum_size = Vector2(56, 56)
+		b.pressed.connect(func(): if not _pause: _show_pause())
+		grid.add_child(b)
 
 
 func _unhandled_input(e: InputEvent) -> void:

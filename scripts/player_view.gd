@@ -125,12 +125,10 @@ func _process(dt: float) -> void:
 		yaw = lerp_angle(yaw, fighter.in_yaw, dt * 4.0)
 	_pos = _pos.lerp(fighter.global_position, 1.0 - exp(-dt * 25.0))
 	var look_basis := Basis.from_euler(Vector3(pitch, yaw, 0))
-	var pivot := _pos + Vector3.UP * PIVOT_UP + look_basis.x * SHOULDER
-	var back := pivot + look_basis.z * DISTANCE
-	var want := DISTANCE
-	var hit := fighter._ray(_pos + Vector3.UP * PIVOT_UP, back, Fighter.WORLD)
-	if hit:
-		want = maxf(0.6, pivot.distance_to(hit.position) - 0.25)
+	# Sweep a small ball head -> shoulder -> camera, so the camera never enters a wall.
+	var head := _pos + Vector3.UP * PIVOT_UP
+	var pivot := head + look_basis.x * SHOULDER * _clear(head, look_basis.x * SHOULDER)
+	var want := DISTANCE * _clear(pivot, look_basis.z * DISTANCE)
 	_dist = want if want < _dist else lerpf(_dist, want, 1.0 - exp(-dt * 6.0))
 	_shake = maxf(0.0, _shake - dt * 1.2)
 	var jolt := Vector3(randf_range(-1, 1), randf_range(-1, 1), 0) * _shake * 0.25
@@ -138,6 +136,18 @@ func _process(dt: float) -> void:
 	_msg_t -= dt
 	_intro -= dt
 	_hud.queue_redraw()
+
+
+## How far (0..1) a small ball can travel along the motion before touching a wall.
+func _clear(from: Vector3, motion: Vector3) -> float:
+	var q := PhysicsShapeQueryParameters3D.new()
+	var ball := SphereShape3D.new()
+	ball.radius = 0.2
+	q.shape = ball
+	q.transform = Transform3D(Basis(), from)
+	q.motion = motion
+	q.collision_mask = Fighter.WORLD
+	return fighter.get_world_3d().direct_space_state.cast_motion(q)[0]
 
 
 func _text(pos: Vector2, text: String, size_px: int, col: Color, centered := true) -> void:
