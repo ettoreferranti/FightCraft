@@ -375,6 +375,21 @@ func _keys() -> void:
 	await _steps(5)
 	_check(a.state == Fighter.DODGE and b.state != Fighter.DODGE, "left Shift dodges player 1 only")
 	_key(KEY_SHIFT, false)
+	# camera must stay out of walls, whichever way it looks beside one
+	var v: PlayerView = m.views[0]
+	var inside := 0
+	for spot in [Vector3(-11.15, 0.05, 0), Vector3(-9.85, 0.05, 1), Vector3(-20.5, 0.05, 3), Vector3(-3.0, 0.05, 2.9)]:
+		_put(a, spot, 0)
+		v._pos = spot
+		for i in 24:
+			v.yaw = i * TAU / 24.0
+			await _steps(3)
+			var q := PhysicsPointQueryParameters3D.new()
+			q.position = v._cam.global_position
+			q.collision_mask = Fighter.WORLD
+			if a.get_world_3d().direct_space_state.intersect_point(q, 1):
+				inside += 1
+	_check(inside == 0, "camera stays out of walls (%d of 96 views inside)" % inside)
 	await _tap(KEY_ESCAPE)
 	_check(get_tree().paused, "Esc pauses")
 	await _tap(KEY_ESCAPE)

@@ -13,6 +13,9 @@ You need [Godot 4.8](https://godotengine.org/download) (free).
 Choose **Play on this computer** for split screen. Each player presses their join
 button, then Enter starts. If you are alone, a computer fighter joins you.
 
+- **iPad:** sign in to Xcode with an Apple ID, plug in the iPad, trust the Mac and turn on
+  Developer Mode, then run `tools/ipad.sh`. With a free Apple ID, repeat every 7 days.
+
 ### Controls
 
 | | Keyboard + mouse | Arrow keys | Controller (Xbox names) |
@@ -28,6 +31,9 @@ button, then Enter starts. If you are alone, a computer fighter joins you.
 | Shove | E | M | X |
 | Lock on | Q | L | Press right stick |
 | Pause | Esc | Esc | Start |
+
+On an iPad, use a keyboard with the arrow-key controls, or a controller. Mouse look does not
+work there, and there are no touch controls yet (menus can be tapped).
 
 Keys are named by their position on a US keyboard.
 
@@ -58,7 +64,7 @@ Good to know:
 - [x] Climbing, crates, breakable walls
 - [x] Network play (tested with two copies on one Mac, not yet on two machines)
 - [ ] Controllers (written, not yet tested with a real one)
-- [ ] iPad version
+- [ ] iPad version (builds, not yet tried on a real iPad)
 - [ ] Ready-made downloads for Linux, Mac and Windows
 - [ ] Crafting during the fight
 - [ ] Fantasy phase
