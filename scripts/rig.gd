@@ -102,6 +102,58 @@ func setup(l: Dictionary, color: Color) -> void:
 	_meshes = find_children("*", "MeshInstance3D", true, false)
 
 
+## Christmas outfits: "hat" for players, "santa" and "elf" for computer fighters.
+func dress_up(costume: String) -> void:
+	var red := Gear.mat(Color("c4161c"))
+	var white := Gear.mat(Color("fbfbff"))
+	var cloth := Gear.mat(Color("1f7a3a")) if costume == "elf" else red
+	if costume in ["santa", "elf"]:
+		for c in _head.get_children() + _body.get_children():
+			if c is MeshInstance3D:
+				c.visible = false
+		Gear.add(_head, Gear.ball(0.18), Vector3(0, 0.17, 0), Gear.mat(Color("e8b08c")))
+		for x in [-1.0, 1.0]:
+			Gear.add(_head, Gear.ball(0.027), Vector3(x * 0.06, 0.2, -0.165), Gear.mat(Color.BLACK))
+			if costume == "elf":
+				Gear.add(_head, Gear.cyl(0.0, 0.06, 0.22, 6), Vector3(x * 0.25, 0.2, 0), Gear.mat(Color("e8b08c")), Vector3(0, 0, -x * 80))
+		Gear.add(_head, Gear.ball(0.04), Vector3(0, 0.14, -0.18), Gear.mat(Color("e07a62")))
+		var belly := Gear.add(_body, Gear.ball(0.4 if costume == "santa" else 0.28), Vector3(0, 0.22, -0.02), cloth)
+		belly.scale = Vector3(0.95, 1.0, 0.85)
+		Gear.add(_body, Gear.box(0.56, 0.36, 0.32), Vector3(0, 0.42, 0), cloth)
+		Gear.add(_body, Gear.cyl(0.41, 0.41, 0.1, 18) if costume == "santa" else Gear.cyl(0.29, 0.29, 0.07, 18), Vector3(0, 0.12, -0.02), Gear.mat(Color("191616")))
+		Gear.add(_body, Gear.box(0.16, 0.13, 0.04), Vector3(0, 0.12, -0.42 if costume == "santa" else -0.3), Gear.mat(Color("f2c84b"), 1.0))
+		for limb in [_arm_r, _arm_l, _leg_r, _leg_l]:
+			Gear.add(limb, Gear.box(0.17, 0.4, 0.18), Vector3(0, -0.2, 0), cloth)
+			Gear.add(limb, Gear.box(0.19, 0.08, 0.2), Vector3(0, -0.42, 0), white)
+	if costume == "santa":
+		var beard := Gear.add(_head, Gear.ball(0.17), Vector3(0, 0.02, -0.12), white)
+		beard.scale = Vector3(1.0, 1.25, 0.6)
+		Gear.add(_head, Gear.box(0.2, 0.04, 0.06), Vector3(0, 0.1, -0.18), white)
+		_candy_cane()
+	var up := 0.3 if costume in ["santa", "elf"] else 0.33
+	Gear.add(_head, Gear.cyl(0.215, 0.215, 0.08, 16), Vector3(0, up - 0.02, 0), white)
+	Gear.add(_head, Gear.cyl(0.07, 0.205, 0.26, 14), Vector3(0, up + 0.13, 0.02), cloth, Vector3(8, 0, 0))
+	Gear.add(_head, Gear.cyl(0.02, 0.075, 0.24, 10), Vector3(0.07, up + 0.28, 0.08), cloth, Vector3(30, 0, -50))
+	Gear.add(_head, Gear.ball(0.06), Vector3(0.17, up + 0.31, 0.14), white)
+	scale = Vector3.ONE * {"santa": 1.12, "elf": 0.85}.get(costume, 1.0)
+	_meshes = find_children("*", "MeshInstance3D", true, false)
+
+
+func _candy_cane() -> void:
+	if st.chain or st.ranged > 0.0:
+		return
+	for c in _grip.get_child(0).get_children():
+		c.visible = false
+	var cols := [Gear.mat(Color("d3141c")), Gear.mat(Color("ffffff"))]
+	var length: float = st.tip - 0.15
+	var n := 9
+	for i in n:
+		Gear.add(_grip, Gear.cyl(0.055, 0.055, (length + 0.25) / n, 10), Vector3(0, -0.25 + (i + 0.5) * (length + 0.25) / n, 0), cols[i % 2])
+	for i in 7: # the hook, towards the striking side
+		var a := (i + 0.5) / 7.0 * PI
+		Gear.add(_grip, Gear.cyl(0.055, 0.055, 0.12, 10), Vector3(0, length + sin(a) * 0.2, -0.2 + cos(a) * 0.2), cols[(n + i) % 2], Vector3(-rad_to_deg(a), 0, 0))
+
+
 func _pivot(parent: Node3D, pos: Vector3) -> Node3D:
 	var n := Node3D.new()
 	n.position = pos

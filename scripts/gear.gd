@@ -59,6 +59,9 @@ const PRESETS := [
 	{"handle": 1, "head": 4, "material": 1, "extra": 1, "offhand": 1, "armor": 1},
 ]
 
+## Santa's gear: big, strong and made to look like a candy cane by Rig.
+const SANTA := {"handle": 1, "head": 3, "material": 2, "extra": 0, "offhand": 0, "armor": 2}
+
 
 static func part(loadout: Dictionary, slot: String) -> Dictionary:
 	return PARTS[slot][loadout[slot]]

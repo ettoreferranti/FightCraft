@@ -22,21 +22,31 @@ var _drops: Array = [] # platforms coming down: {deck, at, by, hurt}
 
 func _ready() -> void:
 	arena = Arena.new()
+	arena.seed_no = Game.arena_seed
+	arena.look = Game.look
 	add_child(arena)
 	for i in Game.slots.size():
 		var s: Dictionary = Game.slots[i]
 		var f := Fighter.new()
 		f.setup(s, Game.COLORS[s.color])
+		if Game.look == "christmas":
+			f.rig.dress_up(Game.costume(s))
 		f.arena = arena
 		f.match_ref = self
 		add_child(f)
-		var p: Vector3 = Arena.SPAWNS[i]
+		var p: Vector3 = arena.spawns[i]
 		f.place(p, atan2(p.x, p.z))
 		fighters[s.id] = f
 		if s.bot and Game.is_host():
 			bots.append(Bot.new(f))
 	for p in arena.props:
 		p.crushed.connect(_on_crushed)
+	if Game.look == "rain":
+		Sfx.ambience("rain")
+
+
+func _exit_tree() -> void:
+	Sfx.ambience("")
 
 
 func set_input(id: int, move: Vector2, yaw: float, pitch: float, held: int, presses: PackedByteArray) -> void:
@@ -252,7 +262,7 @@ func _fall_decks() -> void:
 					p.shove(d.by, Vector3.DOWN * p.mass * 3.0)
 		elif d.loose and clock >= d.at + 0.18:
 			_drops.erase(d)
-			var top: Vector3 = arena.decks[d.deck].node.get_meta("home")
+			var top: Vector3 = arena.decks[d.deck].node.get_meta("home").origin
 			for f: Fighter in fighters.values():
 				# the swing pulls you towards the pole, so the edge is safe for whoever broke it
 				var margin := -0.9 if f.id == d.by else 0.2
@@ -346,7 +356,8 @@ func _process(_dt: float) -> void:
 			Sfx.play("tick")
 		elif n == 0:
 			Sfx.play("go")
-			_tell_all("FIGHT!", 0.9)
+			var santa := Game.slots.any(func(s): return Game.costume(s) == "santa")
+			_tell_all("HO HO HO!" if santa else "FIGHT!", 1.2 if santa else 0.9)
 		_last_count = n
 
 

@@ -21,7 +21,16 @@ func _ready() -> void:
 	Game.changed.connect(_on_changed)
 	Game.notice.connect(func(t): if _notice: _notice.text = t)
 	_on_changed()
-	if OS.get_cmdline_user_args().size() > 0:
+	var args := OS.get_cmdline_user_args()
+	var play := false # seed=... and weather=... just set up the game
+	for a in args:
+		if args[0].begins_with("seed=") or args[0].begins_with("weather="):
+			play = true
+			if a.begins_with("seed="):
+				Game.choose_arena(a.trim_prefix("seed="))
+			elif a.trim_prefix("weather=") in Looks.ALL:
+				Game.choose_look(a.trim_prefix("weather="))
+	if args.size() > 0 and not play:
 		var t: Node = load("res://tools/autotest.gd").new()
 		add_child(t)
 
@@ -91,6 +100,16 @@ func _menu() -> void:
 	first.grab_focus()
 
 
+func _weather_button() -> Button:
+	var b := Ui.button("", func(): pass)
+	var show_it := func(): b.text = ("Weather: " if Game.phase == "lobby" else "Next weather: ") + Looks.NAMES[Game.fixed_look]
+	show_it.call()
+	b.pressed.connect(func():
+		Game.choose_look(Looks.next(Game.fixed_look))
+		show_it.call())
+	return b
+
+
 func _blood_button() -> Button:
 	var b := Ui.button("", func(): pass)
 	var show_it := func(): b.text = "Blood: " + ("on" if Game.blood else "off")
@@ -142,7 +161,19 @@ func _lobby() -> void:
 	v.add_child(_lobby_list)
 	var buttons := []
 	if Game.is_host():
+		v.add_child(Ui.label("Arena (type a number or a word to always get the same one):", 18, Color("c9b79a")))
+		var edit := LineEdit.new()
+		edit.placeholder_text = "new every round"
+		edit.text = str(Game.fixed_seed) if Game.fixed_seed >= 0 else ""
+		edit.custom_minimum_size = Vector2(460, 44)
+		edit.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		edit.focus_mode = Control.FOCUS_CLICK
+		edit.select_all_on_focus = true
+		edit.text_changed.connect(Game.choose_arena)
+		edit.text_submitted.connect(func(_t): edit.release_focus())
+		v.add_child(edit)
 		buttons.append(Ui.button("Start  [Enter]", Game.begin))
+		buttons.append(_weather_button())
 		buttons.append(Ui.button("Add a computer fighter", Game.toggle_bot))
 	buttons.append(Ui.button("Back to menu", func(): Game.leave()))
 	for b in buttons:
@@ -154,7 +185,7 @@ func _refresh_lobby() -> void:
 	var lines := []
 	for s in Game.slots:
 		var where := "" if s.bot or not Game.online else ("  on this computer" if s.peer == multiplayer.get_unique_id() else "  over the network")
-		lines.append("%s   -   %s%s" % [Game.COLOR_NAMES[s.color], Dev.label(s.dev), where])
+		lines.append("%s   -   %s%s" % [Game.slot_name(s) if s.bot else Game.COLOR_NAMES[s.color], Dev.label(s.dev), where])
 	if lines.is_empty():
 		lines = ["Nobody yet..."]
 	elif Game.slots.size() == 1:
@@ -209,6 +240,13 @@ func _fight() -> void:
 		grid.add_child(b)
 
 
+## Clicking next to a text field finishes typing, so the join keys work again.
+func _input(e: InputEvent) -> void:
+	var f := get_viewport().gui_get_focus_owner()
+	if e is InputEventMouseButton and e.pressed and f is LineEdit and not f.get_global_rect().has_point(e.position):
+		f.release_focus()
+
+
 func _unhandled_input(e: InputEvent) -> void:
 	var esc: bool = e is InputEventKey and e.pressed and not e.echo and e.keycode == KEY_ESCAPE
 	var n := Dev.nav(e)
@@ -244,6 +282,16 @@ func _show_pause() -> void:
 	var b := Ui.button("Keep fighting", _resume)
 	v.add_child(b)
 	v.add_child(_blood_button())
+	v.add_child(Ui.label("This arena is number %d" % Game.arena_seed, 18, Color("c9b79a")))
+	if Game.is_host():
+		var keep := Ui.button("", func(): pass)
+		var show_it := func(): keep.text = "Next round: " + ("this arena again" if Game.fixed_seed == Game.arena_seed else "a new arena")
+		show_it.call()
+		keep.pressed.connect(func():
+			Game.fixed_seed = -1 if Game.fixed_seed == Game.arena_seed else Game.arena_seed
+			show_it.call())
+		v.add_child(keep)
+		v.add_child(_weather_button())
 	v.add_child(Ui.button("Leave the game", func(): Game.leave()))
 	b.grab_focus()
 	if not Game.online:

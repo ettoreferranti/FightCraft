@@ -92,6 +92,8 @@ func update(dt: float, fighters: Array) -> void:
 
 ## Somebody sneaking is only noticed up close or in plain view nearby.
 func _notices(f: Fighter) -> bool:
+	if Game.look == "fog" and _f.global_position.distance_to(f.global_position) > 14.0:
+		return false
 	if not f.sneaking:
 		return true
 	var to := f.global_position - _f.global_position

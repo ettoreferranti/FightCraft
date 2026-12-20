@@ -8,7 +8,7 @@ signal notice(text: String)
 
 const PORT := 24545
 const DISCOVERY_PORT := 24546
-const DISCOVERY_TAG := "FIGHTCRAFT2" # change it when old versions can no longer join
+const DISCOVERY_TAG := "FIGHTCRAFT3" # change it when old versions can no longer join
 const MAX_PLAYERS := 4
 const WINS_NEEDED := 3
 const COLORS := [Color("c0392b"), Color("2e6fc9"), Color("2f9e54"), Color("d9a520")]
@@ -20,6 +20,10 @@ var blood := true # only how it looks on this computer
 var slots: Array = [] # {id, peer, dev, bot, loadout, ready, wins, color}
 var phase := "menu" # menu, lobby, craft, fight
 var round_no := 0
+var arena_seed := 0 # this round's arena
+var look := "snow" # this round's weather or theme, see Looks
+var fixed_look := "" # host's choice; empty = random every round
+var fixed_seed := -1 # host's choice; -1 = a new arena every round
 var info := ""
 var match_node: Node = null
 var online := false
@@ -60,7 +64,21 @@ func slot(id: int) -> Dictionary:
 
 
 func slot_name(s: Dictionary) -> String:
-	return COLOR_NAMES[s.color] + (" (bot)" if s.bot else "")
+	if s.bot:
+		return {"santa": "Santa", "elf": "%s elf" % COLOR_NAMES[s.color]}.get(costume(s), COLOR_NAMES[s.color] + " (bot)")
+	return COLOR_NAMES[s.color]
+
+
+## At Christmas the first computer fighter is Santa and the others are his elves.
+func costume(s: Dictionary) -> String:
+	if look != "christmas":
+		return ""
+	if not s.bot:
+		return "hat"
+	for x in slots:
+		if x.bot:
+			return "santa" if x.id == s.id else "elf"
+	return "elf"
 
 
 # --- starting and stopping ------------------------------------------------
@@ -159,7 +177,7 @@ func _process(dt: float) -> void:
 
 func _on_peer_connected(id: int) -> void:
 	if is_host():
-		_sync.rpc_id(id, slots, phase, round_no, info)
+		_sync.rpc_id(id, slots, phase, round_no, info, arena_seed, look)
 
 
 func _on_peer_disconnected(id: int) -> void:
@@ -179,14 +197,16 @@ func _on_peer_disconnected(id: int) -> void:
 func _push() -> void:
 	if online:
 		multiplayer.multiplayer_peer.refuse_new_connections = phase != "lobby"
-	_sync.rpc(slots, phase, round_no, info)
+	_sync.rpc(slots, phase, round_no, info, arena_seed, look)
 
 
 @rpc("authority", "call_local", "reliable")
-func _sync(s: Array, p: String, r: int, i: String) -> void:
+func _sync(s: Array, p: String, r: int, i: String, a: int, l: String) -> void:
 	slots = s
 	phase = p
 	round_no = r
+	arena_seed = a
+	look = l if l in Looks.ALL else "snow"
 	info = i
 	changed.emit()
 
@@ -286,8 +306,34 @@ func _check_all_ready() -> void:
 		start_fight()
 
 
+func choose_look(l: String) -> void:
+	fixed_look = l
+	if phase == "lobby" and l: # so that Santa shows up in the list
+		look = l
+		_push()
+	elif phase == "lobby" and look == "christmas":
+		look = "snow"
+		_push()
+
+
+## Any number, or any word. Nothing means a new arena every round.
+func choose_arena(text: String) -> void:
+	text = text.strip_edges()
+	if text == "":
+		fixed_seed = -1
+	elif text.is_valid_int():
+		fixed_seed = absi(int(text)) % 1000000
+	else:
+		fixed_seed = text.to_lower().hash() % 999999 + 1
+
+
 func start_fight() -> void:
 	round_no += 1
+	arena_seed = fixed_seed if fixed_seed >= 0 else randi_range(1, 999999)
+	look = fixed_look if fixed_look else Looks.random()
+	for s in slots:
+		if costume(s) == "santa":
+			s.loadout = Gear.SANTA.duplicate()
 	info = ""
 	phase = "fight"
 	_push()

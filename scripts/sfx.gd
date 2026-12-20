@@ -5,6 +5,7 @@ const RATE := 22050
 var _sounds := {}
 var _players: Array[AudioStreamPlayer] = []
 var _next := 0
+var _background := AudioStreamPlayer.new()
 
 
 func _ready() -> void:
@@ -13,6 +14,7 @@ func _ready() -> void:
 		var p := AudioStreamPlayer.new()
 		add_child(p)
 		_players.append(p)
+	add_child(_background)
 	# name: length, noise amount, tones, decay, low-pass (0..1, lower = duller)
 	_make("swing", 0.16, 0.5, [], 14.0, 0.12)
 	_make("hit", 0.22, 0.8, [95.0, 140.0], 16.0, 0.35)
@@ -25,6 +27,9 @@ func _ready() -> void:
 	_make("arrow", 0.2, 0.3, [420.0], 22.0, 0.5)
 	_make("win", 1.2, 0.0, [392.0, 494.0, 587.0], 2.5, 1.0)
 	_make("tick", 0.12, 0.0, [660.0], 25.0, 1.0)
+	_make("rain", 3.0, 0.5, [], 0.0, 0.55)
+	_sounds.rain.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	_sounds.rain.loop_end = 3 * RATE
 	_make("go", 0.5, 0.0, [880.0, 1320.0], 6.0, 1.0)
 
 
@@ -46,6 +51,14 @@ func _make(id: String, length: float, noise: float, tones: Array, decay: float, 
 	s.mix_rate = RATE
 	s.data = data
 	_sounds[id] = s
+
+
+func ambience(id: String) -> void:
+	_background.stop()
+	if id:
+		_background.stream = _sounds[id]
+		_background.volume_db = -22.0
+		_background.play()
 
 
 func play(id: String, db := -6.0) -> void:
