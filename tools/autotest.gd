@@ -4,6 +4,7 @@ extends Node
 ##   bots           bot-only match, reports the result
 ##   host / join    two-process network check on this computer
 ##   keys dir=...   plays through the menus and a fight with simulated keys (needs a window)
+##   moves dir=...  frame-by-frame sheet of each kind of strike (needs a window)
 ##   shots dir=...  screenshots of each screen
 
 var _args := {}
@@ -157,6 +158,87 @@ func _rules() -> void:
 			if b.hp < 100:
 				landed = true
 		_check(landed, "pushed crate crushes the player below (%.1f damage, crate at %s)" % [100 - b.hp, crate.global_position])
+
+	# running into crates must never hurt
+	a.hp = 100
+	_put(b, Vector3(-16, 0.05, -14), 0)
+	for p: Prop in m.arena.props:
+		if p.global_position.y > 1.0 or p.global_position.length() > 18.0:
+			continue
+		for side in [Vector3(1.6, 0, 0), Vector3(-1.6, 0, 0), Vector3(0, 0, 1.6), Vector3(0, 0, -1.6)]:
+			var at: Vector3 = p.global_position + side
+			at.y = 0.05
+			if m.arena.props.any(func(o): return o != p and Vector2(o.global_position.x - at.x, o.global_position.z - at.z).length() < 1.2):
+				continue # no room to stand there
+			_put(a, at, 0)
+			_press(a, -1, Vector2(-side.x, -side.z).normalized())
+			await _steps(45)
+			_press(a, Dev.JUMP, Vector2(-side.x, -side.z).normalized())
+			await _steps(25)
+			if not is_instance_valid(a):
+				_check(false, "running into crates is harmless")
+				return
+	_check(is_instance_valid(a) and a.hp == 100, "running into crates is harmless (%.0f damage)" % (100 - a.hp))
+
+	# each way of moving gives its own strike
+	a.state = Fighter.IDLE
+	for w in [[Vector2(-1, 0), Fighter.FROM_RIGHT, "left"], [Vector2(1, 0), Fighter.FROM_LEFT, "right"],
+			[Vector2(0, -1), Fighter.CHOP, "forward"], [Vector2(0, 1), Fighter.RISE, "back"]]:
+		b.hp = 100
+		_put(a, Vector3(-16, 0.05, 2), 0)
+		_put(b, Vector3(-16, 0.05, 0.4), 180)
+		await _steps(5)
+		_press(a, Dev.LIGHT, w[0])
+		await _steps(3)
+		var got := a.dir
+		var top := 0.0
+		for i in 45:
+			await get_tree().physics_frame
+			top = maxf(top, b.global_position.y)
+		_check(got == w[1] and b.hp < 100, "moving %s picks its own slash (%.1f damage, lifted %.1f m)" % [w[2], 100 - b.hp, top])
+	b.hp = 100
+	_put(a, Vector3(-16, 0.05, 4.6), 0)
+	_put(b, Vector3(-16, 0.05, 0.4), 180)
+	await _steps(5)
+	_press(a, Dev.DODGE, Vector2(0, -1))
+	await _steps(9)
+	_press(a, Dev.LIGHT, Vector2(0, -1))
+	await _steps(45)
+	_check(b.hp < 100, "attack out of a slide connects from 4 m (%.1f)" % (100 - b.hp))
+
+	# chain weapons
+	for head in [4, 3, 0]:
+		Game.leave()
+		await _steps(3)
+		fs = await _start({"handle": 1, "head": head, "material": 2, "extra": 2, "offhand": 0, "armor": 1}, sword)
+		for v in get_tree().root.find_children("*", "PlayerView", true, false):
+			v.dev = ""
+		a = fs[0]
+		b = fs[1]
+		_put(b, Vector3(-16, 0.05, -14), 0)
+		_put(a, Vector3(-16, 0.05, 2), 0)
+		await _steps(60)
+		_check(a.rig._points[-1].y < a.rig._points[0].y - 0.4, "chain hangs down at rest")
+		for dist in [1.2, 1.8, 2.4]:
+			var hits := ""
+			var landed := 0
+			for w in [Vector2(-1, 0), Vector2(1, 0), Vector2(0, -1), Vector2(0, 1)]:
+				for btn in [Dev.LIGHT, Dev.HEAVY]:
+					b.hp = 100
+					_put(a, Vector3(-16, 0.05, 2), 0)
+					_put(b, Vector3(-16, 0.05, 2 - dist), 180)
+					await _steps(20)
+					_press(a, btn, w)
+					await _steps(3)
+					a.in_move = Vector2.ZERO
+					var fastest := 0.0
+					for i in 80:
+						var was := a.rig.ball_position()
+						await get_tree().physics_frame
+						fastest = maxf(fastest, was.distance_to(a.rig.ball_position()) * 60)
+					hits += " %.0f(%.0f m/s)" % [100 - b.hp, fastest]
+					landed += int(b.hp < 100)
+			_check(landed >= 5, "%s on a chain at %.1f m: %d of 8 hit:%s" % [Gear.PARTS.head[head].name, dist, landed, hits])
 
 	# bow
 	Game.leave()
@@ -416,3 +498,43 @@ func _keys() -> void:
 	_check(get_tree().paused, "Esc pauses")
 	await _tap(KEY_ESCAPE)
 	_check(not get_tree().paused, "Esc resumes")
+
+
+func _moves() -> void:
+	var fs := await _start({"handle": 0, "head": 0, "material": 3, "extra": 0, "offhand": 1, "armor": 2},
+		{"handle": 1, "head": 4, "material": 2, "extra": 2, "offhand": 0, "armor": 1})
+	var m: Match = Game.match_node
+	for v in m.views:
+		v.dev = ""
+		v.visible = v == m.views[0]
+	var cam := Camera3D.new()
+	m.views[0]._view.add_child(cam)
+	cam.fov = 50
+	cam.make_current()
+	m.views[0].set_process(false)
+	var sheet := Image.create(6 * 300, 5 * 260, false, Image.FORMAT_RGBA8)
+	var rows := [[0, Vector2(-1, 0), 0], [0, Vector2(0, -1), 0], [0, Vector2(0, 1), 0], [1, Vector2(-1, 0), 0], [1, Vector2(0, -1), 1]]
+	for r in rows.size():
+		var f: Fighter = fs[rows[r][0]]
+		_put(fs[1 - rows[r][0]], Vector3(16, 0.05, 10), 0)
+		_put(f, Vector3(-16, 0.05, 2.4), 0)
+		await _steps(40)
+		_press(f, Dev.HEAVY if rows[r][2] else Dev.LIGHT, rows[r][1])
+		await _steps(2)
+		f.in_move = Vector2.ZERO
+		var k := Fighter.heavy_time(f.st, rows[r][2] == 1)
+		var gap: int = maxi(2, int((f.st.windup + f.st.active + f.st.recover * 0.6) * k * 60 / 6))
+		for c in 6:
+			await _steps(gap)
+			var at := f.global_position + Vector3.UP * 1.2
+			cam.look_at_from_position(at + Vector3(-2.9, 0.9, -3.4), at)
+			await get_tree().process_frame
+			await RenderingServer.frame_post_draw
+			var img: Image = m.views[0]._view.get_texture().get_image()
+			img.convert(Image.FORMAT_RGBA8)
+			var w := img.get_width()
+			var h := img.get_height()
+			img = img.get_region(Rect2i(int(w * 0.5 - minf(w, h) * 0.5), int(h * 0.5 - minf(w, h) * 0.43), int(minf(w, h)), int(minf(w, h) * 0.87)))
+			img.resize(300, 260)
+			sheet.blit_rect(img, Rect2i(0, 0, 300, 260), Vector2i(c * 300, r * 260))
+	sheet.save_png(String(_args.dir).path_join("moves.png"))

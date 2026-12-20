@@ -53,7 +53,12 @@ Good to know:
 
 - Warhammers break stone walls quickly. Swords cannot. Anything breaks wood.
 - Breaking the bottom of a wall brings the top down on whoever is there.
-- Shove crates off the keep and walkways. They hurt.
+- Shove crates off the keep and walkways. A crate hurts if somebody else sent it at you
+  or it fell from high up, never because you ran into it.
+- Your movement picks the slash: left or right cuts that way, forward chops (or thrusts with
+  a lance), back cuts upwards and lifts people. Standing still alternates.
+- Attack again near the end of a swing to chain blows. Attack while dodging for a sliding hit.
+- A chain makes the weapon's head swing freely. It hits where the head really is.
 - Hits from behind, and hits while falling, do extra damage.
 - Bushes hide you. Ladders and ledges up to about 2.5 m can be climbed.
 
@@ -67,6 +72,10 @@ Good to know:
 - [x] iPad version with keyboard
 - [ ] Mouse on iPad (new, waiting for a first try)
 - [ ] Ready-made downloads for Linux, Mac and Windows
+- [ ] Blood, with a setting to turn it off (Davide)
+- [ ] Sprinting: double-tap forward, uses stamina (Davide)
+- [ ] Sneaking with its own key; no dodging while sneaking (Davide)
+- [ ] Breakable poles that bring down platforms and the crates on them (Davide)
 - [ ] Crafting during the fight
 - [ ] Fantasy phase
 

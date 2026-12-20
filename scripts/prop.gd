@@ -6,7 +6,8 @@ signal crushed(fighter: Fighter, prop: Prop, speed: float)
 
 var shover := -1
 var _shove_t := 0.0
-var _speed := 0.0
+var _was := Vector3.ZERO # velocity before the latest contact
+var _now := Vector3.ZERO
 var _net_pos := Vector3.ZERO
 var _net_rot := Quaternion.IDENTITY
 
@@ -48,23 +49,39 @@ func _ready() -> void:
 		freeze = true
 
 
+## Walking into it: moves it, and it cannot hurt whoever is pushing.
+func push(by: int, impulse: Vector3) -> void:
+	shover = by
+	_shove_t = maxf(_shove_t, 0.6)
+	apply_central_impulse(impulse)
+
+
 func shove(by: int, impulse: Vector3) -> void:
 	shover = by
-	_shove_t = 1.5
+	_shove_t = 3.0
 	apply_central_impulse(impulse)
 
 
 func _physics_process(dt: float) -> void:
-	_speed = maxf(linear_velocity.length(), _speed - dt * 40.0)
+	_was = _now
+	_now = linear_velocity
 	_shove_t -= dt
 	if _shove_t <= 0.0:
 		shover = -1
 
 
 func _on_body(body: Node) -> void:
-	if Game.is_host() and body is Fighter and body.id != shover and _speed > 3.5:
-		crushed.emit(body, self, _speed)
-		_speed = 0.0
+	if not Game.is_host() or not body is Fighter or body.id == shover:
+		return
+	# Hurts only if somebody else sent it this way, or it fell from high up.
+	var towards: Vector3 = (body.center() - global_position).normalized()
+	var speed := maxf(_was.dot(towards), _now.dot(towards))
+	var sent := shover != -1 and speed > 3.0
+	var fell := minf(_was.y, _now.y) < -6.5 and speed > 5.0
+	if sent or fell:
+		crushed.emit(body, self, speed)
+		_was = Vector3.ZERO
+		_now = Vector3.ZERO
 
 
 func receive(pos: Vector3, rot: Quaternion) -> void:
