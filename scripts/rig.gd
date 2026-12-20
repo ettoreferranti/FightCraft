@@ -17,6 +17,7 @@ var _flash_mat: StandardMaterial3D
 var _meshes: Array = []
 var _walk := 0.0
 var _hold := 0.0
+var _crouch := 0.0
 var _joints: Array = []
 var _smooth: Array = []
 var _lean := Vector3.ZERO
@@ -130,16 +131,29 @@ func _aim_weapon(arm_deg: float, weapon_angle: float) -> void:
 	_grip.rotation_degrees.x = weapon_angle - 90.0 - arm_deg
 
 
+func strides() -> int:
+	return int(_walk / PI)
+
+
 func hold(time: float) -> void:
 	_hold = time
 
 
-func pose(state: int, t: float, heavy: bool, speed: float, grounded: bool, pitch: float, dt: float, dir := 0, slide := false) -> void:
+func pose(state: int, t: float, heavy: bool, speed: float, grounded: bool, pitch: float, dt: float, dir := 0, slide := false, sneak := false) -> void:
 	_hold -= dt
 	if _hold <= 0.0:
 		for i in _smooth.size(): # targets are set from scratch, then eased towards
 			_joints[i].quaternion = _smooth[i]
 		_set_pose(state, t, heavy, speed, grounded, pitch, dt, dir, slide)
+		_crouch = lerpf(_crouch, 1.0 if sneak else 0.0, 1.0 - exp(-dt * 14.0))
+		if sneak:
+			_body.rotation_degrees.x -= 38
+			_head.rotation_degrees.x = 30
+			_leg_r.rotation_degrees.x = 48 + _leg_r.rotation_degrees.x * 0.6
+			_leg_l.rotation_degrees.x = -42 + _leg_l.rotation_degrees.x * 0.6
+		else:
+			_head.rotation_degrees.x = 0
+		position.y -= 0.28 * _crouch
 		var quick := 45.0 if state == Fighter.ATTACK else 20.0
 		var w := 1.0 - exp(-dt * quick)
 		var eased := []
@@ -284,7 +298,7 @@ func _set_pose(state: int, t: float, heavy: bool, speed: float, grounded: bool, 
 	var swing := sin(_walk) * clampf(speed / 5.0, 0.0, 1.0)
 	position = Vector3(0, absf(cos(_walk)) * 0.04 * clampf(speed / 5.0, 0.0, 1.0), 0)
 	rotation = Vector3.ZERO
-	_body.rotation = Vector3(-0.1 * clampf(speed / 6.0, 0, 1), 0, 0)
+	_body.rotation = Vector3(-0.1 * clampf(speed / 6.0, 0, 1) - 0.25 * clampf((speed - 6.0) / 2.5, 0, 1), 0, 0)
 	_leg_r.rotation_degrees = Vector3(swing * 42, 0, 0)
 	_leg_l.rotation_degrees = Vector3(-swing * 42, 0, 0)
 	_arm_l.rotation_degrees = Vector3(30 - swing * 18, 0, -8)

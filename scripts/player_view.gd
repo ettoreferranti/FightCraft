@@ -25,6 +25,10 @@ var _msg_t := 0.0
 var _pos := Vector3.ZERO
 var _dist := DISTANCE
 var _intro := 6.0
+var _time := 0.0
+var _forward := false
+var _last_tap := -9.0
+var _sprint := false
 
 
 func setup(m: Match, f: Fighter, device: String) -> void:
@@ -76,6 +80,8 @@ func _nearest(limit: float) -> Fighter:
 	var best: Fighter = null
 	for f: Fighter in game_match.fighters.values():
 		var d := f.global_position.distance_to(fighter.global_position)
+		if f.sneaking and d > 7.0:
+			continue
 		if f != fighter and f.state != Fighter.DEAD and d < limit and _sees(f):
 			best = f
 			limit = d
@@ -85,13 +91,17 @@ func _nearest(limit: float) -> Fighter:
 func _physics_process(dt: float) -> void:
 	if dev == "" or not is_instance_valid(fighter):
 		return
+	_time += dt
+	var move := Dev.move(dev)
+	_watch_double_tap(move)
 	var held := Dev.buttons(dev)
+	if _sprint:
+		held |= 1 << Dev.SPRINT
 	for i in Dev.COUNT:
 		if held & (1 << i) and not _held & (1 << i):
 			_presses = _presses.duplicate()
 			_presses[i] = (_presses[i] + 1) % 256
 	_held = held
-	var move := Dev.move(dev)
 	var pressed := Dev.lock_pressed(dev)
 	if pressed and not _lock_was:
 		_lock = null if _lock else _nearest(25.0)
@@ -100,8 +110,9 @@ func _physics_process(dt: float) -> void:
 		_lock = _nearest(16.0)
 		yaw -= move.x * dt * 2.0
 	if _lock:
-		_lock_lost = 0.0 if _sees(_lock) else _lock_lost + dt
 		var to := _lock.global_position - fighter.global_position
+		var lost := not _sees(_lock) or (_lock.sneaking and to.length() > 9.0)
+		_lock_lost = _lock_lost + dt if lost else 0.0
 		if _lock.state == Fighter.DEAD or _lock_lost > 1.2 or to.length() > 28.0:
 			_lock = null
 		else:
@@ -112,6 +123,17 @@ func _physics_process(dt: float) -> void:
 		game_match.set_input(fighter.id, move, yaw, pitch, held, _presses)
 	else:
 		Game.send_input.rpc_id(1, fighter.id, move, yaw, pitch, held, _presses)
+
+
+## Forward twice quickly starts a sprint, which lasts until you let go.
+func _watch_double_tap(move: Vector2) -> void:
+	if not _forward and move.y < -0.6:
+		_forward = true
+		_sprint = _time - _last_tap < 0.32
+		_last_tap = _time
+	elif _forward and move.y > -0.3:
+		_forward = false
+		_sprint = false
 
 
 func _process(dt: float) -> void:

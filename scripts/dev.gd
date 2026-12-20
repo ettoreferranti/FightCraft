@@ -2,12 +2,12 @@ class_name Dev
 ## Input devices. "kbm" = keyboard + mouse, "keys" = right side of the keyboard,
 ## "pad0".."pad7" = controllers. Physical keys, so any keyboard layout works.
 
-enum { JUMP, LIGHT, HEAVY, BLOCK, DODGE, SHOVE, COUNT }
+enum { JUMP, LIGHT, HEAVY, BLOCK, DODGE, SHOVE, SNEAK, SPRINT, COUNT }
 
 const HELP := {
-	"kbm": "WASD move  |  Mouse look  |  Left click attack  |  F heavy  |  Right click block  |  Space jump/climb  |  Shift dodge  |  E shove  |  Q lock on",
-	"keys": "Arrows move  |  , attack  |  . heavy  |  / block  |  N jump/climb  |  Right Shift dodge  |  M shove  |  camera follows your enemy",
-	"pad": "Sticks move/look  |  R1 attack  |  R2 heavy  |  L1 block  |  A jump/climb  |  B dodge  |  X shove  |  R3 lock on",
+	"kbm": "WASD move  |  Double-tap W sprint  |  C sneak  |  Mouse look  |  Left click attack  |  F heavy  |  Right click block  |  Space jump/climb  |  Shift dodge  |  E shove  |  Q lock on",
+	"keys": "Arrows move  |  Double-tap Up sprint  |  K sneak  |  , attack  |  . heavy  |  / block  |  N jump/climb  |  Right Shift dodge  |  M shove  |  camera follows your enemy",
+	"pad": "Sticks move/look  |  Double-push forward sprint  |  L2 sneak  |  R1 attack  |  R2 heavy  |  L1 block  |  A jump/climb  |  B dodge  |  X shove  |  R3 lock on",
 }
 
 
@@ -63,21 +63,25 @@ static func _stick(dev: String, x: JoyAxis, y: JoyAxis) -> Vector2:
 	return Vector2.ZERO if v.length() < 0.18 else v
 
 
+## Sneak is C and not Ctrl: on a Mac, Ctrl + click counts as a right click and
+## Ctrl + arrows (the other player!) switches desktops. Sprint is not a button;
+## PlayerView adds it when it sees a double tap.
 static func buttons(dev: String) -> int:
 	if dev == "kbm":
 		var mouse := mouse_captured
 		return _mask([_k(KEY_SPACE), mouse and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT), _k(KEY_F),
 			mouse and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT),
-			_left_shift, _k(KEY_E)])
+			_left_shift, _k(KEY_E), _k(KEY_C)])
 	if dev == "keys":
-		return _mask([_k(KEY_N), _k(KEY_COMMA), _k(KEY_PERIOD), _k(KEY_SLASH), _right_shift, _k(KEY_M)])
+		return _mask([_k(KEY_N), _k(KEY_COMMA), _k(KEY_PERIOD), _k(KEY_SLASH), _right_shift, _k(KEY_M), _k(KEY_K)])
 	if dev.begins_with("pad"):
 		var id := pad_id(dev)
 		return _mask([Input.is_joy_button_pressed(id, JOY_BUTTON_A),
 			Input.is_joy_button_pressed(id, JOY_BUTTON_RIGHT_SHOULDER),
 			Input.get_joy_axis(id, JOY_AXIS_TRIGGER_RIGHT) > 0.4 or Input.is_joy_button_pressed(id, JOY_BUTTON_Y),
-			Input.is_joy_button_pressed(id, JOY_BUTTON_LEFT_SHOULDER) or Input.get_joy_axis(id, JOY_AXIS_TRIGGER_LEFT) > 0.4,
-			Input.is_joy_button_pressed(id, JOY_BUTTON_B), Input.is_joy_button_pressed(id, JOY_BUTTON_X)])
+			Input.is_joy_button_pressed(id, JOY_BUTTON_LEFT_SHOULDER),
+			Input.is_joy_button_pressed(id, JOY_BUTTON_B), Input.is_joy_button_pressed(id, JOY_BUTTON_X),
+			Input.get_joy_axis(id, JOY_AXIS_TRIGGER_LEFT) > 0.4])
 	return 0
 
 

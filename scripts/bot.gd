@@ -11,6 +11,8 @@ var _last_pos := Vector3.ZERO
 var _stuck := 0.0
 var _detour := 0.0
 var _detour_side := 1.0
+var _known := {} # fighter id -> where it was last noticed
+var _running := false
 
 
 func _init(f: Fighter) -> void:
@@ -27,13 +29,18 @@ func update(dt: float, fighters: Array) -> void:
 	var foe: Fighter = null
 	for f in fighters:
 		if f != _f and f.state != Fighter.DEAD:
-			if not foe or _f.global_position.distance_to(f.global_position) < _f.global_position.distance_to(foe.global_position):
+			if not _known.has(f.id) or _notices(f):
+				_known[f.id] = f.global_position
+			if not foe or _f.global_position.distance_to(_known[f.id]) < _f.global_position.distance_to(_known[foe.id]):
 				foe = f
 	if not foe:
 		_f.set_input(Vector2.ZERO, _f.in_yaw, 0.0, 0, _presses)
 		return
-	var to := foe.global_position - _f.global_position
+	var aware := _notices(foe)
+	var to: Vector3 = _known[foe.id] - _f.global_position
 	var flat := Vector2(to.x, to.z).length()
+	if not aware and flat < 2.5: # gone: look somewhere else
+		_known[foe.id] = Vector3(randf_range(-17, 17), 0.0, randf_range(-17, 17))
 	var yaw := atan2(-to.x, -to.z)
 	var ranged: bool = _f.st.ranged > 0.0
 	var want: float = 9.0 if ranged else _f.st.reach * 0.85
@@ -58,13 +65,17 @@ func update(dt: float, fighters: Array) -> void:
 	elif absf(to.y) > 1.7 and flat < want + 1.0: # right above or below: go around and find a way
 		_detour = randf_range(0.8, 1.8)
 		_detour_side = [-1.0, 1.0].pick_random()
+	if flat > 8.0 and _f.stamina > 70.0:
+		_running = true
+	elif flat < 4.0 or _f.stamina < 35.0:
+		_running = false
 	_think -= dt
 	_hold_block -= dt
 	if _think <= 0.0:
 		_think = randf_range(0.3, 0.75)
 		_strafe = [-1.0, 1.0].pick_random()
-		var near := flat < want + 0.6 and absf(to.y) < 1.6
-		if ranged and flat < 25.0 and _sees(foe):
+		var near := aware and flat < want + 0.6 and absf(to.y) < 1.6
+		if ranged and aware and flat < 25.0 and _sees(foe):
 			_press(Dev.LIGHT if randf() < 0.7 else Dev.HEAVY)
 		elif near and foe.state == Fighter.ATTACK and randf() < 0.45:
 			if randf() < 0.6:
@@ -73,7 +84,20 @@ func update(dt: float, fighters: Array) -> void:
 				_press(Dev.DODGE)
 		elif near:
 			_press([Dev.LIGHT, Dev.LIGHT, Dev.LIGHT, Dev.HEAVY, Dev.SHOVE].pick_random())
-	_f.set_input(move, yaw, pitch, (1 << Dev.BLOCK) if _hold_block > 0.0 else 0, _presses)
+	var held := (1 << Dev.BLOCK) if _hold_block > 0.0 else 0
+	if _running:
+		held |= 1 << Dev.SPRINT
+	_f.set_input(move, yaw, pitch, held, _presses)
+
+
+## Somebody sneaking is only noticed up close or in plain view nearby.
+func _notices(f: Fighter) -> bool:
+	if not f.sneaking:
+		return true
+	var to := f.global_position - _f.global_position
+	if to.length() < 2.0:
+		return true
+	return to.length() < 9.0 and _f.forward().dot(to.normalized()) > 0.3 and _sees(f)
 
 
 func _sees(foe: Fighter) -> bool:

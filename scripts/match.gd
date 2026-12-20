@@ -17,6 +17,7 @@ var _arrows := {} # id -> {node, pos, vel, owner, dmg, t}
 var _arrow_id := 0
 var _falling: Array = [] # [index, time] of blocks about to collapse
 var _last_count := 99
+var _drops: Array = [] # platforms coming down: {deck, at, by, hurt}
 
 
 func _ready() -> void:
@@ -66,6 +67,7 @@ func _physics_process(dt: float) -> void:
 		if clock >= b[1]:
 			_falling.erase(b)
 			_collapse(b[0])
+	_fall_decks()
 	var alive := fighters.values().filter(func(f): return f.state != Fighter.DEAD)
 	if not over and alive.size() <= 1:
 		over = true
@@ -129,7 +131,7 @@ func _hit_thing(a: Fighter, body: Node3D, power: float) -> bool:
 		body.shove(a.id, (a.forward() + Vector3.UP * up) * body.mass * 2.5 * a.st.knock * power)
 		Game.event.rpc("thud", [body.global_position])
 	elif body.has_meta("block"):
-		return not _damage_block(body.get_meta("block"), a.st.structure * power * (1.75 if a.heavy else 1.0))
+		return not _damage_block(body.get_meta("block"), a.st.structure * power * (1.75 if a.heavy else 1.0), a.id)
 	return false
 
 
@@ -210,12 +212,15 @@ func _on_crushed(f: Fighter, p: Prop, speed: float) -> void:
 	_hurt(f, speed * 4.5, p.global_position, 1.6, 0.2, 0.0, "CRUSHED!", false)
 
 
-func _damage_block(index: int, power: float) -> bool:
+func _damage_block(index: int, power: float, by := -1) -> bool:
 	if not arena.hit_block(index, power):
 		return false
 	var b: Dictionary = arena.blocks[index]
 	if b.hp <= 0.0:
 		_collapse(index)
+		if b.has("deck") and not arena.decks[b.deck].down:
+			_drops.append({"deck": b.deck, "at": clock + Arena.DECK_WARNING, "by": by, "loose": false})
+			Game.event.rpc("drop", [b.deck])
 	else:
 		Game.event.rpc("chip", [index])
 	return true
@@ -234,6 +239,25 @@ func _collapse(index: int) -> void:
 				_hurt(f, 18.0, pos, 1.0, 0.0, 0.0, "CRUSHED!", false)
 	if b.above >= 0:
 		_falling.append([b.above, clock + 0.25])
+
+
+## A platform whose pole was smashed lands on whoever is below, and so do its crates.
+func _fall_decks() -> void:
+	for d in _drops.duplicate():
+		if not d.loose and clock >= d.at:
+			d.loose = true
+			arena.decks[d.deck].node.collision_layer = 0
+			for p in arena.props:
+				if arena.on_deck(d.deck, p.global_position):
+					p.shove(d.by, Vector3.DOWN * p.mass * 3.0)
+		elif d.loose and clock >= d.at + 0.18:
+			_drops.erase(d)
+			var top: Vector3 = arena.decks[d.deck].node.get_meta("home")
+			for f: Fighter in fighters.values():
+				# the swing pulls you towards the pole, so the edge is safe for whoever broke it
+				var margin := -0.9 if f.id == d.by else 0.2
+				if f.state != Fighter.DEAD and arena.on_deck(d.deck, f.global_position, true, margin):
+					_hurt(f, 24.0, Vector3(top.x, 0, top.z), 0.8, 0.1, 0.0, "CRUSHED!", false)
 
 
 func shoot(a: Fighter) -> void:
@@ -280,7 +304,7 @@ func _move_arrows(dt: float) -> void:
 				elif body is Prop:
 					body.shove(w.owner, w.vel.normalized() * 60.0)
 				elif body.has_meta("block"):
-					_damage_block(body.get_meta("block"), w.dmg * 0.3)
+					_damage_block(body.get_meta("block"), w.dmg * 0.3, w.owner)
 				Game.event.rpc("arrow_end", [id, hit.position, body is Fighter or body is Prop])
 				continue
 		w.node.look_at_from_position(next, next + w.vel)
@@ -349,6 +373,15 @@ func on_event(kind: String, d: Array) -> void:
 			Sfx.play("smash", 0.0)
 			for v in views:
 				v.shake(0.25)
+		"drop":
+			arena.drop_deck(d[0])
+			Sfx.play("creak", 0.0)
+			var tw := create_tween()
+			tw.tween_interval(Arena.DECK_WARNING + 0.3)
+			tw.tween_callback(func():
+				Sfx.play("smash", 2.0)
+				for v in views:
+					v.shake(0.4))
 		"arrow":
 			var n := Node3D.new()
 			Gear.add(n, Gear.cyl(0.015, 0.015, 0.8, 6), Vector3.ZERO, Gear.mat(Color("8a6a45")), Vector3(90, 0, 0))
@@ -391,7 +424,13 @@ func _show_hit(d: Array) -> void:
 			if v.fighter == by:
 				v.shake(0.1)
 	f.rig.flash(Color("ffe9a0") if blocked else Color("ff3020"))
-	arena.burst(f.center(), Gear.mat(Color("ffd27a") if blocked else Color("b3201a")), 10, 0.06, 4.0)
+	if Game.blood and not blocked and d[1] >= 1.0:
+		var away := (f.global_position - by.global_position).slide(Vector3.UP).normalized() if by else Vector3(randf_range(-1, 1), 0, randf_range(-1, 1)).normalized()
+		arena.bleed(f.center(), away, d[1])
+		if d[2] == "kill":
+			arena.pool(f.global_position + Vector3.UP * 0.3)
+	else:
+		arena.burst(f.center(), Gear.mat(Color("ffd27a") if blocked else Color("e8e0d0")), 10, 0.06, 4.0)
 	var text := str(roundi(d[1])) if d[1] >= 1.0 else ""
 	if d[3] != "":
 		text = d[3] + "\n" + text

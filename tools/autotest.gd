@@ -4,6 +4,8 @@ extends Node
 ##   bots           bot-only match, reports the result
 ##   host / join    two-process network check on this computer
 ##   keys dir=...   plays through the menus and a fight with simulated keys (needs a window)
+##   davide         sprinting, sneaking, blood and falling platforms
+##   looks dir=...  pictures of sneaking, blood and a falling platform (needs a window)
 ##   moves dir=...  frame-by-frame sheet of each kind of strike (needs a window)
 ##   shots dir=...  screenshots of each screen
 
@@ -15,6 +17,9 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	Game.save_path = "user://test_loadouts.cfg" # never touch the players' own gear
 	DirAccess.remove_absolute(Game.save_path)
+	Game.settings_path = "user://test_settings.cfg"
+	DirAccess.remove_absolute(Game.settings_path)
+	Game.blood = true
 	var a := OS.get_cmdline_user_args()
 	for x in a:
 		var kv := x.split("=")
@@ -494,10 +499,209 @@ func _keys() -> void:
 			if a.get_world_3d().direct_space_state.intersect_point(q, 1):
 				inside += 1
 	_check(inside == 0, "camera stays out of walls (%d of 96 views inside)" % inside)
+	for w in [[a, KEY_W, KEY_C, "W", "C"], [b, KEY_UP, KEY_K, "Up", "K"]]:
+		_put(a, Vector3(-16, 0.05, 5), 0)
+		_put(b, Vector3(16, 0.05, 5), 0)
+		await _steps(30)
+		_key(w[1], true)
+		await _steps(5)
+		_key(w[1], false)
+		await _steps(5)
+		_key(w[1], true)
+		await _steps(8)
+		_check(w[0].sprinting, "double-tap %s sprints" % w[3])
+		_key(w[1], false)
+		await _steps(8)
+		_check(not w[0].sprinting, "letting go stops it")
+		_key(w[2], true)
+		await _steps(8)
+		_check(w[0].sneaking, "%s sneaks" % w[4])
+		_key(w[2], false)
+		await _steps(8)
 	await _tap(KEY_ESCAPE)
 	_check(get_tree().paused, "Esc pauses")
 	await _tap(KEY_ESCAPE)
 	_check(not get_tree().paused, "Esc resumes")
+
+
+func _davide() -> void:
+	var sword: Dictionary = Gear.PRESETS[0]
+	var fs := await _start(sword, sword)
+	var m: Match = Game.match_node
+	for v in m.views:
+		v.dev = ""
+	var a: Fighter = fs[0]
+	var b: Fighter = fs[1]
+	_put(b, Vector3(16, 0.05, 2), 0)
+	var dist := []
+	for held in [0, 1 << Dev.SPRINT, 1 << Dev.SNEAK, 1 << Dev.SPRINT | 1 << Dev.SNEAK]:
+		_put(a, Vector3(-19, 0.05, 5), 0)
+		await _steps(5)
+		a.stamina = 60.0
+		var z := a.global_position.z
+		_press(a, -1, Vector2(0, -1), held)
+		await _steps(60)
+		dist.append([z - a.global_position.z, a.stamina])
+	print("  note  [metres, stamina] after 1 s: run %s sprint %s sneak %s both %s" % dist)
+	_check(dist[1][0] > dist[0][0] * 1.3 and dist[1][1] < 45, "sprinting is faster and costs stamina")
+	_check(dist[2][0] < dist[0][0] * 0.6 and dist[2][1] > 60, "sneaking is slow and free")
+	_check(absf(dist[3][0] - dist[2][0]) < 0.3 and dist[3][1] > 60, "no sprinting while sneaking")
+	_put(a, Vector3(-19, 0.05, 5), 0)
+	a.stamina = 5.0
+	_press(a, -1, Vector2(0, -1), 1 << Dev.SPRINT)
+	await _steps(90)
+	_check(not a.sprinting, "out of breath: the sprint ends by itself")
+	_put(a, Vector3(-16, 0.05, 2), 0)
+	_press(a, -1, Vector2.ZERO, 1 << Dev.SNEAK)
+	await _steps(5)
+	_check(a.sneaking and a._shape.shape.height < 1.5, "sneaking makes you small")
+	_press(a, Dev.DODGE, Vector2(0, -1), 1 << Dev.SNEAK)
+	var dodged := false
+	for i in 30:
+		await get_tree().physics_frame
+		dodged = dodged or a.state == Fighter.DODGE
+	_check(not dodged and a.stamina == 100.0, "no dodging while sneaking")
+	_press(a, Dev.LIGHT, Vector2.ZERO, 1 << Dev.SNEAK)
+	await _steps(20)
+	_press(a, Dev.DODGE, Vector2(0, -1), 1 << Dev.SNEAK)
+	for i in 40:
+		await get_tree().physics_frame
+		dodged = dodged or a.state == Fighter.DODGE
+	_check(not dodged, "nor after an attack")
+	_press(a, -1)
+	await _steps(5)
+	_check(not a.sneaking and a._shape.shape.height > 1.7, "letting go stands up")
+	_press(a, Dev.DODGE, Vector2(0, -1))
+	await _steps(4)
+	_check(a.state == Fighter.DODGE, "then dodging works again")
+
+	# double tap, as a player's screen sees it
+	var v := PlayerView.new()
+	var got := []
+	for taps in [[1, 30], [1, 6, 8, 30], [1, 6, 40, 30]]: # forward, pause, forward
+		v._sprint = false
+		v._forward = false
+		v._last_tap = -9.0
+		for i in taps.size():
+			for k in taps[i]:
+				v._time += 1.0 / 60.0
+				v._watch_double_tap(Vector2(0, -1 if i % 2 else 0))
+		got.append(v._sprint)
+	v.free()
+	_check(not got[0] and not got[2], "holding or tapping slowly does not sprint")
+	_check(got[1], "double tap sprints")
+
+	# blood
+	a.hp = 100
+	b.hp = 100
+	_put(a, Vector3(-16, 0.05, 2), 0)
+	_put(b, Vector3(-16, 0.05, 0.4), 180)
+	await _steps(20)
+	_press(a, Dev.LIGHT)
+	await _steps(50)
+	_check(b.hp < 100 and m.arena._stains.size() > 0, "a hit leaves %d blood stains" % m.arena._stains.size())
+	Game.set_blood(false)
+	_check(m.arena._stains.is_empty(), "switching blood off cleans up")
+	b.hp = 100
+	_put(a, Vector3(-16, 0.05, 2), 0)
+	_put(b, Vector3(-16, 0.05, 0.4), 180)
+	await _steps(5)
+	_press(a, Dev.LIGHT)
+	await _steps(50)
+	_check(b.hp < 100 and m.arena._stains.is_empty(), "no blood when it is off")
+	Game.blood = true
+	Game.load_settings()
+	_check(not Game.blood, "the setting is remembered")
+	Game.set_blood(true)
+
+	# poles
+	for i in m.arena.blocks.size():
+		var block: Dictionary = m.arena.blocks[i]
+		if not block.has("deck") or m.arena.decks[block.deck].down:
+			continue
+		var deck: Dictionary = m.arena.decks[block.deck]
+		var home: Vector3 = deck.node.position
+		var pole: Vector3 = block.node.position
+		var crates: Array = m.arena.props.filter(func(p): return m.arena.on_deck(block.deck, p.global_position))
+		a.hp = 100
+		b.hp = 100
+		var out := Vector3(0, 0, -signf(pole.z)) if deck.size.x > 3.7 else (pole - home).slide(Vector3.UP).normalized()
+		_put(a, (pole + out * 1.1) * Vector3(1, 0, 1) + Vector3.UP * 0.05, rad_to_deg(atan2(out.x, out.z)))
+		# as if chased underneath: right below the first crate
+		var under: Vector3 = crates[0].global_position if crates else home
+		under.y = 0.05
+		if under.distance_to(Vector3(pole.x, 0.05, pole.z)) < 0.9:
+			under.z += signf(pole.z) * 0.9
+		_put(b, under, 0)
+		await _steps(10)
+		var swings := 0
+		while deck.down == false and swings < 8:
+			swings += 1
+			a.stamina = 100
+			_press(a, Dev.HEAVY)
+			await _steps(75)
+		await _steps(75)
+		var fallen := crates.filter(func(p): return p.global_position.y < 2.0).size()
+		_check(deck.down and deck.node.collision_layer == 0 and fallen == crates.size() and crates.size() > 0 and b.hp < 85 and a.hp > 60,
+			"platform at (%.0f, %.0f): %d sword swings, %d of %d crates fell, below -%.0f hp, attacker -%.0f hp" % [home.x, home.z, swings, fallen, crates.size(), 100 - b.hp, 100 - a.hp])
+		if a.state == Fighter.DEAD or b.state == Fighter.DEAD:
+			_check(false, "nobody should die from a single platform at full health")
+			return
+
+
+func _looks() -> void:
+	var fs := await _start(Gear.PRESETS[0], Gear.PRESETS[1])
+	var m: Match = Game.match_node
+	for v in m.views:
+		v.dev = ""
+		v.visible = v == m.views[0]
+	m.views[0].set_process(false)
+	var cam := Camera3D.new()
+	m.views[0]._view.add_child(cam)
+	cam.make_current()
+	var a: Fighter = fs[0]
+	var b: Fighter = fs[1]
+	_put(a, Vector3(-16, 0.05, 2), 0)
+	_put(b, Vector3(-16, 0.05, 0), 180)
+	_press(a, -1, Vector2(0.1, 0), 1 << Dev.SNEAK)
+	cam.look_at_from_position(Vector3(-12.5, 1.6, 1), Vector3(-16, 0.8, 1))
+	await _steps(30)
+	await _shot("sneak")
+	_press(a, -1, Vector2(0, 1), 1 << Dev.SPRINT)
+	await _steps(14)
+	await _shot("sprint")
+	_put(a, Vector3(-16, 0.05, 1.6), 0)
+	_put(b, Vector3(-16, 0.05, 0), 180)
+	await _steps(5)
+	for i in 3:
+		b.hp = 100 if i < 2 else 5
+		_press(a, Dev.LIGHT)
+		for k in 45:
+			await get_tree().physics_frame
+			if b.hp < 100 and b.hp != 5 and b.state == Fighter.STUN and b.state_t < 0.02 and i == 0:
+				await _steps(5)
+				await _shot("blood_hit")
+	await _steps(120)
+	await _shot("blood_after")
+	m.over = false
+	var s := m.arena.decks.filter(func(d): return d.size.x < 3.7)[0] as Dictionary
+	var at: Vector3 = s.node.position
+	b.state = Fighter.IDLE
+	b.hp = 100
+	_put(b, Vector3(at.x, 0.05, at.z), 0)
+	cam.look_at_from_position(at + Vector3(6, 1.5, 7), at + Vector3.DOWN * 0.8)
+	await _steps(20)
+	await _shot("platform_1")
+	for i in m.arena.blocks.size():
+		if m.arena.blocks[i].has("deck") and m.arena.decks[m.arena.blocks[i].deck] == s:
+			m._damage_block(i, 99.0, a.id)
+			break
+	for k in 4:
+		await _steps(14)
+		await _shot("platform_%d" % (k + 2))
+	cam.look_at_from_position(Vector3(0, 3.5, 6), Vector3(0, 1.5, 18))
+	await _steps(5)
+	await _shot("balcony")
 
 
 func _moves() -> void:

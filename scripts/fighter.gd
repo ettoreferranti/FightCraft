@@ -11,6 +11,9 @@ const MAX_HP := 100.0
 const GRAVITY := 20.0
 const JUMP_SPEED := 7.0
 const MANTLE := 2.5
+const TALL := 1.8
+const CROUCHED := 1.3
+const SPRINT_COST := 20.0 # stamina per second
 const WORLD := 1
 const FIGHTERS := 2
 const PROPS := 4
@@ -31,6 +34,8 @@ var slide := false # attack started from a dodge
 var grounded := true
 var shown_speed := 0.0
 var active := false # false during the countdown
+var sneaking := false
+var sprinting := false
 
 # input, written by the match
 var in_move := Vector2.ZERO
@@ -52,6 +57,8 @@ var _climb_from := Vector3.ZERO
 var _climb_to := Vector3.ZERO
 var _dodge_dir := Vector3.ZERO
 var _regen_wait := 0.0
+var _winded := false # ran out of breath: needs a fresh double tap
+var _steps_taken := 0
 var _fall_speed := 0.0
 var _net_pos := Vector3.ZERO
 var _net_yaw := 0.0
@@ -74,7 +81,7 @@ func setup(slot: Dictionary, color: Color) -> void:
 	_shape = CollisionShape3D.new()
 	var cap := CapsuleShape3D.new()
 	cap.radius = 0.36
-	cap.height = 1.8
+	cap.height = TALL
 	_shape.shape = cap
 	_shape.position.y = 0.9
 	add_child(_shape)
@@ -98,8 +105,9 @@ func set_input(move: Vector2, yaw: float, pitch: float, held: int, presses: Pack
 	in_held = held
 	for i in Dev.COUNT:
 		if presses[i] != _presses[i]:
-			_queued = i
-			_queue_t = 0.3
+			if i < Dev.SNEAK: # sneak and sprint are held, not queued
+				_queued = i
+				_queue_t = 0.3
 	_presses = presses
 
 
@@ -108,7 +116,7 @@ func forward() -> Vector3:
 
 
 func center() -> Vector3:
-	return global_position + Vector3.UP * 1.1
+	return global_position + Vector3.UP * (0.75 if sneaking else 1.1)
 
 
 func _go(s: int) -> void:
@@ -130,6 +138,7 @@ func simulate(dt: float) -> void:
 	if _queue_t <= 0.0 or not active:
 		_queued = -1
 	_regen_wait -= dt
+	_gait(dt)
 	if _regen_wait <= 0.0 and state in [IDLE, BLOCK]:
 		stamina = minf(100.0, stamina + dt * (30.0 if state == IDLE else 10.0))
 	var wish := Vector3.ZERO
@@ -138,12 +147,12 @@ func simulate(dt: float) -> void:
 	var target := Vector3.ZERO
 	match state:
 		IDLE:
-			target = wish * st.speed
+			target = wish * st.speed * (0.45 if sneaking else (1.55 if sprinting else 1.0))
 			if wish.length() > 0.1:
 				_turn(atan2(-wish.x, -wish.z), dt * 12.0)
 			_free_actions(wish)
 		BLOCK:
-			target = wish * st.speed * 0.45
+			target = wish * st.speed * (0.3 if sneaking else 0.45)
 			_turn(in_yaw, dt * 16.0)
 			if not in_held & (1 << Dev.BLOCK):
 				_go(IDLE)
@@ -197,6 +206,30 @@ func simulate(dt: float) -> void:
 			body.push(id, -col.get_normal().slide(Vector3.UP) * minf(shown_speed, 5.0) * 4.0)
 
 
+func _wants_sneak() -> bool:
+	return bool(in_held & (1 << Dev.SNEAK))
+
+
+## Sneaking (slow, low, silent) or sprinting (fast, burns stamina).
+func _gait(dt: float) -> void:
+	var low := active and state in [IDLE, BLOCK] and grounded and _wants_sneak()
+	if sneaking and not low and state in [IDLE, BLOCK] and _ray(global_position + Vector3.UP * 0.5, global_position + Vector3.UP * TALL, WORLD | PROPS):
+		low = true # no room to stand up
+	if low != sneaking:
+		sneaking = low
+		_shape.shape.height = CROUCHED if low else TALL
+		_shape.position.y = (CROUCHED if low else TALL) * 0.5
+	if not in_held & (1 << Dev.SPRINT):
+		_winded = false
+	sprinting = active and state == IDLE and not sneaking and not _winded and in_held & (1 << Dev.SPRINT) and in_move.length() > 0.3
+	if sprinting:
+		stamina = maxf(0.0, stamina - SPRINT_COST * dt)
+		_regen_wait = 0.5
+		if stamina <= 0.0:
+			_winded = true
+			sprinting = false
+
+
 func _turn(yaw: float, w: float) -> void:
 	rotation.y = lerp_angle(rotation.y, yaw, minf(w, 1.0))
 
@@ -215,7 +248,8 @@ func _free_actions(wish: Vector3) -> void:
 	if _queued == Dev.LIGHT or _queued == Dev.HEAVY:
 		_start_attack(wish, false)
 	elif _take(Dev.DODGE):
-		if grounded and _spend(22.0):
+		# sneaking rests you, so dodging out of it would be a free escape
+		if grounded and not sneaking and not _wants_sneak() and _spend(22.0):
 			_dodge_dir = wish.normalized() if wish.length() > 0.2 else forward() * -1.0
 			_go(DODGE)
 	elif _take(Dev.SHOVE):
@@ -304,7 +338,7 @@ func _attack(dt: float) -> void:
 		if _queued in [Dev.LIGHT, Dev.HEAVY]:
 			_start_attack(wish, false)
 			return
-		if _queued == Dev.DODGE:
+		if _queued == Dev.DODGE and not _wants_sneak():
 			_go(IDLE)
 			_free_actions(wish)
 			return
@@ -432,7 +466,7 @@ func _try_mantle(dir: Vector3) -> bool:
 # --- network -------------------------------------------------------------------
 
 func pack() -> Array:
-	return [id, global_position, rotation.y, state, state_t, heavy, hp, stamina, shown_speed, grounded, in_pitch, dir, slide]
+	return [id, global_position, rotation.y, state, state_t, heavy, hp, stamina, shown_speed, grounded, in_pitch, dir, slide, sneaking, sprinting]
 
 
 func unpack(d: Array) -> void:
@@ -449,6 +483,8 @@ func unpack(d: Array) -> void:
 	in_pitch = d[10]
 	dir = d[11]
 	slide = d[12]
+	sneaking = d[13]
+	sprinting = d[14]
 
 
 func _process(dt: float) -> void:
@@ -458,4 +494,20 @@ func _process(dt: float) -> void:
 			global_position = _net_pos
 		global_position = global_position.lerp(_net_pos, 1.0 - exp(-dt * 20.0))
 		rotation.y = lerp_angle(rotation.y, _net_yaw, 1.0 - exp(-dt * 20.0))
-	rig.pose(state, state_t, heavy, shown_speed, grounded, in_pitch, dt, dir, slide)
+	rig.pose(state, state_t, heavy, shown_speed, grounded, in_pitch, dt, dir, slide, sneaking)
+	_footsteps()
+
+
+## Others hear you run up to them, unless you sneak.
+func _footsteps() -> void:
+	var n := rig.strides()
+	if n == _steps_taken:
+		return
+	_steps_taken = n
+	if not grounded or sneaking or state not in [IDLE, BLOCK] or not match_ref:
+		return
+	var near := 99.0
+	for v in match_ref.views:
+		near = minf(near, v.fighter.global_position.distance_to(global_position))
+	if near < 16.0:
+		Sfx.play("step", -20.0 - near * 0.9 + (5.0 if sprinting else 0.0))
