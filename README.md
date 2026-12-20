@@ -1,0 +1,83 @@
+# FightCraft
+
+A third-person medieval brawler where you craft your own gear, then fight with it
+in a castle courtyard you can climb, hide in and smash up. A Christmas holiday project.
+
+## Play
+
+You need [Godot 4.8](https://godotengine.org/download) (free).
+
+- **Mac:** double-click `play.command` (expects Godot in Applications).
+- **Linux / Windows:** open the folder in Godot and press Play, or run `godot --path .`
+
+Choose **Play on this computer** for split screen. Each player presses their join
+button, then Enter starts. If you are alone, a computer fighter joins you.
+
+### Controls
+
+| | Keyboard + mouse | Arrow keys | Controller (Xbox names) |
+|---|---|---|---|
+| Join / ready | Space | N | A |
+| Move | WASD | Arrows | Left stick |
+| Look | Mouse | Follows your enemy | Right stick |
+| Attack | Left click | , | RB |
+| Heavy attack | F | . | RT or Y |
+| Block | Right click | / | LB or LT |
+| Jump / climb | Space | N | A |
+| Dodge | Left Shift | Right Shift | B |
+| Shove | E | M | X |
+| Lock on | Q | L | Press right stick |
+| Pause | Esc | Esc | Start |
+
+Keys are named by their position on a US keyboard.
+
+### Network game
+
+One computer picks **Host a network game**, the others **Join a network game**. Games
+on the same network are listed by themselves; otherwise type the address shown on the
+host's screen. Up to 4 fighters, and split-screen players can join too.
+The game uses UDP port 24545 (and 24546 to find games).
+
+## Crafting
+
+You have 100 gold per round for a handle, weapon head, material, extra, shield and armour.
+Damage, reach, speed and weight follow from the parts. First to 3 round wins is the champion.
+
+Good to know:
+
+- Warhammers break stone walls quickly. Swords cannot. Anything breaks wood.
+- Breaking the bottom of a wall brings the top down on whoever is there.
+- Shove crates off the keep and walkways. They hurt.
+- Hits from behind, and hits while falling, do extra damage.
+- Bushes hide you. Ladders and ledges up to about 2.5 m can be climbed.
+
+## Status
+
+- [x] Crafting before the fight
+- [x] Split screen, computer fighters, rounds
+- [x] Climbing, crates, breakable walls
+- [x] Network play (tested with two copies on one Mac, not yet on two machines)
+- [ ] Controllers (written, not yet tested with a real one)
+- [ ] iPad version
+- [ ] Ready-made downloads for Linux, Mac and Windows
+- [ ] Crafting during the fight
+- [ ] Fantasy phase
+
+## For developers
+
+Godot 4.8, GDScript, no external assets: models and sounds are generated in code.
+The host simulates everything; other computers send input and receive results. Local
+play uses the same path.
+
+| File in `scripts/` | Job |
+|---|---|
+| `game.gd` | Session, players, networking |
+| `match.gd` | One round: rules, hits, arrows, effects |
+| `fighter.gd`, `rig.gd` | Movement and combat; model and animation |
+| `gear.gd` | Parts, stats, weapon models |
+| `arena.gd`, `prop.gd` | Courtyard, breakable walls, crates |
+| `player_view.gd`, `dev.gd` | Camera and HUD; input devices |
+| `main.gd`, `craft_panel.gd`, `ui.gd` | Menus and workbench |
+| `bot.gd` | Computer fighters |
+
+Automated checks: `godot --headless --path . -- rules` (other modes are listed in `tools/autotest.gd`).

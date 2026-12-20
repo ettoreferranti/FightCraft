@@ -1,0 +1,197 @@
+class_name PlayerView
+extends SubViewportContainer
+## One player's screen: reads their device, moves their camera, draws their HUD.
+
+const PIVOT_UP := 1.75
+const SHOULDER := 0.55
+const DISTANCE := 3.8
+
+var fighter: Fighter
+var dev := ""
+var game_match: Match
+var yaw := 0.0
+var pitch := -0.15
+var _cam := Camera3D.new()
+var _view := SubViewport.new()
+var _hud := Control.new()
+var _presses := PackedByteArray()
+var _held := 0
+var _lock: Fighter = null
+var _lock_lost := 0.0
+var _lock_was := false
+var _shake := 0.0
+var _msg := ""
+var _msg_t := 0.0
+var _pos := Vector3.ZERO
+var _dist := DISTANCE
+var _intro := 6.0
+
+
+func setup(m: Match, f: Fighter, device: String) -> void:
+	game_match = m
+	fighter = f
+	dev = device
+	yaw = f.rotation.y
+	_pos = f.position
+	_presses.resize(Dev.COUNT)
+	stretch = true
+	size_flags_horizontal = SIZE_EXPAND_FILL
+	size_flags_vertical = SIZE_EXPAND_FILL
+	mouse_filter = MOUSE_FILTER_IGNORE
+	_view.msaa_3d = Viewport.MSAA_2X
+	_view.handle_input_locally = false
+	add_child(_view)
+	_cam.fov = 70
+	_view.add_child(_cam)
+	_hud.set_anchors_preset(PRESET_FULL_RECT)
+	_hud.draw.connect(_draw_hud)
+	_view.add_child(_hud)
+	m.views.append(self)
+
+
+func _ready() -> void:
+	_cam.make_current()
+
+
+func message(text: String, time: float) -> void:
+	_msg = text
+	_msg_t = time
+
+
+func shake(amount: float) -> void:
+	_shake = maxf(_shake, amount)
+
+
+func _input(e: InputEvent) -> void:
+	if dev == "kbm" and e is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		yaw -= e.relative.x * 0.003
+		pitch = clampf(pitch - e.relative.y * 0.003, -1.1, 0.9)
+
+
+func _sees(f: Fighter) -> bool:
+	return fighter._ray(fighter.center() + Vector3.UP * 0.4, f.center() + Vector3.UP * 0.4, Fighter.WORLD).is_empty()
+
+
+func _nearest(limit: float) -> Fighter:
+	var best: Fighter = null
+	for f: Fighter in game_match.fighters.values():
+		var d := f.global_position.distance_to(fighter.global_position)
+		if f != fighter and f.state != Fighter.DEAD and d < limit and _sees(f):
+			best = f
+			limit = d
+	return best
+
+
+func _physics_process(dt: float) -> void:
+	if dev == "" or not is_instance_valid(fighter):
+		return
+	var held := Dev.buttons(dev)
+	for i in Dev.COUNT:
+		if held & (1 << i) and not _held & (1 << i):
+			_presses = _presses.duplicate()
+			_presses[i] = (_presses[i] + 1) % 256
+	_held = held
+	var move := Dev.move(dev)
+	var pressed := Dev.lock_pressed(dev)
+	if pressed and not _lock_was:
+		_lock = null if _lock else _nearest(25.0)
+	_lock_was = pressed
+	if dev == "keys" and not _lock: # no way to look around, so help out
+		_lock = _nearest(16.0)
+		yaw -= move.x * dt * 2.0
+	if _lock:
+		_lock_lost = 0.0 if _sees(_lock) else _lock_lost + dt
+		var to := _lock.global_position - fighter.global_position
+		if _lock.state == Fighter.DEAD or _lock_lost > 1.2 or to.length() > 28.0:
+			_lock = null
+		else:
+			yaw = lerp_angle(yaw, atan2(-to.x, -to.z), 1.0 - exp(-dt * 10.0))
+			var up := atan2(to.y - 0.5, Vector2(to.x, to.z).length())
+			pitch = lerpf(pitch, clampf(up, -0.8, 0.6), 1.0 - exp(-dt * 8.0))
+	if Game.is_host():
+		game_match.set_input(fighter.id, move, yaw, pitch, held, _presses)
+	else:
+		Game.send_input.rpc_id(1, fighter.id, move, yaw, pitch, held, _presses)
+
+
+func _process(dt: float) -> void:
+	var look := Dev.look(dev)
+	if look != Vector2.ZERO and not _lock:
+		yaw -= look.x * absf(look.x) * dt * 3.6
+		pitch = clampf(pitch - look.y * absf(look.y) * dt * 2.2, -1.1, 0.9)
+	if not is_instance_valid(fighter):
+		return
+	if dev == "": # spectating (tests)
+		yaw = lerp_angle(yaw, fighter.in_yaw, dt * 4.0)
+	_pos = _pos.lerp(fighter.global_position, 1.0 - exp(-dt * 25.0))
+	var look_basis := Basis.from_euler(Vector3(pitch, yaw, 0))
+	var pivot := _pos + Vector3.UP * PIVOT_UP + look_basis.x * SHOULDER
+	var back := pivot + look_basis.z * DISTANCE
+	var want := DISTANCE
+	var hit := fighter._ray(_pos + Vector3.UP * PIVOT_UP, back, Fighter.WORLD)
+	if hit:
+		want = maxf(0.6, pivot.distance_to(hit.position) - 0.25)
+	_dist = want if want < _dist else lerpf(_dist, want, 1.0 - exp(-dt * 6.0))
+	_shake = maxf(0.0, _shake - dt * 1.2)
+	var jolt := Vector3(randf_range(-1, 1), randf_range(-1, 1), 0) * _shake * 0.25
+	_cam.global_transform = Transform3D(look_basis, pivot + look_basis.z * _dist + look_basis * jolt)
+	_msg_t -= dt
+	_intro -= dt
+	_hud.queue_redraw()
+
+
+func _text(pos: Vector2, text: String, size_px: int, col: Color, centered := true) -> void:
+	var font := ThemeDB.fallback_font
+	var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size_px).x
+	if centered:
+		pos.x -= w * 0.5
+	_hud.draw_string_outline(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size_px, maxi(4, size_px / 5), Color(0, 0, 0, 0.8))
+	_hud.draw_string(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size_px, col)
+
+
+func _bar(r: Rect2, frac: float, col: Color) -> void:
+	_hud.draw_rect(r.grow(3), Color(0, 0, 0, 0.65))
+	_hud.draw_rect(Rect2(r.position, Vector2(r.size.x * clampf(frac, 0, 1), r.size.y)), col)
+
+
+func _draw_hud() -> void:
+	if not is_instance_valid(fighter):
+		return
+	var s := _hud.size
+	var w := minf(s.x * 0.36, 340)
+	var col: Color = Game.COLORS[fighter.info.color]
+	_text(Vector2(24, s.y - 72), Game.slot_name(fighter.info) + "  -  " + Gear.weapon_name(fighter.info.loadout), 18, col.lightened(0.45), false)
+	_bar(Rect2(24, s.y - 60, w, 20), fighter.hp / Fighter.MAX_HP, Color("c8342b"))
+	_bar(Rect2(24, s.y - 32, w * 0.8, 10), fighter.stamina / 100.0, Color("6fbf4b"))
+	var x := s.x - 24.0
+	var y := 34.0
+	for f: Fighter in game_match.fighters.values():
+		var slot := Game.slot(f.id)
+		if slot.is_empty():
+			continue
+		var c: Color = Game.COLORS[slot.color]
+		for i in Game.WINS_NEEDED:
+			var at := Vector2(x - i * 22 - 8, y)
+			_hud.draw_circle(at, 8, Color(0, 0, 0, 0.6))
+			_hud.draw_circle(at, 6, c if i < slot.wins else Color(1, 1, 1, 0.15))
+		if f != fighter:
+			_bar(Rect2(x - 220, y - 5, 130, 9), f.hp / Fighter.MAX_HP, c)
+		y += 26
+	if fighter.st.ranged > 0.0:
+		_hud.draw_circle(s * 0.5, 3, Color(1, 1, 1, 0.9))
+		_hud.draw_arc(s * 0.5, 12, 0, TAU, 24, Color(1, 1, 1, 0.6), 2.0)
+	if _lock and is_instance_valid(_lock):
+		var p := _lock.global_position + Vector3.UP * 2.15
+		if not _cam.is_position_behind(p):
+			_hud.draw_circle(_cam.unproject_position(p), 5, Color("ffcf4a"))
+	if fighter.state == Fighter.DEAD:
+		_hud.draw_rect(Rect2(Vector2.ZERO, s), Color(0.25, 0, 0, 0.25))
+	var n := ceili(Match.COUNTDOWN - game_match.clock)
+	if n > 0:
+		_text(Vector2(s.x * 0.5, s.y * 0.42), str(n), 110, Color("ffe08a"))
+	elif _msg_t > 0.0:
+		_text(Vector2(s.x * 0.5, s.y * 0.4), _msg, int(minf(84, s.x * 0.11)), Color("ffe08a"))
+	if _intro > 0.0 and dev != "":
+		var lines := Dev.help(dev).split("  |  ")
+		for i in lines.size():
+			_text(Vector2(24, s.y * 0.3 + i * 26), lines[i], 18, Color.WHITE, false)

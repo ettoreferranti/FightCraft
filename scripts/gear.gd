@@ -1,0 +1,271 @@
+class_name Gear
+## Craftable parts, the stats they add up to, and the models built from them.
+## A loadout is a Dictionary of slot name -> index into PARTS[slot].
+
+const BUDGET := 100
+const SLOTS := ["handle", "head", "material", "extra", "offhand", "armor"]
+const SLOT_NAMES := {"handle": "Handle", "head": "Weapon head", "material": "Material",
+	"extra": "Extra", "offhand": "Shield", "armor": "Armour"}
+
+const PARTS := {
+	"handle": [
+		{"name": "Short grip", "cost": 5, "w": 0.3, "len": 0.3, "desc": "Light and quick, little reach"},
+		{"name": "Long haft", "cost": 10, "w": 0.8, "len": 0.8, "desc": "Good reach, a bit heavier"},
+		{"name": "Pole", "cost": 15, "w": 1.2, "len": 1.4, "desc": "Huge reach. Clumsy with a shield"},
+	],
+	"head": [
+		{"name": "Straight blade", "cost": 20, "w": 1.0, "dmg": 17.0, "reach": 0.95, "arc": 110.0, "struct": 0.5, "knock": 1.0, "desc": "Reliable all-rounder"},
+		{"name": "Scimitar", "cost": 20, "w": 0.8, "dmg": 15.0, "reach": 0.85, "arc": 160.0, "struct": 0.3, "knock": 0.8, "desc": "Fast, very wide slashes"},
+		{"name": "Axe", "cost": 20, "w": 1.5, "dmg": 21.0, "reach": 0.5, "arc": 100.0, "struct": 1.0, "knock": 1.2, "desc": "Hits hard, chops wood and stone"},
+		{"name": "Warhammer", "cost": 25, "w": 2.6, "dmg": 23.0, "reach": 0.5, "arc": 90.0, "struct": 2.6, "knock": 2.0, "desc": "Slow, but SMASHES WALLS"},
+		{"name": "Morningstar", "cost": 22, "w": 1.9, "dmg": 22.0, "reach": 0.55, "arc": 100.0, "struct": 1.5, "knock": 1.4, "pierce": 0.2, "desc": "Spiky ball, hurts through armour"},
+		{"name": "Lance tip", "cost": 15, "w": 0.5, "dmg": 18.0, "reach": 0.6, "arc": 45.0, "struct": 0.3, "knock": 1.0, "desc": "Long narrow thrusts"},
+		{"name": "Bow", "cost": 25, "w": 0.6, "dmg": 15.0, "ranged": 34.0, "windup": 0.45, "recover": 0.35, "struct": 0.2, "knock": 0.5, "desc": "Shoots arrows"},
+		{"name": "Crossbow", "cost": 30, "w": 1.8, "dmg": 27.0, "ranged": 48.0, "windup": 0.2, "recover": 1.5, "struct": 0.4, "knock": 1.2, "desc": "Powerful bolts, slow reload"},
+	],
+	"material": [
+		{"name": "Wood", "cost": 0, "w": 0.6, "dmg": 0.7, "col": Color("8a5a33"), "metal": 0.0, "desc": "Free and light, but weak"},
+		{"name": "Bronze", "cost": 8, "w": 1.15, "dmg": 0.9, "col": Color("c08a3e"), "metal": 0.8, "desc": "Cheap and heavy"},
+		{"name": "Iron", "cost": 14, "w": 1.0, "dmg": 1.0, "col": Color("81868f"), "metal": 0.8, "desc": "Solid choice"},
+		{"name": "Steel", "cost": 22, "w": 0.9, "dmg": 1.12, "col": Color("d3dde8"), "metal": 0.9, "desc": "Light and sharp, expensive"},
+	],
+	"extra": [
+		{"name": "Nothing", "cost": 0, "w": 0.0, "desc": "Keep it simple"},
+		{"name": "Spikes", "cost": 10, "w": 0.2, "dmg": 4.0, "desc": "More damage"},
+		{"name": "Chain", "cost": 12, "w": 0.5, "reach": 0.5, "guard": 0.35, "desc": "More reach, whips around shields"},
+		{"name": "Lead weight", "cost": 8, "w": 1.2, "dmg": 2.0, "struct": 1.5, "knock": 1.4, "desc": "Slower, better smashing and knockback"},
+		{"name": "Leather grip", "cost": 8, "w": 0.0, "speed": 0.86, "desc": "Faster swings"},
+	],
+	"offhand": [
+		{"name": "None", "cost": 0, "w": 0.0, "block": 0.55, "desc": "Block with your weapon"},
+		{"name": "Buckler", "cost": 10, "w": 0.8, "block": 0.78, "desc": "Small, light shield"},
+		{"name": "Kite shield", "cost": 18, "w": 2.2, "block": 0.94, "desc": "Stops nearly everything, heavy"},
+	],
+	"armor": [
+		{"name": "Cloth", "cost": 0, "w": 0.0, "def": 0.0, "col": Color("b9a88a"), "desc": "No protection, very fast"},
+		{"name": "Leather", "cost": 12, "w": 1.5, "def": 0.15, "col": Color("6e452a"), "desc": "Light protection"},
+		{"name": "Chainmail", "cost": 22, "w": 3.5, "def": 0.28, "col": Color("737a85"), "desc": "Good protection"},
+		{"name": "Plate", "cost": 34, "w": 6.0, "def": 0.42, "col": Color("c3ccd6"), "desc": "Walking fortress, slow"},
+	],
+}
+
+const PRESETS := [
+	{"handle": 0, "head": 0, "material": 2, "extra": 0, "offhand": 1, "armor": 2},
+	{"handle": 1, "head": 3, "material": 2, "extra": 0, "offhand": 0, "armor": 2},
+	{"handle": 0, "head": 1, "material": 3, "extra": 4, "offhand": 1, "armor": 1},
+	{"handle": 2, "head": 5, "material": 2, "extra": 0, "offhand": 0, "armor": 2},
+	{"handle": 1, "head": 4, "material": 1, "extra": 1, "offhand": 1, "armor": 1},
+]
+
+
+static func part(loadout: Dictionary, slot: String) -> Dictionary:
+	return PARTS[slot][loadout[slot]]
+
+
+static func cost(loadout: Dictionary) -> int:
+	var c := 0
+	for s in SLOTS:
+		c += int(part(loadout, s).cost)
+	return c
+
+
+## Rejects anything malformed or over budget (loadouts also arrive over the network).
+static func is_valid(l: Variant) -> bool:
+	if not l is Dictionary:
+		return false
+	for s in SLOTS:
+		if not l.has(s) or not l[s] is int or l[s] < 0 or l[s] >= PARTS[s].size():
+			return false
+	return cost(l) <= BUDGET
+
+
+static func weapon_name(l: Dictionary) -> String:
+	var n: String = part(l, "material").name + " " + String(part(l, "head").name).to_lower()
+	if l.extra > 0:
+		n += " + " + String(part(l, "extra").name).to_lower()
+	return n
+
+
+static func stats(l: Dictionary) -> Dictionary:
+	var ha := part(l, "handle")
+	var he := part(l, "head")
+	var ma := part(l, "material")
+	var ex := part(l, "extra")
+	var of := part(l, "offhand")
+	var ar := part(l, "armor")
+	var weapon_w: float = (ha.w + he.w + ex.w) * ma.w
+	var total_w: float = weapon_w + of.w + ar.w
+	var ranged: float = he.get("ranged", 0.0)
+	var slow: float = ex.get("speed", 1.0)
+	if l.offhand > 0 and (l.handle == 2 or ranged > 0.0):
+		slow *= 1.25
+	var dmg: float = he.dmg * ma.dmg + ex.get("dmg", 0.0)
+	var s := {}
+	s.damage = dmg
+	s.ranged = ranged * (1.0 + 0.1 * l.handle)
+	s.reach = 0.75 + ha.len + he.get("reach", 0.0) + ex.get("reach", 0.0)
+	s.arc = he.get("arc", 60.0)
+	var t := (0.34 + weapon_w * 0.13) * slow
+	s.windup = he.get("windup", t * 0.45) * (slow if ranged > 0.0 else 1.0)
+	s.active = 0.05 if ranged > 0.0 else t * 0.2
+	s.recover = he.get("recover", t * 0.35) * (slow if ranged > 0.0 else 1.0)
+	s.structure = dmg * he.struct * ex.get("struct", 1.0)
+	s.knock = he.knock * ex.get("knock", 1.0)
+	s.pierce = he.get("pierce", 0.0)
+	s.guard = ex.get("guard", 0.0)
+	s.block = of.block
+	s.def = ar.def
+	s.weight = total_w
+	s.speed = clampf(6.2 * (1.0 - total_w * 0.026), 3.6, 6.2)
+	s.swing_cost = 8.0 + weapon_w * 3.0
+	return s
+
+
+# --- models ---------------------------------------------------------------
+
+static func mat(col: Color, metal := 0.0, rough := 0.75) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = col
+	m.metallic = metal * 0.7
+	m.roughness = 0.35 if metal > 0.0 else rough
+	return m
+
+
+static func add(parent: Node3D, mesh: Mesh, pos: Vector3, m: Material, rot := Vector3.ZERO) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = m
+	mi.position = pos
+	mi.rotation_degrees = rot
+	parent.add_child(mi)
+	return mi
+
+
+static func box(x: float, y: float, z: float) -> BoxMesh:
+	var b := BoxMesh.new()
+	b.size = Vector3(x, y, z)
+	return b
+
+
+static func cyl(r_top: float, r_bottom: float, h: float, sides := 12) -> CylinderMesh:
+	var c := CylinderMesh.new()
+	c.top_radius = r_top
+	c.bottom_radius = r_bottom
+	c.height = h
+	c.radial_segments = sides
+	c.rings = 1
+	return c
+
+
+static func ball(r: float) -> SphereMesh:
+	var s := SphereMesh.new()
+	s.radius = r
+	s.height = r * 2.0
+	s.radial_segments = 16
+	s.rings = 8
+	return s
+
+
+## Weapon points along +Y with the grip at the origin, striking side towards -Z.
+static func build_weapon(l: Dictionary) -> Node3D:
+	var root := Node3D.new()
+	var ma := part(l, "material")
+	var metal := mat(ma.col, ma.metal)
+	var wood := mat(Color("5b3a21"))
+	var dark := mat(Color("2c2622"))
+	var h: float = part(l, "handle").len
+	if l.head == 6: # bow: curved limbs, held upright, shoots towards -Z
+		for side in [-1.0, 1.0]:
+			add(root, box(0.05, 0.4, 0.06), Vector3(0, side * 0.2, -0.04), metal, Vector3(side * 12, 0, 0))
+			add(root, box(0.04, 0.4, 0.05), Vector3(0, side * 0.55, 0.06), metal, Vector3(side * 30, 0, 0))
+		add(root, box(0.01, 1.42, 0.01), Vector3(0, 0, 0.16), mat(Color.WHITE))
+		add(root, cyl(0.035, 0.035, 0.2), Vector3.ZERO, dark)
+		_add_extra(root, l, Vector3(0, 0.3, -0.06))
+		return root
+	if l.head == 7: # crossbow: stock along -Z
+		add(root, box(0.08, 0.09, 0.8), Vector3(0, 0.02, -0.25), wood)
+		for side in [-1.0, 1.0]:
+			add(root, box(0.42, 0.05, 0.06), Vector3(side * 0.2, 0.05, -0.54), metal, Vector3(0, side * -18, 0))
+		add(root, box(0.02, 0.02, 0.5), Vector3(0, 0.09, -0.4), metal)
+		_add_extra(root, l, Vector3(0, 0.0, -0.66))
+		return root
+	add(root, cyl(0.03, 0.035, h + 0.25), Vector3(0, h * 0.5 - 0.12, 0), wood)
+	add(root, ball(0.05), Vector3(0, -0.25, 0), metal)
+	if l.extra == 4:
+		add(root, cyl(0.045, 0.045, 0.22), Vector3.ZERO, mat(Color("a0522d")))
+	var y := h
+	if l.extra == 2:
+		for i in 5:
+			var ring := TorusMesh.new()
+			ring.inner_radius = 0.03
+			ring.outer_radius = 0.055
+			ring.rings = 10
+			ring.ring_segments = 6
+			add(root, ring, Vector3(0, y + 0.05 + i * 0.1, 0), dark, Vector3(90, 90 * (i % 2), 0))
+		y += 0.5
+	var tip := Vector3(0, y + 0.15, 0)
+	match int(l.head):
+		0:
+			add(root, box(0.3, 0.05, 0.08), Vector3(0, y, 0), metal)
+			add(root, box(0.025, 0.85, 0.1), Vector3(0, y + 0.43, 0), metal)
+			add(root, cyl(0.0, 0.065, 0.15, 4), Vector3(0, y + 0.92, 0), metal).scale = Vector3(0.3, 1, 1)
+		1:
+			add(root, box(0.2, 0.05, 0.08), Vector3(0, y, 0), metal)
+			for i in 5:
+				var a := i / 4.0
+				add(root, box(0.02, 0.22, 0.09 + 0.05 * sin(a * PI)), Vector3(0, y + 0.1 + a * 0.68, 0.22 * a * a), metal, Vector3(a * 34, 0, 0))
+		2:
+			add(root, box(0.07, 0.16, 0.12), Vector3(0, y + 0.1, 0), metal)
+			add(root, box(0.035, 0.26, 0.18), Vector3(0, y + 0.1, -0.14), metal)
+			add(root, box(0.02, 0.44, 0.1), Vector3(0, y + 0.1, -0.26), metal)
+		3:
+			add(root, box(0.2, 0.22, 0.46), Vector3(0, y + 0.12, 0), metal)
+			add(root, box(0.25, 0.27, 0.08), Vector3(0, y + 0.12, -0.23), metal)
+			add(root, box(0.25, 0.27, 0.08), Vector3(0, y + 0.12, 0.23), metal)
+		4:
+			add(root, ball(0.15), tip, metal)
+			for d in [Vector3.UP, Vector3.LEFT, Vector3.RIGHT, Vector3.FORWARD, Vector3.BACK,
+					Vector3(1, 1, 1), Vector3(-1, 1, 1), Vector3(1, 1, -1), Vector3(-1, 1, -1)]:
+				_spike(root, tip + d.normalized() * 0.18, d, metal, 0.13)
+		5:
+			add(root, cyl(0.03, 0.06, 0.1), Vector3(0, y, 0), metal)
+			add(root, cyl(0.0, 0.08, 0.5, 4), Vector3(0, y + 0.28, 0), metal)
+	_add_extra(root, l, tip)
+	return root
+
+
+static func _add_extra(root: Node3D, l: Dictionary, at: Vector3) -> void:
+	if l.extra == 1:
+		var m := mat(Color("d8d8d8"), 0.8)
+		for d in [Vector3.LEFT, Vector3.RIGHT, Vector3.FORWARD]:
+			_spike(root, at + d * 0.12, d, m, 0.18)
+	elif l.extra == 3:
+		add(root, cyl(0.1, 0.1, 0.12), at + Vector3(0, -0.22, 0), mat(Color("3d4148"), 0.5))
+
+
+static func _spike(root: Node3D, pos: Vector3, dir: Vector3, m: Material, length: float) -> void:
+	var s := add(root, cyl(0.0, 0.035, length, 5), pos, m)
+	s.quaternion = Quaternion(Vector3.UP, dir.normalized())
+
+
+## Shield faces -Z.
+static func build_shield(l: Dictionary, team: Color) -> Node3D:
+	var root := Node3D.new()
+	var rim := mat(part(l, "material").col, part(l, "material").metal)
+	var face := mat(team)
+	if l.offhand == 1:
+		add(root, cyl(0.27, 0.27, 0.05, 24), Vector3.ZERO, rim, Vector3(90, 0, 0))
+		add(root, cyl(0.22, 0.22, 0.07, 24), Vector3.ZERO, face, Vector3(90, 0, 0))
+		add(root, ball(0.08), Vector3(0, 0, -0.04), rim)
+	elif l.offhand == 2:
+		add(root, box(0.6, 0.6, 0.05), Vector3(0, 0.15, 0), rim)
+		add(root, box(0.52, 0.52, 0.07), Vector3(0, 0.15, 0), face)
+		var p := PrismMesh.new()
+		p.size = Vector3(0.6, 0.5, 0.05)
+		add(root, p, Vector3(0, -0.4, 0), rim, Vector3(180, 0, 0))
+		var q := PrismMesh.new()
+		q.size = Vector3(0.5, 0.42, 0.07)
+		add(root, q, Vector3(0, -0.35, 0), face, Vector3(180, 0, 0))
+		add(root, box(0.08, 0.5, 0.09), Vector3(0, 0.12, 0), rim)
+		add(root, box(0.4, 0.08, 0.09), Vector3(0, 0.18, 0), rim)
+	return root
