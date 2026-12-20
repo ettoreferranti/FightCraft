@@ -87,19 +87,20 @@ func _physics_process(dt: float) -> void:
 
 func melee(a: Fighter, done: Array, first: bool) -> void:
 	var fwd := a.forward()
+	var mods := a.strike_mods()
 	for f: Fighter in fighters.values():
 		if f == a or f in done or f.state == Fighter.DEAD:
 			continue
 		var to := f.global_position - a.global_position
 		var flat := Vector3(to.x, 0, to.z)
-		if flat.length() > a.st.reach + 0.45 or to.y > 1.9 or to.y < -2.6:
+		if flat.length() > a.st.reach + mods[2] + 0.45 or to.y > 1.9 or to.y < -2.6:
 			continue
-		if flat.length() > 0.5 and rad_to_deg(fwd.angle_to(flat)) > a.st.arc * 0.5 + 10.0:
+		if flat.length() > 0.5 and rad_to_deg(fwd.angle_to(flat)) > a.st.arc * mods[1] * 0.5 + 10.0:
 			continue
 		if a._ray(a.center(), f.center(), Fighter.WORLD):
 			continue
 		done.append(f)
-		strike(a, f, a.damage_out(), a.global_position, a.st.knock * (1.5 if a.heavy else 1.0), a.st.pierce, a.st.guard)
+		strike(a, f, a.damage_out(), a.global_position, a.st.knock * mods[3] * (1.5 if a.heavy else 1.0), a.st.pierce, a.st.guard + mods[4])
 	if not first:
 		return
 	# walls and crates, once per swing
@@ -116,14 +117,53 @@ func melee(a: Fighter, done: Array, first: bool) -> void:
 			seen[hit.collider] = true
 	var clinked := false
 	for body in seen:
-		if body is Prop:
-			body.shove(a.id, (fwd + Vector3.UP * 0.25) * body.mass * 2.5 * a.st.knock)
-			Game.event.rpc("thud", [body.global_position])
-		elif body.has_meta("block"):
-			var power: float = a.st.structure * (1.75 if a.heavy else 1.0)
-			if not _damage_block(body.get_meta("block"), power) and not clinked:
-				clinked = true
-				Game.event.rpc("clink", [a.center() + fwd * minf(a.st.reach, 1.0)])
+		if _hit_thing(a, body, 1.0) and not clinked:
+			clinked = true
+			Game.event.rpc("clink", [a.center() + fwd * minf(a.st.reach, 1.0)])
+
+
+## Returns true if it was something breakable that shrugged the blow off.
+func _hit_thing(a: Fighter, body: Node3D, power: float) -> bool:
+	if body is Prop:
+		var up := 0.9 if a.dir == Fighter.RISE else 0.25
+		body.shove(a.id, (a.forward() + Vector3.UP * up) * body.mass * 2.5 * a.st.knock * power)
+		Game.event.rpc("thud", [body.global_position])
+	elif body.has_meta("block"):
+		return not _damage_block(body.get_meta("block"), a.st.structure * power * (1.75 if a.heavy else 1.0))
+	return false
+
+
+## Chain weapons hit where the swinging head really is, harder the faster it flies.
+func chain_sweep(a: Fighter, from: Vector3, to: Vector3, dt: float, done: Array) -> void:
+	var speed := from.distance_to(to) / dt
+	if speed < 4.0:
+		return
+	var power := clampf(speed / 17.0, 0.5, 1.2)
+	var mods := a.strike_mods()
+	for f: Fighter in fighters.values():
+		if f == a or f in done or f.state == Fighter.DEAD:
+			continue
+		var feet := f.global_position + Vector3.UP * 0.3
+		var near := Geometry3D.get_closest_points_between_segments(from, to, feet, feet + Vector3.UP * 1.4)
+		if near[0].distance_to(near[1]) > 0.72 or a._ray(a.center(), f.center(), Fighter.WORLD):
+			continue
+		done.append(f)
+		strike(a, f, a.damage_out() * power, a.global_position, a.st.knock * mods[3] * power, a.st.pierce, a.st.guard + mods[4])
+		a.rig.bounce_ball()
+	var q := PhysicsShapeQueryParameters3D.new()
+	var ball := SphereShape3D.new()
+	ball.radius = 0.25
+	q.shape = ball
+	q.collision_mask = Fighter.WORLD | Fighter.PROPS
+	q.transform = Transform3D(Basis(), to)
+	for hit in get_world_3d().direct_space_state.intersect_shape(q, 8):
+		var body: Node3D = hit.collider
+		if body in done or not (body is Prop or body.has_meta("block")):
+			continue
+		done.append(body)
+		if _hit_thing(a, body, power):
+			Game.event.rpc("clink", [to])
+		a.rig.bounce_ball()
 
 
 func strike(a: Fighter, f: Fighter, dmg: float, from: Vector3, knock: float, pierce := 0.0, guard := 0.0) -> void:
@@ -134,17 +174,21 @@ func strike(a: Fighter, f: Fighter, dmg: float, from: Vector3, knock: float, pie
 	if a and a.st.ranged <= 0.0 and a.is_falling_attack():
 		dmg *= 1.5
 		note = "DEATH FROM ABOVE!"
-	_hurt(f, dmg, from, knock, pierce, guard, note)
+	_hurt(f, dmg, from, knock, pierce, guard, note, true, a if a and a.st.ranged <= 0.0 else null)
 
 
-func _hurt(f: Fighter, dmg: float, from: Vector3, knock: float, pierce: float, guard: float, note: String, blockable := true) -> void:
+func _hurt(f: Fighter, dmg: float, from: Vector3, knock: float, pierce: float, guard: float, note: String, blockable := true, a: Fighter = null) -> void:
 	var before := f.hp
 	var r := f.take_hit(dmg, from, knock, pierce, guard, blockable)
 	if r == "miss":
 		return
 	if r == "guardbreak":
 		note = "GUARD BROKEN!"
-	Game.event.rpc("hit", [f.id, before - f.hp, r, note])
+	if a:
+		if a.dir == Fighter.RISE and r == "hit": # upward cuts lift people off their feet
+			f.velocity.y = 5.5
+			f.grounded = false
+	Game.event.rpc("hit", [f.id, before - f.hp, r, note, a.id if a else -1])
 
 
 func shove(a: Fighter) -> void:
@@ -154,7 +198,7 @@ func shove(a: Fighter) -> void:
 		if f != a and f.state != Fighter.DEAD and to.length() < 1.9 and fwd.dot(to.normalized()) > 0.4:
 			var r := f.take_hit(3.0, a.global_position, 2.6, 0.0, 0.0, false)
 			if r != "miss":
-				Game.event.rpc("hit", [f.id, 3.0, r, ""])
+				Game.event.rpc("hit", [f.id, 3.0, r, "", a.id])
 	for p in arena.props:
 		var to := p.global_position - a.center()
 		if to.length() < 2.0 and fwd.dot(to.slide(Vector3.UP).normalized()) > 0.3:
@@ -339,6 +383,13 @@ func _show_hit(d: Array) -> void:
 		return
 	var blocked: bool = d[2] == "block"
 	Sfx.play("clang" if blocked else "hit", -6.0 if blocked else 0.0)
+	var by: Fighter = fighters.get(d[4])
+	f.rig.hold(0.07) # a split-second freeze gives the blow weight
+	if by:
+		by.rig.hold(0.07)
+		for v in views:
+			if v.fighter == by:
+				v.shake(0.1)
 	f.rig.flash(Color("ffe9a0") if blocked else Color("ff3020"))
 	arena.burst(f.center(), Gear.mat(Color("ffd27a") if blocked else Color("b3201a")), 10, 0.06, 4.0)
 	var text := str(roundi(d[1])) if d[1] >= 1.0 else ""

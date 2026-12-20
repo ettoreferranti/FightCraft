@@ -3,6 +3,8 @@ class_name Gear
 ## A loadout is a Dictionary of slot name -> index into PARTS[slot].
 
 const BUDGET := 100
+const CHAIN_LINKS := 7
+const CHAIN_LENGTH := 0.7
 const SLOTS := ["handle", "head", "material", "extra", "offhand", "armor"]
 const SLOT_NAMES := {"handle": "Handle", "head": "Weapon head", "material": "Material",
 	"extra": "Extra", "offhand": "Shield", "armor": "Armour"}
@@ -32,7 +34,7 @@ const PARTS := {
 	"extra": [
 		{"name": "Nothing", "cost": 0, "w": 0.0, "desc": "Keep it simple"},
 		{"name": "Spikes", "cost": 10, "w": 0.2, "dmg": 4.0, "desc": "More damage"},
-		{"name": "Chain", "cost": 12, "w": 0.5, "reach": 0.5, "guard": 0.35, "desc": "More reach, whips around shields"},
+		{"name": "Chain", "cost": 12, "w": 0.5, "reach": 0.7, "guard": 0.35, "desc": "The head swings freely! Wild, whips around shields"},
 		{"name": "Lead weight", "cost": 8, "w": 1.2, "dmg": 2.0, "struct": 1.5, "knock": 1.4, "desc": "Slower, better smashing and knockback"},
 		{"name": "Leather grip", "cost": 8, "w": 0.0, "speed": 0.86, "desc": "Faster swings"},
 	],
@@ -105,10 +107,15 @@ static func stats(l: Dictionary) -> Dictionary:
 	s.ranged = ranged * (1.0 + 0.1 * l.handle)
 	s.reach = 0.75 + ha.len + he.get("reach", 0.0) + ex.get("reach", 0.0)
 	s.arc = he.get("arc", 60.0)
+	s.chain = l.extra == 2 and ranged <= 0.0
+	s.tip = ha.len + he.get("reach", 0.3)
 	var t := (0.34 + weapon_w * 0.13) * slow
 	s.windup = he.get("windup", t * 0.45) * (slow if ranged > 0.0 else 1.0)
 	s.active = 0.05 if ranged > 0.0 else t * 0.2
 	s.recover = he.get("recover", t * 0.35) * (slow if ranged > 0.0 else 1.0)
+	if s.chain: # a slower, rounder swing that the loose head can follow
+		s.active *= 2.4
+		s.recover *= 0.9
 	s.structure = dmg * he.struct * ex.get("struct", 1.0)
 	s.knock = he.knock * ex.get("knock", 1.0)
 	s.pierce = he.get("pierce", 0.0)
@@ -167,8 +174,10 @@ static func ball(r: float) -> SphereMesh:
 
 
 ## Weapon points along +Y with the grip at the origin, striking side towards -Z.
+## With a chain, the head is a separate "Head" child that Rig swings on loose links.
 static func build_weapon(l: Dictionary) -> Node3D:
 	var root := Node3D.new()
+	var whole := root
 	var ma := part(l, "material")
 	var metal := mat(ma.col, ma.metal)
 	var wood := mat(Color("5b3a21"))
@@ -195,14 +204,21 @@ static func build_weapon(l: Dictionary) -> Node3D:
 		add(root, cyl(0.045, 0.045, 0.22), Vector3.ZERO, mat(Color("a0522d")))
 	var y := h
 	if l.extra == 2:
-		for i in 5:
+		for i in CHAIN_LINKS:
 			var ring := TorusMesh.new()
 			ring.inner_radius = 0.03
 			ring.outer_radius = 0.055
 			ring.rings = 10
 			ring.ring_segments = 6
-			add(root, ring, Vector3(0, y + 0.05 + i * 0.1, 0), dark, Vector3(90, 90 * (i % 2), 0))
-		y += 0.5
+			var link := Node3D.new()
+			link.name = "Link%d" % i
+			root.add_child(link)
+			add(link, ring, Vector3.ZERO, mat(Color("8b8f96"), 0.8), Vector3(90, 90 * (i % 2), 0)).scale = Vector3(1, 1, 1.3)
+		var head := Node3D.new()
+		head.name = "Head"
+		root.add_child(head)
+		root = head
+		y = 0.0
 	var tip := Vector3(0, y + 0.15, 0)
 	match int(l.head):
 		0:
@@ -231,7 +247,7 @@ static func build_weapon(l: Dictionary) -> Node3D:
 			add(root, cyl(0.03, 0.06, 0.1), Vector3(0, y, 0), metal)
 			add(root, cyl(0.0, 0.08, 0.5, 4), Vector3(0, y + 0.28, 0), metal)
 	_add_extra(root, l, tip)
-	return root
+	return whole
 
 
 static func _add_extra(root: Node3D, l: Dictionary, at: Vector3) -> void:

@@ -4,6 +4,9 @@ extends CharacterBody3D
 
 enum { IDLE, ATTACK, BLOCK, DODGE, STUN, CLIMB, DEAD }
 
+## Ways to strike, picked by how you are moving when you attack.
+enum { FROM_RIGHT, FROM_LEFT, CHOP, RISE, THRUST }
+
 const MAX_HP := 100.0
 const GRAVITY := 20.0
 const JUMP_SPEED := 7.0
@@ -23,6 +26,8 @@ var stamina := 100.0
 var state := IDLE
 var state_t := 0.0
 var heavy := false
+var dir := FROM_RIGHT
+var slide := false # attack started from a dodge
 var grounded := true
 var shown_speed := 0.0
 var active := false # false during the countdown
@@ -37,6 +42,9 @@ var _queued := -1
 var _queue_t := 0.0
 
 var _hit_already: Array = []
+var _combo := 0
+var _combo_t := 0.0
+var _ball_was := Vector3.ZERO
 var _struck := false
 var _stun_len := 0.3
 var _knock := Vector3.ZERO
@@ -118,6 +126,7 @@ func _take(button: int) -> bool:
 func simulate(dt: float) -> void:
 	state_t += dt
 	_queue_t -= dt
+	_combo_t -= dt
 	if _queue_t <= 0.0 or not active:
 		_queued = -1
 	_regen_wait -= dt
@@ -141,11 +150,13 @@ func simulate(dt: float) -> void:
 			else:
 				_free_actions(wish)
 		ATTACK:
-			target = wish * st.speed * 0.4
+			target = _attack_motion(wish)
 			_attack(dt)
 		DODGE:
 			target = _dodge_dir * lerpf(11.0, 4.0, state_t / 0.36)
-			if state_t > 0.36:
+			if state_t > 0.1 and (_queued == Dev.LIGHT or _queued == Dev.HEAVY):
+				_start_attack(wish, true)
+			elif state_t > 0.36:
 				_go(IDLE)
 		STUN:
 			if state_t > _stun_len:
@@ -183,7 +194,7 @@ func simulate(dt: float) -> void:
 		var col := get_slide_collision(i)
 		var body := col.get_collider()
 		if body is RigidBody3D and col.get_normal().y < 0.5:
-			body.apply_central_impulse(-col.get_normal() * minf(shown_speed, 5.0) * 4.0)
+			body.push(id, -col.get_normal().slide(Vector3.UP) * minf(shown_speed, 5.0) * 4.0)
 
 
 func _turn(yaw: float, w: float) -> void:
@@ -202,15 +213,7 @@ func _free_actions(wish: Vector3) -> void:
 	if not active:
 		return
 	if _queued == Dev.LIGHT or _queued == Dev.HEAVY:
-		heavy = _queued == Dev.HEAVY
-		_queued = -1
-		if _spend(st.swing_cost * (1.6 if heavy else 1.0)):
-			_hit_already.clear()
-			_struck = false
-			rotation.y = in_yaw
-			_go(ATTACK)
-			if st.ranged <= 0.0:
-				Game.event.rpc("swing", [id])
+		_start_attack(wish, false)
 	elif _take(Dev.DODGE):
 		if grounded and _spend(22.0):
 			_dodge_dir = wish.normalized() if wish.length() > 0.2 else forward() * -1.0
@@ -232,9 +235,89 @@ func _free_actions(wish: Vector3) -> void:
 		_go(BLOCK)
 
 
+func _start_attack(wish: Vector3, from_slide: bool) -> void:
+	var is_heavy := _queued == Dev.HEAVY
+	_queued = -1
+	if not _spend(st.swing_cost * (1.6 if is_heavy else 1.0)):
+		return
+	heavy = is_heavy
+	slide = from_slide and st.ranged <= 0.0
+	dir = _pick_direction(wish)
+	_combo = _combo + 1 if _combo_t > 0.0 else 1
+	_combo_t = 1.2
+	_hit_already.clear()
+	_struck = false
+	rotation.y = in_yaw
+	_go(ATTACK)
+	_ball_was = rig.ball_position()
+	if st.ranged <= 0.0:
+		Game.event.rpc("swing", [id])
+
+
+## The blade follows your feet: step left to cut towards the left, forward to
+## chop or thrust, back to cut upwards. Standing still mixes it up by itself.
+func _pick_direction(wish: Vector3) -> int:
+	var lance: bool = info.loadout.head == 5 and not st.chain
+	var local := Basis(Vector3.UP, -in_yaw) * wish
+	if local.length() > 0.3:
+		if absf(local.x) > absf(local.z) * 1.2:
+			return FROM_RIGHT if local.x < 0.0 else FROM_LEFT
+		if local.z > 0.0:
+			return RISE
+		return THRUST if lance else CHOP
+	if lance:
+		return THRUST
+	if heavy:
+		return CHOP
+	return [FROM_RIGHT, FROM_LEFT, CHOP][_combo % 3]
+
+
+func _attack_motion(wish: Vector3) -> Vector3:
+	var k := heavy_time(st, heavy)
+	var wind: float = st.windup * k
+	if slide:
+		return _dodge_dir * lerpf(9.5, 1.5, clampf(state_t / (wind + st.active * k + 0.1), 0.0, 1.0))
+	if st.ranged <= 0.0 and state_t > wind * 0.7 and state_t < wind + st.active * k:
+		return forward() * (5.0 if heavy or dir in [CHOP, THRUST] else 3.5) # step into the blow
+	if dir == RISE:
+		return Vector3.ZERO # stepping back only chooses the cut, do not back out of range
+	return wish * st.speed * 0.45
+
+
+## How a strike's direction changes it: [damage, arc, extra reach, knockback, guard pierce]
+func strike_mods() -> Array:
+	var m: Array = {FROM_RIGHT: [1.0, 1.0, 0.0, 1.0, 0.0], FROM_LEFT: [1.0, 1.0, 0.0, 1.0, 0.0],
+		CHOP: [1.2, 0.6, 0.1, 1.1, 0.15], RISE: [0.9, 0.7, 0.0, 1.2, 0.0], THRUST: [1.0, 1.0, 0.3, 0.9, 0.0]}[dir].duplicate()
+	if slide:
+		m[0] *= 1.2
+		m[3] *= 1.6
+	return m
+
+
 func _attack(dt: float) -> void:
 	var k := heavy_time(st, heavy)
 	var wind: float = st.windup * k
+	var done_at: float = wind + (st.active + st.recover) * k
+	# flow into the next move instead of standing still until the swing is over
+	if state_t > wind + (st.active + st.recover * 0.35) * k and st.ranged <= 0.0:
+		var wish := Basis(Vector3.UP, in_yaw) * Vector3(in_move.x, 0, in_move.y)
+		if _queued in [Dev.LIGHT, Dev.HEAVY]:
+			_start_attack(wish, false)
+			return
+		if _queued == Dev.DODGE:
+			_go(IDLE)
+			_free_actions(wish)
+			return
+	if st.chain:
+		var ball := rig.ball_position()
+		if state_t > wind * 0.8:
+			match_ref.chain_sweep(self, _ball_was, ball, dt, _hit_already)
+		_ball_was = ball
+		if state_t < wind:
+			_turn(in_yaw, dt * 10.0)
+		elif state_t > done_at:
+			_go(IDLE)
+		return
 	if state_t < wind:
 		_turn(in_yaw, dt * 10.0)
 	elif state_t < wind + st.active * k or not _struck:
@@ -244,12 +327,13 @@ func _attack(dt: float) -> void:
 		else:
 			match_ref.melee(self, _hit_already, not _struck)
 		_struck = true
-	elif state_t > wind + (st.active + st.recover) * k:
+	elif state_t > done_at:
 		_go(IDLE)
 
 
 func damage_out() -> float:
-	return st.damage * ((1.5 if st.ranged > 0.0 else 1.75) if heavy else 1.0)
+	var d: float = st.damage * ((1.5 if st.ranged > 0.0 else 1.75) if heavy else 1.0)
+	return d if st.ranged > 0.0 else d * strike_mods()[0]
 
 
 func is_falling_attack() -> bool:
@@ -348,7 +432,7 @@ func _try_mantle(dir: Vector3) -> bool:
 # --- network -------------------------------------------------------------------
 
 func pack() -> Array:
-	return [id, global_position, rotation.y, state, state_t, heavy, hp, stamina, shown_speed, grounded, in_pitch]
+	return [id, global_position, rotation.y, state, state_t, heavy, hp, stamina, shown_speed, grounded, in_pitch, dir, slide]
 
 
 func unpack(d: Array) -> void:
@@ -363,6 +447,8 @@ func unpack(d: Array) -> void:
 	shown_speed = d[8]
 	grounded = d[9]
 	in_pitch = d[10]
+	dir = d[11]
+	slide = d[12]
 
 
 func _process(dt: float) -> void:
@@ -372,4 +458,4 @@ func _process(dt: float) -> void:
 			global_position = _net_pos
 		global_position = global_position.lerp(_net_pos, 1.0 - exp(-dt * 20.0))
 		rotation.y = lerp_angle(rotation.y, _net_yaw, 1.0 - exp(-dt * 20.0))
-	rig.pose(state, state_t, heavy, shown_speed, grounded, in_pitch, dt)
+	rig.pose(state, state_t, heavy, shown_speed, grounded, in_pitch, dt, dir, slide)

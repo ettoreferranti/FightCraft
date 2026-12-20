@@ -16,11 +16,29 @@ var _flash := 0.0
 var _flash_mat: StandardMaterial3D
 var _meshes: Array = []
 var _walk := 0.0
+var _hold := 0.0
+var _joints: Array = []
+var _smooth: Array = []
+var _lean := Vector3.ZERO
+var _last_at := Vector3.ZERO
+# chain: points[0] is fixed to the handle, the last one is the weapon head
+var _points: Array = []
+var _before: Array = []
+var _links: Array = []
+var _chain_head: Node3D
+var _chain_time := 0.0
+var _trail: MeshInstance3D
+var _trail_pts: Array = []
 
 
 func setup(l: Dictionary, color: Color) -> void:
 	for c in get_children():
 		c.free()
+	_points.clear()
+	_links.clear()
+	_trail_pts.clear()
+	_smooth.clear()
+	_chain_head = null
 	_meshes.clear()
 	loadout = l
 	team = color
@@ -55,7 +73,24 @@ func setup(l: Dictionary, color: Color) -> void:
 	_leg_r = _limb(self, Vector3(0.13, 0.85, 0), armor, dark, 0.8, 0)
 	_leg_l = _limb(self, Vector3(-0.13, 0.85, 0), armor, dark, 0.8, 0)
 	_grip = _pivot(_arm_r, Vector3(0, -0.56, 0))
-	_grip.add_child(Gear.build_weapon(l))
+	var weapon := Gear.build_weapon(l)
+	_grip.add_child(weapon)
+	_joints = [_body, _arm_r, _arm_l, _leg_r, _leg_l, _grip]
+	if st.chain:
+		for i in Gear.CHAIN_LINKS:
+			_links.append(weapon.get_node("Link%d" % i))
+		_chain_head = weapon.get_node("Head")
+	_trail = MeshInstance3D.new()
+	_trail.mesh = ImmediateMesh.new()
+	_trail.top_level = true
+	_trail.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var tm := StandardMaterial3D.new()
+	tm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	tm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	tm.vertex_color_use_as_albedo = true
+	tm.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_trail.material_override = tm
+	add_child(_trail)
 	var shield := Gear.build_shield(l, color)
 	shield.position = Vector3(0, -0.45, -0.12)
 	shield.rotation_degrees.x = -80
@@ -95,7 +130,150 @@ func _aim_weapon(arm_deg: float, weapon_angle: float) -> void:
 	_grip.rotation_degrees.x = weapon_angle - 90.0 - arm_deg
 
 
-func pose(state: int, t: float, heavy: bool, speed: float, grounded: bool, pitch: float, dt: float) -> void:
+func hold(time: float) -> void:
+	_hold = time
+
+
+func pose(state: int, t: float, heavy: bool, speed: float, grounded: bool, pitch: float, dt: float, dir := 0, slide := false) -> void:
+	_hold -= dt
+	if _hold <= 0.0:
+		for i in _smooth.size(): # targets are set from scratch, then eased towards
+			_joints[i].quaternion = _smooth[i]
+		_set_pose(state, t, heavy, speed, grounded, pitch, dt, dir, slide)
+		var quick := 45.0 if state == Fighter.ATTACK else 20.0
+		var w := 1.0 - exp(-dt * quick)
+		var eased := []
+		for i in _joints.size():
+			var goal: Quaternion = _joints[i].quaternion.normalized()
+			eased.append(_smooth[i].slerp(goal, w).normalized() if _smooth else goal)
+			_joints[i].quaternion = eased[i]
+		_smooth = eased
+		_sway(dt, state)
+	_swing_chain(dt)
+	_draw_trail(state, t, heavy)
+
+
+## Lean into acceleration and turns, so running has some weight.
+func _sway(dt: float, state: int) -> void:
+	if not is_inside_tree() or dt <= 0.0:
+		return
+	var v := (global_position - _last_at) / dt
+	_last_at = global_position
+	if v.length() > 15.0:
+		v = Vector3.ZERO
+	_lean = _lean.lerp(v, 1.0 - exp(-dt * 7.0))
+	if state != Fighter.DEAD:
+		var local := global_basis.inverse() * _lean
+		rotation.x += clampf(local.z * 0.022, -0.2, 0.2)
+		rotation.z += clampf(-local.x * 0.03, -0.22, 0.22)
+
+
+# --- chain ------------------------------------------------------------------------
+
+func _chain_anchor() -> Vector3:
+	return _grip.global_transform * Vector3(0, Gear.part(loadout, "handle").len + 0.02, 0)
+
+
+func ball_position() -> Vector3:
+	return _points[-1] if _points else global_position
+
+
+func bounce_ball() -> void:
+	if _points:
+		var v: Vector3 = _points[-1] - _before[-1]
+		_before[-1] = _points[-1] + v * 0.45
+
+
+## Loose links (Verlet integration): every point keeps its own momentum and the
+## links only stop them from drifting apart.
+func _swing_chain(dt: float) -> void:
+	if not _chain_head or not is_inside_tree():
+		return
+	var n := Gear.CHAIN_LINKS
+	var seg := Gear.CHAIN_LENGTH / n
+	var anchor := _chain_anchor()
+	if _points.is_empty() or _points[0].distance_to(anchor) > 3.0:
+		_points.clear()
+		for i in n + 1:
+			_points.append(anchor + Vector3.DOWN * seg * i)
+		_before = _points.duplicate()
+	const STEP := 1.0 / 240.0
+	_chain_time = minf(_chain_time + dt, 0.1)
+	var steps := int(_chain_time / STEP)
+	_chain_time -= steps * STEP
+	var start: Vector3 = _points[0]
+	var chest := global_position + Vector3.UP * 1.1
+	for s in steps:
+		_points[0] = start.lerp(anchor, float(s + 1) / steps)
+		for i in range(1, n + 1):
+			var p: Vector3 = _points[i]
+			var v: Vector3 = (p - _before[i]) * 0.9975
+			v = v.limit_length(26.0 * STEP)
+			_before[i] = p
+			_points[i] = p + v + Vector3.DOWN * 16.0 * STEP * STEP
+		for pass_no in 8:
+			for i in n:
+				var d: Vector3 = _points[i + 1] - _points[i]
+				var off := d * (1.0 - seg / maxf(d.length(), 0.0001))
+				# the head is heavy: it drags the links, not the other way round
+				var share := 1.0 if i == 0 else (0.15 if i == n - 1 else 0.5)
+				_points[i + 1] -= off * share
+				if i > 0:
+					_points[i] += off * (1.0 - share)
+		# keep the head out of the ground and out of your own body
+		var ball: Vector3 = _points[n]
+		ball.y = maxf(ball.y, global_position.y + 0.14)
+		var out := Vector3(ball.x - chest.x, 0, ball.z - chest.z)
+		if out.length() < 0.38 and ball.y < chest.y + 0.8:
+			ball += out.normalized() * (0.38 - out.length())
+		_points[n] = ball
+	if steps == 0:
+		return
+	for i in n:
+		_along(_links[i], (_points[i] + _points[i + 1]) * 0.5, _points[i + 1] - _points[i])
+	_along(_chain_head, _points[n], _points[n] - _points[n - 1])
+
+
+func _along(node: Node3D, at: Vector3, up: Vector3) -> void:
+	up = up.normalized() if up.length() > 0.0001 else Vector3.DOWN
+	var side := up.cross(_grip.global_basis.z.normalized())
+	if side.length() < 0.05:
+		side = up.cross(Vector3.RIGHT if absf(up.x) < 0.9 else Vector3.FORWARD)
+	side = side.normalized()
+	node.global_transform = Transform3D(Basis(side, up, side.cross(up)), at)
+
+
+# --- blade trail -----------------------------------------------------------------------
+
+func _draw_trail(state: int, t: float, heavy: bool) -> void:
+	if not is_inside_tree():
+		return
+	var mesh: ImmediateMesh = _trail.mesh
+	mesh.clear_surfaces()
+	_trail.global_transform = Transform3D.IDENTITY
+	var k := Fighter.heavy_time(st, heavy)
+	if state == Fighter.ATTACK and st.ranged <= 0.0 and t > st.windup * k * 0.85 and t < (st.windup + st.active) * k + 0.08:
+		if st.chain:
+			_trail_pts.append([_points[-2], _points[-1]])
+		else:
+			_trail_pts.append([_grip.global_transform * Vector3(0, st.tip * 0.45, 0), _grip.global_transform * Vector3(0, st.tip, 0)])
+	elif _trail_pts:
+		_trail_pts.pop_front()
+	while _trail_pts.size() > 12:
+		_trail_pts.pop_front()
+	if _trail_pts.size() < 2:
+		return
+	mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
+	for i in _trail_pts.size():
+		var a := float(i) / _trail_pts.size()
+		mesh.surface_set_color(Color(1, 1, 1, 0.0))
+		mesh.surface_add_vertex(_trail_pts[i][0])
+		mesh.surface_set_color(Color(1, 0.96, 0.85, a * 0.55))
+		mesh.surface_add_vertex(_trail_pts[i][1])
+	mesh.surface_end()
+
+
+func _set_pose(state: int, t: float, heavy: bool, speed: float, grounded: bool, pitch: float, dt: float, dir: int, slide: bool) -> void:
 	if _flash > 0.0:
 		_flash -= dt * 6.0
 		_flash_mat.albedo_color.a = maxf(_flash, 0.0) * 0.7
@@ -119,7 +297,7 @@ func pose(state: int, t: float, heavy: bool, speed: float, grounded: bool, pitch
 		_leg_l.rotation_degrees.x = -20
 	match state:
 		Fighter.ATTACK:
-			_pose_attack(t, heavy, pitch)
+			_pose_attack(t, heavy, pitch, dir, slide)
 		Fighter.BLOCK:
 			_body.rotation_degrees.y = 18 if loadout.offhand > 0 else -10
 			if loadout.offhand > 0:
@@ -150,7 +328,7 @@ func pose(state: int, t: float, heavy: bool, speed: float, grounded: bool, pitch
 		_grip.rotation_degrees.z = 0
 
 
-func _pose_attack(t: float, heavy: bool, pitch: float) -> void:
+func _pose_attack(t: float, heavy: bool, pitch: float, dir: int, slide: bool) -> void:
 	var k := Fighter.heavy_time(st, heavy)
 	var wind: float = st.windup * k
 	var act: float = st.active * k
@@ -163,17 +341,30 @@ func _pose_attack(t: float, heavy: bool, pitch: float) -> void:
 		_body.rotation_degrees.y = 0
 		_aim_weapon(lerpf(50, aim, a * (1 - c)), lerpf(60, 90 + rad_to_deg(pitch), a * (1 - c)))
 		_arm_l.rotation_degrees = Vector3(aim - 10, 0, lerpf(10, 45, a) * (1 - b))
-	elif loadout.head == 5 and not heavy: # thrust
-		var reach := lerpf(lerpf(0.0, -0.35, a), 0.75, b) * (1 - c)
-		_body.rotation_degrees.y = lerpf(lerpf(0, -35, a), 25, b) * (1 - c)
-		_arm_r.position.z = -reach * 0.4
-		_aim_weapon(lerpf(lerpf(38, 20, a), 85, b), lerpf(lerpf(55, 4, a), 0, b))
-		if c > 0.95:
-			_arm_r.position.z = 0
-	elif heavy: # overhead
-		_body.rotation_degrees.x = lerpf(lerpf(0, 14, a), -32, b) * (1 - c)
-		_aim_weapon(lerpf(lerpf(lerpf(38, 175, a), 35, b), 38, c), lerpf(lerpf(lerpf(55, 150, a), -35, b), 55, c))
-		_arm_l.rotation_degrees.x = lerpf(lerpf(30, 150, a), 30, b)
-	else: # sideways slash
-		_body.rotation_degrees.y = lerpf(lerpf(0, -75, a), 70, b) * (1 - c)
-		_aim_weapon(lerpf(lerpf(38, 85, a), 38, c), lerpf(lerpf(55, 12, a), 55, c))
+		return
+	_arm_r.position.z = 0.0
+	var big := 1.25 if heavy else 1.0
+	match dir:
+		Fighter.THRUST:
+			var reach := lerpf(lerpf(0.0, -0.35, a), 0.75, b) * (1 - c)
+			_body.rotation_degrees.y = lerpf(lerpf(0, -40, a), 30, b) * big * (1 - c)
+			_body.rotation_degrees.x = -18 * b * (1 - c)
+			_arm_r.position.z = -reach * 0.4
+			_aim_weapon(lerpf(lerpf(38, 20, a), 88, b), lerpf(lerpf(55, 4, a), 0, b))
+		Fighter.CHOP:
+			_body.rotation_degrees.x = lerpf(lerpf(0, 16, a), -30 * big, b) * (1 - c)
+			_aim_weapon(lerpf(lerpf(lerpf(38, 175, a), 35, b), 38, c), lerpf(lerpf(lerpf(55, 150, a), -35, b), 55, c))
+			_arm_l.rotation_degrees.x = lerpf(lerpf(30, 150 if heavy else 60, a), 30, b)
+		Fighter.RISE:
+			_body.rotation_degrees.x = lerpf(lerpf(0, -30, a), 18, b) * (1 - c)
+			_body.rotation_degrees.y = lerpf(lerpf(0, -40, a), 20, b) * (1 - c)
+			_aim_weapon(lerpf(lerpf(lerpf(38, -35, a), 150, b), 38, c), lerpf(lerpf(lerpf(55, -75, a), 100, b), 55, c))
+		_: # sideways, with a slight diagonal so it does not look like a door hinge
+			var side := 1.0 if dir == Fighter.FROM_RIGHT else -1.0
+			_body.rotation_degrees.y = side * lerpf(lerpf(0, -80, a), 75, b) * big * (1 - c)
+			_body.rotation_degrees.z = side * lerpf(lerpf(0, 12, a), -10, b) * (1 - c)
+			_aim_weapon(lerpf(lerpf(38, 92, a), 38, c), lerpf(lerpf(55, lerpf(28, -8, b), a), 55, c))
+	if slide and c < 0.9: # low lunge out of the dodge
+		position.y = -0.3 * (1 - c)
+		_leg_r.rotation_degrees.x = 65 * (1 - c)
+		_leg_l.rotation_degrees.x = -55 * (1 - c)
