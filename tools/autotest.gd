@@ -4,6 +4,9 @@ extends Node
 ##   bots           bot-only match, reports the result
 ##   host / join    two-process network check on this computer
 ##   keys dir=...   plays through the menus and a fight with simulated keys (needs a window)
+##   arenas n=..    builds n generated arenas and checks them (first= to start elsewhere)
+##   weather dir=.. pictures of every weather and theme (needs a window)
+##   maps dir=...   pictures of generated arenas from above (needs a window)
 ##   davide         sprinting, sneaking, blood and falling platforms
 ##   looks dir=...  pictures of sneaking, blood and a falling platform (needs a window)
 ##   moves dir=...  frame-by-frame sheet of each kind of strike (needs a window)
@@ -24,6 +27,8 @@ func _ready() -> void:
 	for x in a:
 		var kv := x.split("=")
 		_args[kv[0]] = kv[1] if kv.size() > 1 else ""
+	Game.choose_arena(_args.get("seed", "0")) # checks rely on the original courtyard; seed= (empty) is random
+	Game.choose_look(_args.get("weather", "snow"))
 	await get_tree().process_frame
 	await call("_" + a[0])
 	print("AUTOTEST %s: %s" % [a[0], "OK" if _fails == 0 else "%d FAILED" % _fails])
@@ -298,6 +303,7 @@ func _host() -> void:
 	var start := remote.global_position
 	await _wait(5.5)
 	_check(remote.global_position.distance_to(start) > 1.0, "client's input moves their fighter on the host")
+	print("  note  arena ", Game.arena_seed, " ", Game.look, " ", hash(_stamp(Game.match_node.arena)))
 	_check(remote.info.loadout.head == 3, "client's crafted gear arrived")
 	Game.match_node.fighters.values()[0].die()
 	await _wait(5.0)
@@ -330,6 +336,7 @@ func _join() -> void:
 	for i in 300:
 		await get_tree().physics_frame
 		Game.send_input.rpc_id(1, me.id, Vector2(0, -1), me.rotation.y, 0.0, 0, p)
+	print("  note  arena ", Game.arena_seed, " ", Game.look, " ", hash(_stamp(Game.match_node.arena)))
 	_check(me.global_position.distance_to(start) > 1.0, "client sees their fighter move")
 	while Game.phase == "fight":
 		await get_tree().process_frame
@@ -348,6 +355,9 @@ func _shots() -> void:
 	Game._req_add("kbm", Gear.PRESETS[0])
 	Game._req_add("keys", Gear.PRESETS[1])
 	await _wait(0.3)
+	Game.choose_look("christmas")
+	Game.add_bot()
+	await _wait(0.2)
 	await _shot("2_lobby")
 	Game.begin()
 	await _wait(0.8)
@@ -367,6 +377,9 @@ func _shots() -> void:
 			for v in m.views:
 				v.yaw = v.fighter.in_yaw
 		await _shot("5_fight_%d" % i)
+	get_tree().root.get_node("Main")._show_pause()
+	await _wait(0.2)
+	await _shot("6_pause")
 
 
 func _key(code: Key, down: bool, right := false) -> void:
@@ -400,6 +413,25 @@ func _keys() -> void:
 	await _tap(KEY_SPACE)
 	await _tap(KEY_N)
 	_check(Game.slots.size() == 2, "Space and N join the lobby")
+	var edit: LineEdit = get_tree().root.find_children("*", "LineEdit", true, false)[0]
+	edit.grab_focus()
+	for c in "a n":
+		var e := InputEventKey.new()
+		e.keycode = OS.find_keycode_from_string("Space" if c == " " else c.to_upper())
+		e.physical_keycode = e.keycode
+		e.unicode = c.unicode_at(0)
+		e.pressed = true
+		Input.parse_input_event(e)
+		await _steps(2)
+		e = e.duplicate()
+		e.pressed = false
+		Input.parse_input_event(e)
+		await _steps(2)
+	var chosen := Game.fixed_seed
+	_check(edit.text == "a n" and Game.slots.size() == 2 and chosen > 0, "typing an arena name does not join or leave")
+	await _tap(KEY_ENTER)
+	_check(Game.phase == "lobby" and not edit.has_focus(), "Enter finishes typing")
+	Game.choose_arena("0")
 	await _tap(KEY_ENTER)
 	_check(Game.phase == "craft", "Enter starts crafting")
 	if Game.phase != "craft":
@@ -522,6 +554,159 @@ func _keys() -> void:
 	_check(get_tree().paused, "Esc pauses")
 	await _tap(KEY_ESCAPE)
 	_check(not get_tree().paused, "Esc resumes")
+
+
+func _stamp(a: Arena) -> Array:
+	var out := [a.props.size(), a.blocks.size()]
+	for n in a.get_children():
+		if n is StaticBody3D: # crates settle a little, so they are counted instead
+			out.append(n.transform)
+	return out
+
+
+func _arenas() -> void:
+	var first := int(_args.get("first", "1"))
+	var kinds := {}
+	for number in range(first, first + int(_args.get("n", "20"))):
+		Game.fixed_seed = number
+		Game.fixed_look = _args.get("weather", Looks.ALL[number % Looks.ALL.size()])
+		var fs := await _start(Gear.PRESETS[0], Gear.PRESETS[1])
+		var m: Match = Game.match_node
+		for v in m.views:
+			v.dev = ""
+		var stamp := _stamp(m.arena)
+		var twin := Arena.new()
+		twin.seed_no = number
+		twin.look = Game.look
+		twin.position.y = -200
+		add_child(twin)
+		var twin_stamp := _stamp(twin)
+		var same := twin_stamp == stamp and twin.spawns == m.arena.spawns
+		twin.free()
+		# crates must rest where they were put
+		var homes := m.arena.props.map(func(p): return p.global_position)
+		await _steps(150)
+		var moved := 0
+		for i in homes.size():
+			if homes[i].distance_to(m.arena.props[i].global_position) > 0.35:
+				moved += 1
+		# walk everywhere: flood the ground from the first spawn
+		var q := PhysicsShapeQueryParameters3D.new()
+		var cap := CapsuleShape3D.new()
+		cap.radius = 0.36
+		cap.height = 1.8
+		q.shape = cap
+		q.collision_mask = Fighter.WORLD
+		var free_cells := {}
+		for x in range(-41, 42):
+			for z in range(-41, 42):
+				q.transform.origin = Vector3(x * 0.5, 0.95, z * 0.5)
+				if m.get_world_3d().direct_space_state.intersect_shape(q, 1).is_empty():
+					free_cells[Vector2i(x, z)] = true
+		var start := Vector2i(roundi(m.arena.spawns[0].x * 2), roundi(m.arena.spawns[0].z * 2))
+		var seen := {start: true}
+		var todo := [start]
+		while todo:
+			var c: Vector2i = todo.pop_back()
+			for d in [Vector2i.UP, Vector2i.DOWN, Vector2i.LEFT, Vector2i.RIGHT]:
+				if free_cells.has(c + d) and not seen.has(c + d):
+					seen[c + d] = true
+					todo.append(c + d)
+		var reach := 100.0 * seen.size() / free_cells.size()
+		var ok: bool = m.arena.spawns.all(func(p): return seen.has(Vector2i(roundi(p.x * 2), roundi(p.z * 2))))
+		var healthy: bool = fs.all(func(f): return f.hp == 100)
+		# bring every platform down on somebody
+		var bad := 0
+		for i in m.arena.blocks.size():
+			var block: Dictionary = m.arena.blocks[i]
+			if not block.has("deck") or m.arena.decks[block.deck].down:
+				continue
+			var n: Node3D = m.arena.decks[block.deck].node
+			var loads: Array = m.arena.props.filter(func(p): return m.arena.on_deck(block.deck, p.global_position))
+			_put(fs[0], Vector3(m.arena.spawns[0].x, 0.05, m.arena.spawns[0].z), 0)
+			_put(fs[1], (n.transform * Vector3(1.0, 0, 0)) * Vector3(1, 0, 1) + Vector3.UP * 0.05, 0)
+			fs[0].hp = 100
+			fs[1].hp = 100
+			m._damage_block(i, 99.0, fs[0].id)
+			await _steps(100)
+			if fs[1].hp > 85 or fs[1].hp <= 0 or loads.any(func(p): return p.global_position.y > 2.2):
+				print("  note  platform %d at %s: hp %.0f, crates at %s" % [block.deck, n.position, fs[1].hp, loads.map(func(p): return p.global_position.snapped(Vector3.ONE * 0.1))])
+				bad += 1
+			if fs[1].hp <= 0:
+				break
+		_check(bad == 0, "   all platforms fall on whoever is below")
+		kinds["%d/%d/%d" % [m.arena.blocks.size(), m.arena.decks.size(), m.arena.props.size()]] = true
+		_check(same and ok and healthy and moved == 0 and reach > 97.0,
+			"arena %d (%s): %d breakable, %d platforms, %d crates (%d moved), %.1f%% of the ground reachable%s" % [number, Game.look, m.arena.blocks.size(), m.arena.decks.size(), m.arena.props.size(), moved, reach, "" if same else ", NOT REPEATABLE"])
+		Game.leave()
+		await _steps(3)
+	print("  note  %d different mixes" % kinds.size())
+
+
+## Every weather, seen from above and from where a player stands.
+func _weather() -> void:
+	var seen := {}
+	for i in 200:
+		seen[Looks.random()] = true
+	_check(seen.size() == Looks.ALL.size() - 1 and not seen.has("christmas"), "random weather uses all but Christmas")
+	var l := ""
+	for i in Looks.ALL.size() + 1:
+		l = Looks.next(l)
+	_check(l == "", "the weather button goes through all of them")
+	for look in Looks.ALL:
+		Game.fixed_look = look
+		Game.fixed_seed = int(_args.get("seed", "11"))
+		Game.start_local()
+		Game._req_add("test1", Gear.PRESETS[0])
+		for i in 3 if look == "christmas" else 1:
+			Game.add_bot()
+		Game.begin()
+		Game._req_loadout(Game.slots[0].id, Gear.PRESETS[0], true)
+		_check(Game.look == look and Game.slot_name(Game.slots[1]) == ("Santa" if look == "christmas" else "Blue (bot)"), "%s: you fight %s" % [look, Game.slot_name(Game.slots[1])])
+		var m: Match = Game.match_node
+		m.clock = 10.0
+		m.bots.clear()
+		for v in m.views:
+			v.dev = ""
+			v._intro = 0.0
+		var fs := m.fighters.values()
+		await _steps(60)
+		await _shot(look + "_view")
+		m.views[0].set_process(false)
+		var cam := Camera3D.new()
+		m.views[0]._view.add_child(cam)
+		cam.make_current()
+		cam.look_at_from_position(Vector3(17, 9, 19), Vector3(0, 0.5, 0))
+		await _steps(5)
+		await _shot(look + "_high")
+		if look == "christmas":
+			for i in fs.size():
+				_put(fs[i], m.arena.spawns[0] + Vector3(i * 1.4 - 2, 0, 0), 180)
+			cam.look_at_from_position(m.arena.spawns[0] + Vector3(0, 1.5, 4.2), m.arena.spawns[0] + Vector3(0, 1.0, 0))
+			await _steps(20)
+			await _shot("christmas_santa")
+		Game.leave()
+		await _steps(3)
+
+
+func _maps() -> void:
+	for number in [0, 1, 2, 3, 4, 5, 6, 7]:
+		Game.fixed_seed = number
+		await _start(Gear.PRESETS[0], Gear.PRESETS[1])
+		var m: Match = Game.match_node
+		for v in m.views:
+			v.dev = ""
+			v.visible = v == m.views[0]
+			v.set_process(false)
+		(m.views[0].get_parent() as GridContainer).columns = 1
+		var cam := Camera3D.new()
+		m.views[0]._view.add_child(cam)
+		cam.make_current()
+		cam.look_at_from_position(Vector3(0, 33, 27), Vector3(0, 0, 3))
+		await _steps(20)
+		await _shot("map_%d" % number)
+		Game.leave()
+		await _steps(3)
 
 
 func _davide() -> void:

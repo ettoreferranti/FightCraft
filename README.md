@@ -47,6 +47,18 @@ host's screen. Up to 4 fighters, and split-screen players can join too.
 All computers need the same version of the game.
 The game uses UDP port 24545 (and 24546 to find games).
 
+## Arenas and weather
+
+Every round gets a new arena, generated from a number (the seed). In the lobby the host can
+type a number or any word to always get the same arena; 0 is the original courtyard. The pause
+menu shows the number and can keep the arena for the next round.
+
+**Weather** in the lobby or pause menu: sun, sunrise, rain, snow, fog, Japanese garden or
+Christmas, or a surprise each round. In fog, nobody can lock on from far away. Christmas never comes up
+by surprise: choose it, add a computer fighter, and you fight Santa (more of them are elves).
+
+From a terminal: `godot --path . -- seed=1234 weather=garden`
+
 ## Crafting
 
 You have 100 gold per round for a handle, weapon head, material, extra, shield and armour.
@@ -77,6 +89,7 @@ Good to know:
 - [x] Sprinting, and sneaking without dodging (Davide)
 - [x] Blood, with a switch in the main menu and the pause menu (Davide)
 - [x] Breakable poles that bring down platforms and the crates on them (Davide)
+- [x] Generated arenas, weather, Japanese garden and Christmas mode
 - [x] Network play (Mac and iPad)
 - [ ] Controllers (written, not yet tested with a real one)
 - [x] iPad version with keyboard
@@ -97,7 +110,8 @@ play uses the same path.
 | `match.gd` | One round: rules, hits, arrows, effects |
 | `fighter.gd`, `rig.gd` | Movement and combat; model and animation |
 | `gear.gd` | Parts, stats, weapon models |
-| `arena.gd`, `prop.gd` | Courtyard, breakable walls, crates |
+| `arena.gd`, `prop.gd` | Arena generator, breakable walls, platforms, crates |
+| `looks.gd` | Weather, garden and Christmas pieces |
 | `player_view.gd`, `dev.gd` | Camera and HUD; input devices |
 | `main.gd`, `craft_panel.gd`, `ui.gd` | Menus and workbench |
 | `bot.gd` | Computer fighters |

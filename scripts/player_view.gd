@@ -80,7 +80,7 @@ func _nearest(limit: float) -> Fighter:
 	var best: Fighter = null
 	for f: Fighter in game_match.fighters.values():
 		var d := f.global_position.distance_to(fighter.global_position)
-		if f.sneaking and d > 7.0:
+		if f.sneaking and d > 7.0 or Game.look == "fog" and d > 14.0:
 			continue
 		if f != fighter and f.state != Fighter.DEAD and d < limit and _sees(f):
 			best = f

@@ -1,19 +1,30 @@
 class_name Arena
 extends Node3D
-## The castle courtyard. Built in a fixed order, so a block or crate has the
-## same index on every computer.
+## The castle courtyard, laid out from a seed (0 = the original one). Built in a
+## fixed order, so a block or crate has the same index on every computer.
 
 const DECK_WARNING := 0.4 # seconds between the pole breaking and the platform falling
-const SPAWNS := [Vector3(-16, 0.1, 0), Vector3(16, 0.1, 0), Vector3(0, 0.1, -11.5), Vector3(0, 0.1, 11.5)]
+const GAP := 1.7
+const BULBS := [Color("ff3b30"), Color("ffd02e"), Color("35d65a"), Color("3fa2ff"), Color("ff6ad5")]
+
+var look := "snow"
+var seed_no := 0
+var spawns := [Vector3(-16, 0.1, 0), Vector3(16, 0.1, 0), Vector3(0, 0.1, -11.5), Vector3(0, 0.1, 11.5)]
 
 var blocks: Array = [] # {node, hp, min, above, col}
 var props: Array[Prop] = []
 var decks: Array = [] # platforms held up by poles: {node, size, down}
 var _stains: Array = []
+var _rng := RandomNumberGenerator.new()
+var _frame := Transform3D.IDENTITY # where the piece being built stands
+var _taken: Array[Rect2] = []
+var _tracking := false # remember where boxes stand, for pieces added later
+var _bulb_mats: Array = []
 var _mats := {}
 
 
 func _ready() -> void:
+	_rng.seed = seed_no
 	_environment()
 	_box(Vector3(0, -0.5, 0), Vector3(44, 1, 44), "ground")
 	for s in [-1.0, 1.0]:
@@ -24,9 +35,30 @@ func _ready() -> void:
 			_box(Vector3(i * 2.1, 6.4, s * 21.5), Vector3(1.0, 0.8, 1.1), "stone")
 		for t in [-1.0, 1.0]:
 			_tower(Vector3(s * 20, 0, t * 20))
-		_balcony(s)
-		_scaffold(Vector3(-s, 0, s * 8.2))
+	if seed_no == 0:
+		_classic()
+	else:
+		_generate()
+	_frame = Transform3D.IDENTITY
+	var falling := Looks.weather(look)
+	if falling:
+		add_child(falling)
+	if look == "christmas":
+		_festoon()
+
+
+## The original hand-made courtyard.
+func _classic() -> void:
+	_tracking = true
+	for p in spawns:
+		_taken.append(Rect2(p.x - 1.5, p.z - 1.5, 3, 3))
 	_keep()
+	for q in [2, 0]:
+		_frame = _turned(Vector3.ZERO, q)
+		_balcony()
+		_frame = _turned(Vector3(-1, 0, 8.2) * (1.0 if q == 0 else -1.0), q)
+		_scaffold()
+	_frame = Transform3D.IDENTITY
 	for s in [-1.0, 1.0]:
 		_wall(Vector3(s * 10.5, 0, 0), true, 3, 2, "brick")
 		_wall(Vector3(s * 7, 0, -9 * s), false, 3, 2, "brick")
@@ -40,21 +72,319 @@ func _ready() -> void:
 			_prop(p, false)
 		_prop(Vector3(s * 9, 0.7, -5 * s), true)
 		_prop(Vector3(s * 16, 0.7, 10 * s), true)
-	_snow()
+	_tracking = false
+	_theme()
+
+
+# --- generated arenas ---------------------------------------------------------------
+# Everything is placed twice, the second time turned by 180 degrees, so no side has
+# an advantage. Pieces keep at least GAP metres between them, so there is always a
+# way around and nobody can be walled in.
+
+func _generate() -> void:
+	for x in [-20.0, 20.0]:
+		for z in [-20.0, 20.0]:
+			_taken.append(Rect2(x - 2, z - 2, 4, 4))
+	var side := Vector3(13.5, 0.1, _rng.randi_range(-12, 12) * 0.5)
+	if _rng.randi() % 2:
+		side = Vector3(side.z, 0.1, 13.5)
+	spawns = [-side, side, Vector3(-side.z, 0.1, side.x), Vector3(side.z, 0.1, -side.x)]
+	for i in spawns.size():
+		spawns[i].y = 0.1
+		_taken.append(Rect2(spawns[i].x - 1.5, spawns[i].z - 1.5, 3, 3))
+
+	var middles: Array = [[_keep.bind(0.35), 4.9], [_lodge, 4.8], [_pyramid, 3.0], [_crossing, 5.4]]
+	var middle: Array = middles[_rng.randi() % 4]
+	if look == "garden":
+		middle = [_tree_hill, 3.0]
+	_frame = _turned(Vector3.ZERO, _rng.randi() % 2)
+	_taken.append(Rect2(-middle[1], -middle[1], middle[1] * 2, middle[1] * 2))
+	middle[0].call()
+
+	var walkways := _rng.randi() % 3 # on two walls, the other two, or all four
+	for q in 4:
+		if walkways == 2 or q % 2 == walkways:
+			_frame = _turned(Vector3.ZERO, q)
+			_taken.append(_footprint(_frame, Vector2(14.3, 2.6), Vector3(2.1, 0, 18.5)))
+			_balcony()
+
+	_theme()
+	var big := [[_scaffold, 1.9, 1.9], [_bridge, 4.0, 0.9], [_lookout, 1.6, 2.0], [_steps, 2.3, 1.4], [_corner.bind("brick"), 2.4, 2.4], [_corner.bind("wood"), 2.4, 2.4]]
+	for cols in [2, 3, 4]:
+		big.append([_wall.bind(Vector3.ZERO, false, cols, 2, "brick"), float(cols), 0.4])
+		big.append([_wall.bind(Vector3.ZERO, false, cols, 1, "wood"), float(cols), 0.4])
+	var plan: Array = [big[0], big[_rng.randi_range(1, 2)]] # always something to bring down and to climb
+	for i in 6:
+		plan.append(big[_rng.randi() % big.size()])
+	plan.sort_custom(func(a, b): return a[1] * a[2] > b[1] * b[2] if a[1] * a[2] != b[1] * b[2] else a[1] > b[1])
+	for piece in plan:
+		_scatter(piece[0], Vector2(piece[1], piece[2]), GAP)
+	for i in _rng.randi_range(2, 3):
+		_scatter(_crates, Vector2(1.3, 0.7), 1.0)
+	_scatter(_barrel, Vector2(0.5, 0.5), 1.0)
+	for i in 4:
+		_scatter(_bush.bind(Vector3.ZERO), Vector2(1.4, 1.4), 0.2)
+
+
+## Pieces that belong to a special look.
+func _theme() -> void:
+	if look == "garden":
+		_scatter(_cherry, Vector2(1.0, 1.0), 1.5)
+		_scatter(_torii, Vector2(2.2, 0.5), 1.2)
+		_scatter(_pond, Vector2(2.1, 2.1), 0.4)
+		for i in 3:
+			_scatter(_lantern, Vector2(0.4, 0.4), 1.2)
+	elif look == "christmas":
+		_scatter(_christmas_tree, Vector2(1.2, 1.2), 1.4)
+		for i in 2:
+			_scatter(_reindeer.bind(i == 0), Vector2(0.5, 1.0), 1.2)
+			_scatter(_snowman, Vector2(0.6, 0.6), 1.2)
+
+
+func _tree_hill() -> void:
+	_box(Vector3(0, 0.4, 0), Vector3(6, 0.8, 6), "stone")
+	for s in [-1.0, 1.0]:
+		_box(Vector3(0, 0.2, s * 3.4), Vector3(2, 0.4, 0.8), "stone")
+		_prop(Vector3(s * 2.2, 1.4, -s * 2.0), false)
+	_tree(0.8)
+
+
+func _cherry() -> void:
+	_tree(0.0)
+
+
+func _hidden_box(pos: Vector3, size: Vector3, kind := "wood") -> StaticBody3D:
+	var b := _box(pos, size, kind)
+	b.get_child(1).visible = false
+	return b
+
+
+func _tree(y: float) -> void:
+	var b := _hidden_box(Vector3(0, y + 1.5, 0), Vector3(0.6, 3.0, 0.6))
+	Looks.cherry_tree(b, _rng)
+	Looks.fallen_petals(b, -1.5)
+
+
+func _torii() -> void:
+	for x in [-1.8, 1.8]:
+		_box(Vector3(x, 1.7, 0), Vector3(0.34, 3.4, 0.34), "dark")
+	var top := _box(Vector3(0, 3.55, 0), Vector3(5.0, 0.3, 0.5), "dark")
+	Gear.add(top, Gear.box(5.4, 0.14, 0.62), Vector3(0, 0.22, 0), Gear.mat(Color("2b2524")))
+	Gear.add(top, Gear.box(4.0, 0.2, 0.25), Vector3(0, -0.6, 0), _material("dark"))
+
+
+func _pond() -> void:
+	var n := Node3D.new()
+	n.transform = _frame
+	add_child(n)
+	Looks.pond(n)
+
+
+func _lantern() -> void:
+	Looks.lantern(_hidden_box(Vector3(0, 0.75, 0), Vector3(0.6, 1.5, 0.6)))
+
+
+func _reindeer(red_nose: bool) -> void:
+	var b := _hidden_box(Vector3(0, 0.85, 0), Vector3(0.6, 1.7, 1.5))
+	var d := Looks.reindeer(red_nose)
+	d.position.y = -0.85
+	b.add_child(d)
+	Looks.graze(d, 1.3 if red_nose else 1.8)
+
+
+## Falls apart at the lightest blow.
+func _snowman() -> void:
+	var b := _hidden_box(Vector3(0, 0.95, 0), Vector3(0.9, 1.9, 0.9), "snowman")
+	Looks.snowman(b)
+	b.set_meta("block", blocks.size())
+	blocks.append({"node": b, "hp": 8.0, "min": 1.0, "above": -1, "kind": "snowman"})
+
+
+func _christmas_tree() -> void:
+	var b := _hidden_box(Vector3(0, 1.5, 0), Vector3(1.5, 3.0, 1.5))
+	var green := Gear.mat(Color("1f5a33"))
+	Gear.add(b, Gear.cyl(0.2, 0.24, 0.8), Vector3(0, -1.2, 0), Gear.mat(Color("4a3222")))
+	for i in 4:
+		Gear.add(b, Gear.cyl(0.1, 1.45 - i * 0.3, 1.5, 14), Vector3(0, -0.2 + i * 0.85, 0), green)
+	Gear.add(b, Gear.ball(0.2), Vector3(0, 3.2, 0), Looks.glow(Color("ffe45c")))
+	var spots := []
+	for i in 60:
+		var k := i / 60.0
+		var r := 1.45 * (1.0 - k) + 0.12
+		spots.append(Vector3(cos(i * 0.75) * r, -0.75 + k * 3.6, sin(i * 0.75) * r))
+	_lights(b, spots, 0.07)
+	var lamp := OmniLight3D.new()
+	lamp.light_color = Color("ffc070")
+	lamp.light_energy = 2.5
+	lamp.omni_range = 9.0
+	lamp.position = Vector3(0, 1.5, 0)
+	b.add_child(lamp)
+
+
+## Fairy lights and mistletoe on everything, and somebody in the sky.
+func _festoon() -> void:
+	for d in decks:
+		var n: Node3D = d.node
+		var s: Vector3 = d.size * 0.5
+		var spots := []
+		for z in [-s.z - 0.05, s.z + 0.05]:
+			for i in int(s.x / 0.2):
+				spots.append(Vector3(-s.x + 0.2 + i * 0.4, -0.12 - absf(sin(i * 0.5)) * 0.22, z))
+		_lights(n, spots, 0.05)
+		Looks.mistletoe(n, Vector3(minf(1.2, s.x * 0.5), -s.y, 0))
+	for q in 4:
+		_frame = _turned(Vector3.ZERO, q)
+		var spots := []
+		for i in 90:
+			spots.append(_frame * Vector3(-19.8 + i * 0.445, 5.3 - absf(sin(i * 0.22)) * 0.8, 20.9))
+		_lights(self, spots, 0.09)
+	_frame = Transform3D.IDENTITY
+	var santa := Looks.sleigh()
+	add_child(santa)
+	Looks.turn_forever(santa, 38.0)
+
+
+## Coloured bulbs; every second one blinks in turn.
+func _lights(parent: Node3D, spots: Array, size: float) -> void:
+	if _bulb_mats.is_empty():
+		for i in 2:
+			var m := Looks.glow(Color.WHITE)
+			m.vertex_color_use_as_albedo = true
+			m.disable_fog = true
+			_bulb_mats.append(m)
+			var tw := create_tween().set_loops()
+			for dim in [i, 1 - i]:
+				tw.tween_property(m, "albedo_color", Color(0.3, 0.3, 0.3) if dim else Color.WHITE, 0.25)
+				tw.tween_interval(0.6)
+	for half in 2:
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_colors = true
+		mm.mesh = Gear.ball(size)
+		mm.mesh.radial_segments = 6
+		mm.mesh.rings = 4
+		mm.instance_count = (spots.size() + 1 - half) / 2
+		for i in mm.instance_count:
+			mm.set_instance_transform(i, Transform3D(Basis.IDENTITY, spots[i * 2 + half]))
+			mm.set_instance_color(i, BULBS[(i * 2 + half) % BULBS.size()])
+		var mi := MultiMeshInstance3D.new()
+		mi.multimesh = mm
+		mi.material_override = _bulb_mats[half]
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		parent.add_child(mi)
+
+
+## Finds a free spot for a piece and its mirror image. Skips it if there is none.
+func _scatter(build: Callable, half: Vector2, gap: float) -> void:
+	for attempt in 60:
+		var at := Vector3(_rng.randi_range(-38, 38) * 0.5, 0, _rng.randi_range(-38, 38) * 0.5)
+		var q := _rng.randi() % 4
+		var one := _turned(at, q)
+		var two := _turned(-at, q + 2)
+		var a := _footprint(one, half)
+		var b := _footprint(two, half)
+		var room := Rect2(-21, -21, 42, 42).grow(-gap)
+		if not room.encloses(a) or a.grow(gap).intersects(b) or _taken.any(func(r): return r.intersects(a.grow(gap))):
+			continue
+		_taken.append(a)
+		_taken.append(b)
+		for f in [one, two]:
+			_frame = f
+			build.call()
+		return
+
+
+func _turned(at: Vector3, quarter: int) -> Transform3D:
+	# exact numbers, so that every computer gets exactly the same arena
+	var c: float = [1.0, 0.0, -1.0, 0.0][quarter % 4]
+	var s: float = [0.0, 1.0, 0.0, -1.0][quarter % 4]
+	return Transform3D(Basis(Vector3(c, 0, -s), Vector3.UP, Vector3(s, 0, c)), at)
+
+
+func _footprint(frame: Transform3D, half: Vector2, middle := Vector3.ZERO) -> Rect2:
+	var at := frame * middle
+	var h := (frame.basis * Vector3(half.x, 0, half.y)).abs()
+	return Rect2(at.x - h.x, at.z - h.z, h.x * 2, h.z * 2)
+
+
+## Timber hall: four platforms, each on its own poles.
+func _lodge() -> void:
+	for x in [-1.0, 1.0]:
+		for z in [-1.0, 1.0]:
+			var deck := _deck(Vector3(x * 2.1, 2.25, z * 2.1), Vector3(4.2, 0.3, 4.2))
+			_pole(Vector3(x * 3.7, 1.05, z * 3.7), 2.1, deck)
+			_pole(Vector3(x * 1.0, 1.05, z * 1.0), 2.1, deck)
+			_prop(Vector3(x * 3.2, 3.0, z * 1.6), false)
+	for s in [-1.0, 1.0]:
+		_ladder(Vector3(s * 2.1, 1.2, s * 4.3), Vector3(1.2, 2.4, 0.2))
+
+
+## Stone steps to fight over.
+func _pyramid() -> void:
+	_box(Vector3(0, 0.5, 0), Vector3(6, 1, 6), "stone")
+	_box(Vector3(0, 1.6, 0), Vector3(3, 1.2, 3), "stone")
+	for s in [-1.0, 1.0]:
+		_prop(Vector3(s * 2.3, 1.6, s * 2.3), false)
+		_prop(Vector3(s * 0.8, 2.8, -s * 0.8), _rng.randi() % 2 == 0)
+
+
+## Four walls that meet in the middle, with a gap to slip through.
+func _crossing() -> void:
+	for s in [-1.0, 1.0]:
+		_wall(Vector3(s * 3.3, 0, 0), false, 2, 2, "brick")
+		_wall(Vector3(0, 0, s * 3.3), true, 2, 2, "brick")
+		_prop(Vector3(s * 3.0, 0.6, -s * 1.2), false)
+
+
+## Two stone blocks with a wooden bridge between them.
+func _bridge() -> void:
+	for s in [-1.0, 1.0]:
+		_box(Vector3(s * 3.2, 1.2, 0), Vector3(1.6, 2.4, 1.8), "stone")
+	var deck := _deck(Vector3(0, 2.25, 0), Vector3(4.8, 0.3, 1.8))
+	_pole(Vector3(0, 1.05, 0), 2.1, deck)
+	_prop(Vector3(1.2, 3.0, 0), false)
+
+
+func _lookout() -> void:
+	_box(Vector3(0, 1.4, -0.3), Vector3(3.2, 2.8, 3.2), "stone")
+	_ladder(Vector3(0, 1.4, 1.45), Vector3(1.2, 2.8, 0.2))
+	_prop(Vector3(-0.9, 3.4, -1.2), false)
+	_prop(Vector3(0.9, 3.4, -1.2), false)
+
+
+func _steps() -> void:
+	_box(Vector3(-0.7, 0.5, 0.6), Vector3(3, 1, 1.4), "stone")
+	_box(Vector3(0.8, 1.0, -0.6), Vector3(1.5, 2, 1.5), "stone")
+
+
+func _corner(kind: String) -> void:
+	_wall(Vector3(0, 0, -2), false, 2, 2 if kind == "brick" else 1, kind)
+	_wall(Vector3(-2, 0, 0.25), true, 2, 1, kind)
+
+
+func _crates() -> void:
+	_prop(Vector3(-0.6, 0.56, 0), false)
+	_prop(Vector3(0.6, 0.56, 0), false)
+	_prop(Vector3(-0.5, 1.67, 0), false)
+
+
+func _barrel() -> void:
+	_prop(Vector3(0, 0.61, 0), true)
 
 
 func _environment() -> void:
+	var l: Array = Looks.LIGHT[look]
 	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-38, 35, 0)
-	sun.light_color = Color("ffd9a8")
-	sun.light_energy = 1.3
+	sun.rotation_degrees = Vector3(l[2], 35, 0)
+	sun.light_color = Color(l[0])
+	sun.light_energy = l[1]
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 60.0
 	add_child(sun)
 	var sky_mat := ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color("3a5684")
-	sky_mat.sky_horizon_color = Color("e3b592")
-	sky_mat.ground_horizon_color = Color("c9a58c")
+	sky_mat.sky_top_color = Color(l[3])
+	sky_mat.sky_horizon_color = Color(l[4])
+	sky_mat.ground_horizon_color = Color(l[5])
 	sky_mat.ground_bottom_color = Color("4d4a50")
 	var sky := Sky.new()
 	sky.sky_material = sky_mat
@@ -62,12 +392,17 @@ func _environment() -> void:
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_energy = 0.9
+	env.ambient_light_energy = l[9]
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.fog_enabled = true
-	env.fog_light_color = Color("c8b3a8")
-	env.fog_density = 0.004
-	env.fog_sky_affect = 0.15
+	env.fog_light_color = Color(l[5])
+	env.fog_density = l[6]
+	env.fog_sky_affect = 1.0 if look == "fog" else 0.15
+	if look == "christmas": # a night that is still bright enough to fight in
+		env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+		env.ambient_light_color = Color("7483c4")
+		env.glow_enabled = true
+		env.glow_intensity = 0.5
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
@@ -76,17 +411,21 @@ func _environment() -> void:
 func _material(kind: String) -> StandardMaterial3D:
 	if _mats.has(kind):
 		return _mats[kind]
-	var look: Array = {
-		"ground": [Color("c9ced6"), Color("f2f5fa"), 0.06], "stone": [Color("6b6a70"), Color("96939a"), 0.25],
+	var base: Array = {
+		"ground": [Color.WHITE, Color.WHITE, 0.06], "snowman": [Color("e6edf7"), Color.WHITE, 0.5], "stone": [Color("6b6a70"), Color("96939a"), 0.25],
 		"brick": [Color("7d7672"), Color("a59c94"), 0.5], "wood": [Color("6a4527"), Color("94663c"), 0.4],
 		"dark": [Color("3d2a1b"), Color("57402c"), 0.4], "bush": [Color("24452c"), Color("4d7a4d"), 0.9],
 	}[kind]
+	var tint := Looks.tint(look, kind)
+	if tint:
+		base[0] = Color(tint[0])
+		base[1] = Color(tint[1])
 	var noise := FastNoiseLite.new()
 	noise.frequency = 0.02
 	noise.seed = kind.hash() % 1000
 	var ramp := Gradient.new()
-	ramp.set_color(0, look[0])
-	ramp.set_color(1, look[1])
+	ramp.set_color(0, base[0])
+	ramp.set_color(1, base[1])
 	var tex := NoiseTexture2D.new()
 	tex.width = 256
 	tex.height = 256
@@ -97,8 +436,10 @@ func _material(kind: String) -> StandardMaterial3D:
 	m.albedo_texture = tex
 	m.uv1_triplanar = true
 	m.uv1_world_triplanar = kind in ["ground", "stone"]
-	m.uv1_scale = Vector3.ONE * look[2]
+	m.uv1_scale = Vector3.ONE * base[2]
 	m.roughness = 0.95
+	if look == "rain":
+		m.roughness = 0.25 if kind == "ground" else 0.5
 	_mats[kind] = m
 	return m
 
@@ -107,8 +448,7 @@ func _box(pos: Vector3, size: Vector3, kind: String, rot := Vector3.ZERO) -> Sta
 	var b := StaticBody3D.new()
 	b.collision_layer = Fighter.WORLD
 	b.collision_mask = 0
-	b.position = pos
-	b.rotation_degrees = rot
+	b.transform = _frame * Transform3D(Basis.from_euler(rot), pos)
 	var cs := CollisionShape3D.new()
 	var shape := BoxShape3D.new()
 	shape.size = size
@@ -116,6 +456,8 @@ func _box(pos: Vector3, size: Vector3, kind: String, rot := Vector3.ZERO) -> Sta
 	b.add_child(cs)
 	Gear.add(b, Gear.box(size.x, size.y, size.z), Vector3.ZERO, _material(kind))
 	add_child(b)
+	if _tracking:
+		_taken.append(_footprint(b.transform, Vector2(size.x, size.z) * 0.5))
 	return b
 
 
@@ -126,29 +468,28 @@ func _tower(pos: Vector3) -> void:
 			_box(pos + Vector3(x, 8.4, z), Vector3(1, 0.8, 1), "stone")
 
 
-## Walkway along the north/south wall: ramp at one end, ladder at the other.
+## Walkway along a wall (+Z, turn the frame for the others): ramp at one end, ladder at the other.
 ## Every pole holds up its own piece, so smashing one drops that piece.
-func _balcony(s: float) -> void:
-	var z := s * 18.2
+func _balcony() -> void:
+	var z := 18.2
 	for part in [[-11.0, -7.0, -9.0], [-7.0, -2.5, -5.0], [-2.5, 2.5, 0.0], [2.5, 7.0, 5.0], [7.0, 11.0, 9.0]]:
 		var deck := _deck(Vector3((part[0] + part[1]) * 0.5, 2.25, z), Vector3(part[1] - part[0], 0.4, 4))
-		_pole(Vector3(part[2], 1.0, s * 16.5), 2.1, deck)
+		_pole(Vector3(part[2], 1.0, 16.5), 2.1, deck)
 	var run := 5.0
-	var ramp := _box(Vector3(s * (11 + run * 0.5 - 0.1), 1.13, s * 18.8), Vector3(sqrt(run * run + 2.45 * 2.45), 0.3, 2.6), "wood")
-	ramp.rotation.z = -s * atan2(2.45, run)
-	_ladder(Vector3(-s * 11.1, 1.25, z), Vector3(0.2, 2.5, 1.2))
+	_box(Vector3(11 + run * 0.5 - 0.1, 1.13, 18.8), Vector3(sqrt(run * run + 2.45 * 2.45), 0.3, 2.6), "wood", Vector3(0, 0, -atan2(2.45, run)))
+	_ladder(Vector3(-11.1, 1.25, z), Vector3(0.2, 2.5, 1.2))
 	for x in [-9.0, -5.0, 0.0, 5.0, 9.0]:
-		_prop(Vector3(x, 3.05, s * 16.9), false)
+		_prop(Vector3(x, 3.05, 16.9), false)
 
 
 ## Platform in the open, with crates on top and room to walk underneath.
-func _scaffold(pos: Vector3) -> void:
-	var deck := _deck(pos + Vector3.UP * 2.25, Vector3(3.6, 0.3, 3.6))
+func _scaffold() -> void:
+	var deck := _deck(Vector3.UP * 2.25, Vector3(3.6, 0.3, 3.6))
 	for x in [-1.5, 1.5]:
 		for z in [-1.5, 1.5]:
-			_pole(pos + Vector3(x, 1.05, z), 2.1, deck)
-	_prop(pos + Vector3(-0.8, 3.0, 0.4), false)
-	_prop(pos + Vector3(0.8, 3.0, -0.4), false)
+			_pole(Vector3(x, 1.05, z), 2.1, deck)
+	_prop(Vector3(-0.8, 3.0, 0.4), false)
+	_prop(Vector3(0.8, 3.0, -0.4), false)
 
 
 func _deck(pos: Vector3, size: Vector3) -> int:
@@ -171,7 +512,8 @@ func _pole(pos: Vector3, height: float, deck: int) -> void:
 ## Who or what is on top of (or below) a platform.
 func on_deck(index: int, at: Vector3, below := false, margin := 0.2) -> bool:
 	var d: Dictionary = decks[index]
-	var to: Vector3 = at - d.node.get_meta("home", d.node.position)
+	var home: Transform3D = d.node.get_meta("home", d.node.transform)
+	var to: Vector3 = home.affine_inverse() * at
 	if absf(to.x) > d.size.x * 0.5 + margin or absf(to.z) > d.size.z * 0.5 + margin:
 		return false
 	return to.y < -0.8 if below else to.y > 0.0 and to.y < 3.0
@@ -181,11 +523,12 @@ func on_deck(index: int, at: Vector3, below := false, margin := 0.2) -> bool:
 func drop_deck(index: int) -> void:
 	var n: Node3D = decks[index].node
 	decks[index].down = true
-	n.set_meta("home", n.position)
+	n.set_meta("home", n.transform)
+	var yaw := n.rotation.y
 	var tw := n.create_tween()
-	tw.tween_property(n, "rotation", Vector3(0.05, 0, 0.05), DECK_WARNING)
+	tw.tween_property(n, "rotation", Vector3(0.05, yaw, 0.05), DECK_WARNING)
 	tw.tween_property(n, "position:y", 0.25, 0.32).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
-	tw.parallel().tween_property(n, "rotation", Vector3(0.12, 0, -0.1), 0.32)
+	tw.parallel().tween_property(n, "rotation", Vector3(0.12, yaw, -0.1), 0.32)
 	tw.tween_callback(_shatter_deck.bind(index))
 
 
@@ -195,7 +538,7 @@ func _shatter_deck(index: int) -> void:
 	n.visible = false
 	n.collision_layer = 0
 	for i in 4:
-		var at := n.position + Vector3(randf_range(-0.4, 0.4) * size.x, 0.2, randf_range(-0.4, 0.4) * size.z)
+		var at := n.transform * Vector3(randf_range(-0.4, 0.4) * size.x, 0.2, randf_range(-0.4, 0.4) * size.z)
 		burst(at, _material("wood"), 14, 0.3, 5.0)
 		Gear.add(self, Gear.box(0.3, 0.06, randf_range(1.0, 2.2)), Vector3(at.x, 0.04 + i * 0.01, at.z), _material("wood"), Vector3(0, randf() * 180, 0))
 
@@ -215,15 +558,18 @@ func _ladder(pos: Vector3, size: Vector3) -> void:
 
 
 ## Two-storey ruin in the middle: breakable walls below, crates to push off above.
-func _keep() -> void:
+## `gone` is how likely each wall is to be missing already.
+func _keep(gone := 0.0) -> void:
 	for x in [-3.6, 3.6]:
 		for z in [-3.6, 3.6]:
 			_box(Vector3(x, 1.5, z), Vector3(0.9, 3, 0.9), "stone")
 	_box(Vector3(0, 3.2, 0), Vector3(8.4, 0.4, 8.4), "stone")
 	for s in [-1.0, 1.0]:
-		_wall(Vector3(s * 3.6, 0, 0), true, 3, 2, "brick")
+		if _rng.randf() >= gone:
+			_wall(Vector3(s * 3.6, 0, 0), true, 3, 2, "brick")
 		for x in [-2.1, 2.1]:
-			_wall(Vector3(x, 0, s * 3.6), false, 1, 2, "brick")
+			if _rng.randf() >= gone:
+				_wall(Vector3(x, 0, s * 3.6), false, 1, 2, "brick")
 		_ladder(Vector3(s * 2.1, 1.7, s * 4.3), Vector3(1.2, 3.4, 0.2))
 		_wall(Vector3(0, 3.4, s * 3.9), false, 2, 1, "wood", 0.8)
 		_prop(Vector3(s * 3.6, 4.0, 1.8), false)
@@ -271,35 +617,21 @@ func _wall_detail(b: Node3D, size: Vector3, kind: String, along_z: bool) -> void
 
 func _bush(pos: Vector3) -> void:
 	for o in [Vector3(0, 0.7, 0), Vector3(0.8, 0.6, 0.3), Vector3(-0.7, 0.6, -0.4), Vector3(0.2, 0.6, -0.9), Vector3(-0.3, 0.65, 0.8), Vector3(0.1, 1.3, 0.1)]:
-		Gear.add(self, Gear.ball(0.85), pos + o, _material("bush"))
+		Gear.add(self, Gear.ball(0.85), _frame * (pos + o), _material("bush"))
 
 
 func _prop(pos: Vector3, barrel: bool) -> void:
 	var p := Prop.new()
-	p.setup(barrel, _material("wood"), _material("dark"))
-	p.position = pos
+	if look == "christmas" and not barrel: # presents!
+		var k := props.size()
+		p.setup(barrel, Gear.mat([Color("b3242a"), Color("1f7a45"), Color("2c5fb3"), Color("e9e4d8")][k % 4]), Gear.mat(Color("f2c84b") if k % 4 < 3 else Color("c62828"), 0.3))
+	else:
+		p.setup(barrel, _material("wood"), _material("dark"))
+	p.transform = _frame * Transform3D(Basis.IDENTITY, pos)
 	add_child(p)
 	props.append(p)
-
-
-func _snow() -> void:
-	var p := CPUParticles3D.new()
-	p.amount = 500
-	p.lifetime = 9.0
-	p.preprocess = 9.0
-	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
-	p.emission_box_extents = Vector3(21, 0.5, 21)
-	p.position.y = 13
-	p.direction = Vector3(0.2, -1, 0)
-	p.spread = 12
-	p.gravity = Vector3.ZERO
-	p.initial_velocity_min = 1.2
-	p.initial_velocity_max = 2.0
-	p.mesh = Gear.box(0.04, 0.04, 0.04)
-	var m := Gear.mat(Color.WHITE)
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	p.mesh.material = m
-	add_child(p)
+	if _tracking:
+		_taken.append(_footprint(p.transform, Vector2(0.55, 0.55)))
 
 
 ## Host only. Returns true if the hit was strong enough to count.

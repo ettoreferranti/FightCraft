@@ -1,0 +1,251 @@
+class_name Looks
+## Weather and special themes. Only changes how an arena looks and sounds, plus
+## a few themed pieces that Arena places.
+
+const ALL := ["sun", "sunrise", "rain", "snow", "fog", "garden", "christmas"]
+const NAMES := {"": "surprise me", "sun": "sun", "sunrise": "sunrise", "rain": "rain", "snow": "snow",
+	"fog": "fog", "garden": "Japanese garden", "christmas": "CHRISTMAS"}
+
+## sun colour, strength, height | sky top, horizon | fog colour, density | ground | ambient light
+const LIGHT := {
+	"sun": ["fff3df", 1.5, -55.0, "2f6fb8", "b9d3ea", "c4d2e0", 0.002, "64803f", "8fa85c", 0.9],
+	"sunrise": ["ffa64d", 1.9, -23.0, "4f6ca8", "ffbe73", "ffc488", 0.007, "87874a", "b8a55f", 1.1],
+	"rain": ["aab8cc", 0.6, -55.0, "4b545f", "7d8791", "7c8690", 0.014, "45423b", "625c50", 1.0],
+	"snow": ["ffd9a8", 1.3, -38.0, "3a5684", "e3b592", "c8b3a8", 0.004, "c9ced6", "f2f5fa", 0.9],
+	"fog": ["e4e6ea", 0.7, -50.0, "b4b9bf", "b9bdc1", "b7bbbf", 0.075, "6b7762", "8b9578", 1.0],
+	"garden": ["ffeedb", 1.4, -42.0, "5a94cf", "f3d9e2", "f0dde4", 0.003, "6f9150", "a0b873", 1.0],
+	"christmas": ["a8bcff", 0.7, -42.0, "101a3a", "3d4378", "39406b", 0.006, "c9d2e6", "f2f6ff", 1.0],
+}
+
+
+## A random round never turns into Christmas by itself: that one is chosen.
+static func random() -> String:
+	return ALL[randi() % (ALL.size() - 1)]
+
+
+static func next(look: String) -> String:
+	var all := [""] + ALL
+	return all[(all.find(look) + 1) % all.size()]
+
+
+## Materials that differ from the usual ones: [dark colour, light colour]
+static func tint(look: String, kind: String) -> Array:
+	if kind == "ground":
+		return [LIGHT[look][7], LIGHT[look][8]]
+	if look == "garden":
+		return {"dark": ["9c2a1c", "c23a26"], "stone": ["a9a59b", "d6d1c4"], "bush": ["3c6b35", "7fa04f"]}.get(kind, [])
+	if look in ["snow", "christmas"] and kind == "bush":
+		return ["3f6a4a", "c9dccf"]
+	return []
+
+
+# --- falling things -----------------------------------------------------------------
+
+static func weather(look: String) -> CPUParticles3D:
+	if look not in ["snow", "christmas", "rain", "garden", "sunrise"]:
+		return null
+	var p := CPUParticles3D.new()
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	p.emission_box_extents = Vector3(21, 0.5, 21)
+	p.gravity = Vector3.ZERO
+	p.position.y = 13
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var col := Color.WHITE
+	match look:
+		"rain":
+			p.amount = 900
+			p.lifetime = 0.8
+			p.direction = Vector3(0.08, -1, 0)
+			p.spread = 1
+			p.initial_velocity_min = 16
+			p.initial_velocity_max = 19
+			p.mesh = Gear.box(0.015, 0.55, 0.015)
+			col = Color(0.78, 0.85, 0.95, 0.45)
+		"garden": # petals on the wind
+			p.amount = 700
+			p.lifetime = 11.0
+			p.position = Vector3(-7, 9, 0)
+			p.emission_box_extents = Vector3(24, 3, 21)
+			p.direction = Vector3(1, -0.75, 0.25)
+			p.spread = 22
+			p.initial_velocity_min = 0.8
+			p.initial_velocity_max = 2.0
+			p.angular_velocity_min = -220
+			p.angular_velocity_max = 220
+			p.angle_max = 360
+			p.particle_flag_rotate_y = true
+			p.tangential_accel_min = -0.25
+			p.tangential_accel_max = 0.25
+			p.scale_amount_min = 0.6
+			p.mesh = Gear.box(0.14, 0.09, 0.015)
+			col = Color("ffc3d6")
+		"sunrise": # golden dust
+			p.amount = 160
+			p.lifetime = 9.0
+			p.position.y = 3
+			p.emission_box_extents = Vector3(21, 3, 21)
+			p.direction = Vector3(1, 0.2, 0)
+			p.spread = 60
+			p.initial_velocity_min = 0.1
+			p.initial_velocity_max = 0.4
+			p.mesh = Gear.box(0.025, 0.025, 0.025)
+			col = Color("ffe2a0")
+		_:
+			p.amount = 500
+			p.lifetime = 9.0
+			p.direction = Vector3(0.2, -1, 0)
+			p.spread = 12
+			p.initial_velocity_min = 1.2
+			p.initial_velocity_max = 2.0
+			p.mesh = Gear.box(0.04, 0.04, 0.04)
+	p.preprocess = p.lifetime
+	var m := glow(col)
+	if col.a < 1.0:
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	p.mesh.material = m
+	return p
+
+
+static func glow(col: Color) -> StandardMaterial3D:
+	var m := Gear.mat(col)
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	return m
+
+
+# --- Japanese garden --------------------------------------------------------------------
+
+static func cherry_tree(n: Node3D, rng: RandomNumberGenerator) -> void:
+	var bark := Gear.mat(Color("4a332b"))
+	Gear.add(n, Gear.cyl(0.24, 0.42, 2.9), Vector3(0, -0.1, 0), bark)
+	var pinks := [Gear.mat(Color("ffb7cf")), Gear.mat(Color("ffd0de")), Gear.mat(Color("f79bbb"))]
+	for i in 5:
+		var a := i * TAU / 5.0 + rng.randf() * 0.6
+		var out := Vector3(cos(a), 0, sin(a))
+		var limb := Gear.add(n, Gear.cyl(0.07, 0.17, 2.2), Vector3(0, 1.9, 0) + out * 0.75, bark)
+		limb.basis = Basis(Quaternion(Vector3.UP, (Vector3.UP + out * 0.9).normalized()))
+		Gear.add(n, Gear.ball(rng.randf_range(1.0, 1.3)), Vector3(0, rng.randf_range(2.7, 3.2), 0) + out * 1.7, pinks[i % 3])
+		Gear.add(n, Gear.ball(rng.randf_range(0.6, 0.8)), Vector3(0, rng.randf_range(2.4, 3.6), 0) + out.rotated(Vector3.UP, 0.6) * 2.3, pinks[(i + 1) % 3])
+	Gear.add(n, Gear.ball(1.5), Vector3(0, 3.8, 0), pinks[1])
+
+
+static func fallen_petals(n: Node3D, floor_y: float) -> void:
+	var m := Gear.mat(Color("f7c6d4"))
+	for r in [[2.6, Vector3.ZERO], [1.5, Vector3(1.8, 0.003, 1.0)], [1.2, Vector3(-1.9, 0.006, -0.9)]]:
+		Gear.add(n, Gear.cyl(r[0], r[0], 0.01, 18), Vector3(0, floor_y + 0.008, 0) + r[1], m)
+
+
+static func lantern(n: Node3D) -> void:
+	var stone := Gear.mat(Color("a7a59c"))
+	Gear.add(n, Gear.cyl(0.14, 0.2, 0.8, 8), Vector3(0, -0.35, 0), stone)
+	Gear.add(n, Gear.box(0.5, 0.12, 0.5), Vector3(0, 0.1, 0), stone)
+	Gear.add(n, Gear.box(0.3, 0.28, 0.3), Vector3(0, 0.3, 0), glow(Color("ffdf9a")))
+	Gear.add(n, Gear.cyl(0.04, 0.48, 0.28, 4), Vector3(0, 0.57, 0), stone, Vector3(0, 45, 0))
+
+
+static func pond(n: Node3D) -> void:
+	var water := Gear.mat(Color("3f7f93"), 0.4)
+	Gear.add(n, Gear.cyl(2.1, 2.1, 0.02, 28), Vector3(0, 0.012, 0), Gear.mat(Color("8b887d")))
+	Gear.add(n, Gear.cyl(1.85, 1.85, 0.02, 28), Vector3(0, 0.022, 0), water)
+	for i in 3: # koi going round
+		var pivot := Node3D.new()
+		n.add_child(pivot)
+		pivot.rotation.y = i * 2.2
+		var koi := Gear.add(pivot, Gear.ball(0.16), Vector3(0.7 + i * 0.35, 0.03, 0), Gear.mat(Color("f0642c") if i != 1 else Color("fff4ea")))
+		koi.scale = Vector3(0.6, 0.12, 1.6)
+		turn_forever(pivot, (7.0 + i * 2.0) * (1 if i % 2 else -1))
+
+
+static func turn_forever(n: Node3D, seconds: float) -> void:
+	var tw := n.create_tween().set_loops()
+	tw.tween_property(n, "rotation:y", signf(seconds) * TAU, absf(seconds)).as_relative()
+
+
+# --- Christmas --------------------------------------------------------------------------
+
+static func snowman(n: Node3D) -> void:
+	var snow := Gear.mat(Color("f7faff"))
+	var coal := Gear.mat(Color("1d1b1b"))
+	Gear.add(n, Gear.ball(0.55), Vector3(0, -0.4, 0), snow)
+	Gear.add(n, Gear.ball(0.4), Vector3(0, 0.25, 0), snow)
+	Gear.add(n, Gear.ball(0.28), Vector3(0, 0.78, 0), snow)
+	Gear.add(n, Gear.cyl(0.0, 0.05, 0.32, 8), Vector3(0, 0.78, -0.4), Gear.mat(Color("f07a1f")), Vector3(-90, 0, 0))
+	for x in [-0.1, 0.1]:
+		Gear.add(n, Gear.ball(0.035), Vector3(x, 0.87, -0.25), coal)
+		Gear.add(n, Gear.cyl(0.02, 0.025, 0.7, 5), Vector3(x * 6.0, 0.4, 0), Gear.mat(Color("5a3d28")), Vector3(0, 0, -signf(x) * 60))
+	for y in [0.12, 0.28, 0.44]:
+		Gear.add(n, Gear.ball(0.04), Vector3(0, y, -0.39 + absf(y - 0.25) * 0.2), coal)
+	Gear.add(n, Gear.cyl(0.29, 0.29, 0.1), Vector3(0, 0.56, 0), Gear.mat(Color("c62828")))
+	Gear.add(n, Gear.cyl(0.34, 0.34, 0.04), Vector3(0, 0.99, 0), coal)
+	Gear.add(n, Gear.cyl(0.2, 0.2, 0.3), Vector3(0, 1.14, 0), coal)
+
+
+## Faces -Z, stands on y = 0.
+static func reindeer(red_nose: bool) -> Node3D:
+	var n := Node3D.new()
+	var fur := Gear.mat(Color("8a5a35"))
+	var pale := Gear.mat(Color("d9bd97"))
+	var horn := Gear.mat(Color("e0cba4"))
+	Gear.add(n, Gear.box(0.5, 0.52, 1.15), Vector3(0, 1.0, 0), fur)
+	Gear.add(n, Gear.box(0.4, 0.1, 1.0), Vector3(0, 0.73, 0), pale)
+	Gear.add(n, Gear.ball(0.1), Vector3(0, 1.18, 0.62), pale)
+	for x in [-0.17, 0.17]:
+		for z in [-0.45, 0.45]:
+			Gear.add(n, Gear.box(0.12, 0.8, 0.12), Vector3(x, 0.4, z), fur)
+	var neck := Node3D.new()
+	neck.name = "Neck"
+	neck.position = Vector3(0, 1.15, -0.5)
+	n.add_child(neck)
+	Gear.add(neck, Gear.box(0.22, 0.65, 0.24), Vector3(0, 0.2, -0.14), fur, Vector3(-30, 0, 0))
+	Gear.add(neck, Gear.box(0.26, 0.26, 0.48), Vector3(0, 0.55, -0.4), fur)
+	Gear.add(neck, Gear.ball(0.085), Vector3(0, 0.54, -0.67), glow(Color("ff2a1c")) if red_nose else Gear.mat(Color("2a1d17")))
+	Gear.add(neck, Gear.cyl(0.2, 0.2, 0.08), Vector3(0, 0.15, -0.12), Gear.mat(Color("c62828")), Vector3(-30, 0, 0))
+	for x in [-1.0, 1.0]:
+		Gear.add(neck, Gear.ball(0.03), Vector3(x * 0.135, 0.6, -0.5), Gear.mat(Color.BLACK))
+		Gear.add(neck, Gear.box(0.05, 0.6, 0.05), Vector3(x * 0.22, 0.93, -0.25), horn, Vector3(0, 0, -x * 28))
+		Gear.add(neck, Gear.box(0.04, 0.3, 0.04), Vector3(x * 0.2, 1.05, -0.38), horn, Vector3(-50, 0, 0))
+		Gear.add(neck, Gear.box(0.04, 0.28, 0.04), Vector3(x * 0.42, 1.12, -0.25), horn, Vector3(0, 0, x * 30))
+	return n
+
+
+static func graze(deer: Node3D, slow: float) -> void:
+	var neck: Node3D = deer.get_node("Neck")
+	var tw := neck.create_tween().set_loops()
+	for pose in [Vector3(0, 0.5, 0), Vector3(-1.3, 0.2, 0), Vector3(-1.2, -0.1, 0), Vector3(0, -0.5, 0), Vector3.ZERO]:
+		tw.tween_property(neck, "rotation", pose, slow).set_trans(Tween.TRANS_SINE)
+		tw.tween_interval(slow)
+
+
+## Santa's sleigh circling over the castle.
+static func sleigh() -> Node3D:
+	var pivot := Node3D.new()
+	pivot.position.y = 13.0
+	var team := Node3D.new()
+	team.position.x = 29.0
+	pivot.add_child(team)
+	for i in 4:
+		for x in [-0.6, 0.6]:
+			var d := reindeer(i == 0 and x < 0)
+			d.position = Vector3(x, sin(i * 1.3) * 0.15, -3.0 - (3 - i) * 2.0)
+			team.add_child(d)
+	var red := Gear.mat(Color("c62828"))
+	var gold := Gear.mat(Color("e8b93c"), 1.0)
+	Gear.add(team, Gear.box(1.4, 0.7, 2.2), Vector3(0, 0.9, 0.2), red)
+	Gear.add(team, Gear.box(1.4, 0.8, 0.2), Vector3(0, 1.5, 1.3), red)
+	for x in [-0.6, 0.6]:
+		Gear.add(team, Gear.box(0.08, 0.08, 3.2), Vector3(x, 0.2, 0), gold)
+	Gear.add(team, Gear.ball(0.7), Vector3(0, 1.6, 0.8), Gear.mat(Color("7a4b2a")))
+	for k in 5:
+		Gear.add(team, Gear.box(0.4, 0.4, 0.4), Vector3(-0.4 + k * 0.2, 1.4, -0.3 + (k % 2) * 0.3), Gear.mat(Arena.BULBS[k]), Vector3(0, k * 20, 0))
+	return pivot
+
+
+static func mistletoe(n: Node3D, at: Vector3) -> void:
+	var green := Gear.mat(Color("4f8a3c"))
+	Gear.add(n, Gear.box(0.015, 0.2, 0.015), at + Vector3(0, -0.1, 0), Gear.mat(Color("c62828")))
+	Gear.add(n, Gear.box(0.2, 0.07, 0.07), at + Vector3(0, -0.2, 0), Gear.mat(Color("d93030")))
+	for i in 6:
+		var a := i * TAU / 6.0
+		var leaf := Gear.add(n, Gear.ball(0.1), at + Vector3(cos(a) * 0.11, -0.32, sin(a) * 0.11), green, Vector3(0, -rad_to_deg(a), -55))
+		leaf.scale = Vector3(1.3, 0.25, 0.55)
+	for i in 4:
+		Gear.add(n, Gear.ball(0.03), at + Vector3(cos(i * 1.6) * 0.06, -0.36, sin(i * 1.6) * 0.06), Gear.mat(Color.WHITE))
