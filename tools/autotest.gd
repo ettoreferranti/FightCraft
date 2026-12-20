@@ -378,6 +378,11 @@ func _shot(file: String) -> void:
 func _shots() -> void:
 	await _wait(0.5)
 	await _shot("1_menu")
+	var main := get_tree().root.get_node("Main")
+	main._settings_page()
+	await _wait(0.2)
+	await _shot("1_settings")
+	main._back_to_menu()
 	Game.start_local()
 	Game._req_add("kbm", Gear.PRESETS[0])
 	Game._req_add("keys", Gear.PRESETS[1])
@@ -404,9 +409,12 @@ func _shots() -> void:
 			for v in m.views:
 				v.yaw = v.fighter.in_yaw
 		await _shot("5_fight_%d" % i)
-	get_tree().root.get_node("Main")._show_pause()
+	main._show_pause()
 	await _wait(0.2)
 	await _shot("6_pause")
+	_button("Settings").pressed.emit()
+	await _wait(0.2)
+	await _shot("7_pause_settings")
 
 
 func _key(code: Key, down: bool, right := false) -> void:
@@ -434,7 +442,33 @@ func _click(b: MouseButton, down: bool) -> void:
 	Input.parse_input_event(e)
 
 
+func _button(starts: String) -> Button:
+	for b in get_tree().root.find_children("*", "Button", true, false):
+		if b.text.begins_with(starts) and not b.is_queued_for_deletion():
+			return b
+	return null
+
+
 func _keys() -> void:
+	_button("Settings").pressed.emit()
+	await _steps(3)
+	for w in ["Sound: normal", "Mouse speed: normal", "Blood: on"]:
+		var b := _button(w)
+		_check(b != null, "settings show " + w)
+		if b:
+			b.pressed.emit()
+	_check(_button("Sound: quiet") and _button("Mouse speed: fast") and _button("Blood: off"), "pressing them changes them")
+	Game.sound = 2
+	Game.mouse = 1
+	Game.blood = true
+	Game.load_settings()
+	_check(Game.sound == 1 and Game.mouse == 2 and not Game.blood, "settings are remembered")
+	Game.sound = 2
+	Game.mouse = 1
+	Game.set_blood(true)
+	_button("Back").pressed.emit()
+	await _steps(3)
+	_check(_button("Play on this") != null, "Back returns to the menu")
 	Game.start_local()
 	await _steps(5)
 	await _tap(KEY_SPACE)
@@ -579,6 +613,11 @@ func _keys() -> void:
 		await _steps(8)
 	await _tap(KEY_ESCAPE)
 	_check(get_tree().paused, "Esc pauses")
+	_button("Settings").pressed.emit()
+	await _steps(3)
+	_button("Back").pressed.emit()
+	await _steps(3)
+	_check(get_tree().paused and _button("Keep fighting") != null, "settings from the pause menu and back")
 	await _tap(KEY_ESCAPE)
 	_check(not get_tree().paused, "Esc resumes")
 

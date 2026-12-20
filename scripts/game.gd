@@ -16,7 +16,12 @@ const COLOR_NAMES := ["Red", "Blue", "Green", "Gold"]
 
 var save_path := "user://loadouts.cfg"
 var settings_path := "user://settings.cfg"
-var blood := true # only how it looks on this computer
+# settings of this computer only
+const SOUND := [["off", -80.0], ["quiet", -14.0], ["normal", 0.0]]
+const MOUSE := [["slow", 0.6], ["normal", 1.0], ["fast", 1.6], ["very fast", 2.4]]
+var blood := true
+var sound := 2
+var mouse := 1
 var slots: Array = [] # {id, peer, dev, bot, loadout, ready, wins, color}
 var phase := "menu" # menu, lobby, craft, fight
 var round_no := 0
@@ -386,16 +391,41 @@ func load_settings() -> void:
 	var c := ConfigFile.new()
 	c.load(settings_path)
 	blood = c.get_value("look", "blood", true) == true
+	sound = clampi(int(c.get_value("sound", "level", 2)), 0, SOUND.size() - 1)
+	mouse = clampi(int(c.get_value("input", "mouse", 1)), 0, MOUSE.size() - 1)
+	_apply_sound()
+
+
+func _save_settings() -> void:
+	var c := ConfigFile.new()
+	c.load(settings_path)
+	c.set_value("look", "blood", blood)
+	c.set_value("sound", "level", sound)
+	c.set_value("input", "mouse", mouse)
+	c.save(settings_path)
+
+
+func _apply_sound() -> void:
+	AudioServer.set_bus_volume_db(0, SOUND[sound][1])
+	AudioServer.set_bus_mute(0, sound == 0)
 
 
 func set_blood(on: bool) -> void:
 	blood = on
 	if match_node and not on:
 		match_node.arena.clean_blood()
-	var c := ConfigFile.new()
-	c.load(settings_path)
-	c.set_value("look", "blood", on)
-	c.save(settings_path)
+	_save_settings()
+
+
+func next_sound() -> void:
+	sound = posmod(sound - 1, SOUND.size())
+	_apply_sound()
+	_save_settings()
+
+
+func next_mouse() -> void:
+	mouse = (mouse + 1) % MOUSE.size()
+	_save_settings()
 
 
 # --- remembering gear per device ------------------------------------------------

@@ -94,7 +94,7 @@ func _menu() -> void:
 	v.add_child(first)
 	v.add_child(Ui.button("Host a network game", func(): _notice.text = Game.start_host()))
 	v.add_child(Ui.button("Join a network game", _join_page))
-	v.add_child(_blood_button())
+	v.add_child(Ui.button("Settings", _settings_page))
 	if not OS.has_feature("ios"): # iPad apps are closed by swiping them away
 		v.add_child(Ui.button("Quit", func(): get_tree().quit()))
 	first.grab_focus()
@@ -110,14 +110,34 @@ func _weather_button() -> Button:
 	return b
 
 
-func _blood_button() -> Button:
-	var b := Ui.button("", func(): pass)
-	var show_it := func(): b.text = "Blood: " + ("on" if Game.blood else "off")
-	show_it.call()
+## A button whose text shows the current choice and changes when pressed.
+func _choice(text: Callable, change: Callable) -> Button:
+	var b := Ui.button(text.call(), func(): pass)
 	b.pressed.connect(func():
-		Game.set_blood(not Game.blood)
-		show_it.call())
+		change.call()
+		b.text = text.call())
 	return b
+
+
+func _settings_page() -> void:
+	_close_screen()
+	_fill_settings(_page("Settings", 56), _back_to_menu)
+
+
+func _back_to_menu() -> void:
+	_close_screen()
+	_menu()
+
+
+func _fill_settings(v: VBoxContainer, back: Callable) -> void:
+	var first := _choice(func(): return "Sound: " + Game.SOUND[Game.sound][0], func():
+		Game.next_sound()
+		Sfx.play("clang"))
+	v.add_child(first)
+	v.add_child(_choice(func(): return "Mouse speed: " + Game.MOUSE[Game.mouse][0], Game.next_mouse))
+	v.add_child(_choice(func(): return "Blood: " + ("on" if Game.blood else "off"), func(): Game.set_blood(not Game.blood)))
+	v.add_child(Ui.button("Back", back))
+	first.grab_focus()
 
 
 func _join_page() -> void:
@@ -281,7 +301,6 @@ func _show_pause() -> void:
 	p.add_child(v)
 	var b := Ui.button("Keep fighting", _resume)
 	v.add_child(b)
-	v.add_child(_blood_button())
 	v.add_child(Ui.label("This arena is number %d" % Game.arena_seed, 18, Color("c9b79a")))
 	if Game.is_host():
 		var keep := Ui.button("", func(): pass)
@@ -292,6 +311,12 @@ func _show_pause() -> void:
 			show_it.call())
 		v.add_child(keep)
 		v.add_child(_weather_button())
+	v.add_child(Ui.button("Settings", func():
+		for c in v.get_children():
+			c.queue_free()
+		_fill_settings(v, func():
+			_pause.queue_free()
+			_show_pause())))
 	v.add_child(Ui.button("Leave the game", func(): Game.leave()))
 	b.grab_focus()
 	if not Game.online:

@@ -68,8 +68,9 @@ func shake(amount: float) -> void:
 
 func _input(e: InputEvent) -> void:
 	if dev == "kbm" and e is InputEventMouseMotion and Dev.mouse_captured:
-		yaw -= e.relative.x * 0.003
-		pitch = clampf(pitch - e.relative.y * 0.003, -1.1, 0.9)
+		var turn: float = 0.003 * Game.MOUSE[Game.mouse][1]
+		yaw -= e.relative.x * turn
+		pitch = clampf(pitch - e.relative.y * turn, -1.1, 0.9)
 
 
 func _sees(f: Fighter) -> bool:

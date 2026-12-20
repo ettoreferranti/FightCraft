@@ -88,7 +88,7 @@ Good to know:
 - [x] Split screen, computer fighters, rounds
 - [x] Climbing, crates, breakable walls
 - [x] Sprinting, and sneaking without dodging (Davide)
-- [x] Blood, with a switch in the main menu and the pause menu (Davide)
+- [x] Blood (Davide), with a switch under Settings, next to sound and mouse speed
 - [x] Breakable poles that bring down platforms and the crates on them (Davide)
 - [x] Generated arenas, weather, Japanese garden and Christmas mode
 - [x] Network play (Mac and iPad)
