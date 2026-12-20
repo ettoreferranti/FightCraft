@@ -1,0 +1,80 @@
+class_name Bot
+## Simple computer opponent. Produces the same input a player would.
+
+var _f: Fighter
+var _t := 0.0
+var _think := 0.0
+var _strafe := 1.0
+var _hold_block := 0.0
+var _presses := PackedByteArray()
+var _last_pos := Vector3.ZERO
+var _stuck := 0.0
+var _detour := 0.0
+var _detour_side := 1.0
+
+
+func _init(f: Fighter) -> void:
+	_f = f
+	_presses.resize(Dev.COUNT)
+
+
+func _press(b: int) -> void:
+	_presses = _presses.duplicate()
+	_presses[b] = (_presses[b] + 1) % 256
+
+
+func update(dt: float, fighters: Array) -> void:
+	var foe: Fighter = null
+	for f in fighters:
+		if f != _f and f.state != Fighter.DEAD:
+			if not foe or _f.global_position.distance_to(f.global_position) < _f.global_position.distance_to(foe.global_position):
+				foe = f
+	if not foe:
+		_f.set_input(Vector2.ZERO, _f.in_yaw, 0.0, 0, _presses)
+		return
+	var to := foe.global_position - _f.global_position
+	var flat := Vector2(to.x, to.z).length()
+	var yaw := atan2(-to.x, -to.z)
+	var ranged: bool = _f.st.ranged > 0.0
+	var want: float = 9.0 if ranged else _f.st.reach * 0.85
+	var move := Vector2(0, -1) if flat > want else Vector2(_strafe * 0.6, 0.15)
+	if ranged and flat < 5.0:
+		move = Vector2(_strafe * 0.5, 1)
+	var pitch := atan2(to.y, flat) + (flat * 0.004 if ranged else 0.0)
+	# Walking into something: jump (which also climbs), then try going around it.
+	if flat > want and _f.state == Fighter.IDLE and _f.global_position.distance_to(_last_pos) < dt * 1.5:
+		_stuck += dt
+	else:
+		_stuck = maxf(0.0, _stuck - dt)
+	_last_pos = _f.global_position
+	_detour -= dt
+	if _stuck > 0.35:
+		_stuck = 0.0
+		_press(Dev.JUMP)
+		_detour = randf_range(0.6, 1.4)
+		_detour_side = [-1.0, 1.0].pick_random()
+	if _detour > 0.0:
+		move = Vector2(_detour_side, -0.35)
+	elif absf(to.y) > 1.7 and flat < want + 1.0: # right above or below: go around and find a way
+		_detour = randf_range(0.8, 1.8)
+		_detour_side = [-1.0, 1.0].pick_random()
+	_think -= dt
+	_hold_block -= dt
+	if _think <= 0.0:
+		_think = randf_range(0.3, 0.75)
+		_strafe = [-1.0, 1.0].pick_random()
+		var near := flat < want + 0.6 and absf(to.y) < 1.6
+		if ranged and flat < 25.0 and _sees(foe):
+			_press(Dev.LIGHT if randf() < 0.7 else Dev.HEAVY)
+		elif near and foe.state == Fighter.ATTACK and randf() < 0.45:
+			if randf() < 0.6:
+				_hold_block = 0.8
+			else:
+				_press(Dev.DODGE)
+		elif near:
+			_press([Dev.LIGHT, Dev.LIGHT, Dev.LIGHT, Dev.HEAVY, Dev.SHOVE].pick_random())
+	_f.set_input(move, yaw, pitch, (1 << Dev.BLOCK) if _hold_block > 0.0 else 0, _presses)
+
+
+func _sees(foe: Fighter) -> bool:
+	return _f._ray(_f.center(), foe.center(), Fighter.WORLD).is_empty()

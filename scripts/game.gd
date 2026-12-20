@@ -1,0 +1,349 @@
+extends Node
+## Session state and networking. The host owns everything: clients send requests
+## and controller input, the host simulates and sends results back. Local games
+## use exactly the same path with no peers connected.
+
+signal changed
+signal notice(text: String)
+
+const PORT := 24545
+const DISCOVERY_PORT := 24546
+const DISCOVERY_TAG := "FIGHTCRAFT1"
+const MAX_PLAYERS := 4
+const WINS_NEEDED := 3
+const COLORS := [Color("c0392b"), Color("2e6fc9"), Color("2f9e54"), Color("d9a520")]
+const COLOR_NAMES := ["Red", "Blue", "Green", "Gold"]
+const SAVE := "user://loadouts.cfg"
+
+var slots: Array = [] # {id, peer, dev, bot, loadout, ready, wins, color}
+var phase := "menu" # menu, lobby, craft, fight
+var round_no := 0
+var info := ""
+var match_node: Node = null
+var online := false
+var found_hosts := {} # ip -> last seen (ms)
+var _next_id := 1
+var _udp: PacketPeerUDP
+var _beacon := 0.0
+
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	multiplayer.peer_connected.connect(_on_peer_connected)
+	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
+	multiplayer.connected_to_server.connect(func(): notice.emit("Connected!"))
+	multiplayer.connection_failed.connect(func(): leave("Could not connect to that computer."))
+	multiplayer.server_disconnected.connect(func(): leave("The host left the game."))
+
+
+func _input(e: InputEvent) -> void:
+	Dev.track(e)
+
+
+func is_host() -> bool:
+	return multiplayer.is_server()
+
+
+func my_slots() -> Array:
+	var me := multiplayer.get_unique_id()
+	return slots.filter(func(s): return s.peer == me and not s.bot)
+
+
+func slot(id: int) -> Dictionary:
+	for s in slots:
+		if s.id == id:
+			return s
+	return {}
+
+
+func slot_name(s: Dictionary) -> String:
+	return COLOR_NAMES[s.color] + (" (bot)" if s.bot else "")
+
+
+# --- starting and stopping ------------------------------------------------
+
+func start_local() -> void:
+	_reset()
+	phase = "lobby"
+	changed.emit()
+
+
+func start_host() -> String:
+	_reset()
+	var peer := ENetMultiplayerPeer.new()
+	if peer.create_server(PORT, MAX_PLAYERS) != OK:
+		return "Could not start hosting. Is another game already hosting here?"
+	multiplayer.multiplayer_peer = peer
+	online = true
+	_udp = PacketPeerUDP.new()
+	_udp.set_broadcast_enabled(true)
+	_udp.set_dest_address("255.255.255.255", DISCOVERY_PORT)
+	phase = "lobby"
+	changed.emit()
+	return ""
+
+
+func join(ip: String) -> String:
+	stop_search()
+	_reset()
+	var peer := ENetMultiplayerPeer.new()
+	if peer.create_client(ip, PORT) != OK:
+		return "That address does not look right."
+	multiplayer.multiplayer_peer = peer
+	online = true
+	return ""
+
+
+func leave(message := "") -> void:
+	_reset()
+	phase = "menu"
+	info = message
+	changed.emit()
+
+
+func _reset() -> void:
+	stop_search()
+	if online:
+		multiplayer.multiplayer_peer.close()
+	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
+	online = false
+	slots = []
+	round_no = 0
+	info = ""
+	_next_id = 1
+
+
+func lan_ip() -> String:
+	var out := []
+	for a in IP.get_local_addresses():
+		if a.begins_with("192.168.") or a.begins_with("10.") or (a.begins_with("172.") and int(a.split(".")[1]) in range(16, 32)):
+			out.append(a)
+	return " or ".join(out) if out else "unknown (no network?)"
+
+
+# --- finding games on the local network -------------------------------------
+
+func start_search() -> void:
+	stop_search()
+	found_hosts.clear()
+	_udp = PacketPeerUDP.new()
+	if _udp.bind(DISCOVERY_PORT) != OK:
+		_udp = null
+
+
+func stop_search() -> void:
+	if _udp:
+		_udp.close()
+	_udp = null
+
+
+func _process(dt: float) -> void:
+	if not _udp:
+		return
+	if online and is_host():
+		_beacon -= dt
+		if _beacon <= 0.0 and phase == "lobby":
+			_beacon = 1.0
+			_udp.put_packet(DISCOVERY_TAG.to_utf8_buffer())
+	elif not online:
+		while _udp.get_available_packet_count() > 0:
+			var text := _udp.get_packet().get_string_from_utf8()
+			if text == DISCOVERY_TAG:
+				found_hosts[_udp.get_packet_ip()] = Time.get_ticks_msec()
+
+
+# --- lobby and crafting requests ---------------------------------------------
+
+func _on_peer_connected(id: int) -> void:
+	if is_host():
+		_sync.rpc_id(id, slots, phase, round_no, info)
+
+
+func _on_peer_disconnected(id: int) -> void:
+	if not is_host():
+		return
+	for s in slots.filter(func(x): return x.peer == id):
+		if match_node:
+			match_node.drop_fighter(s.id)
+	slots = slots.filter(func(x): return x.peer != id)
+	if phase == "craft" and slots.size() < 2:
+		phase = "lobby"
+	_push()
+	if phase == "craft":
+		_check_all_ready()
+
+
+func _push() -> void:
+	if online:
+		multiplayer.multiplayer_peer.refuse_new_connections = phase != "lobby"
+	_sync.rpc(slots, phase, round_no, info)
+
+
+@rpc("authority", "call_local", "reliable")
+func _sync(s: Array, p: String, r: int, i: String) -> void:
+	slots = s
+	phase = p
+	round_no = r
+	info = i
+	changed.emit()
+
+
+func _sender() -> int:
+	var id := multiplayer.get_remote_sender_id()
+	return id if id != 0 else 1
+
+
+func add_player(dev: String) -> void:
+	_req_add.rpc_id(1, dev, load_gear(dev))
+
+
+func remove_player(dev: String) -> void:
+	_req_remove.rpc_id(1, dev)
+
+
+func send_loadout(id: int, loadout: Dictionary, ready: bool) -> void:
+	_req_loadout.rpc_id(1, id, loadout, ready)
+
+
+@rpc("any_peer", "call_local", "reliable")
+func _req_add(dev: String, loadout: Dictionary) -> void:
+	var who := _sender()
+	if phase != "lobby" or slots.any(func(s): return s.peer == who and s.dev == dev and not s.bot):
+		return
+	if not Gear.is_valid(loadout):
+		loadout = Gear.PRESETS[0].duplicate()
+	_add_slot(who, dev, loadout, false)
+
+
+@rpc("any_peer", "call_local", "reliable")
+func _req_remove(dev: String) -> void:
+	var who := _sender()
+	if phase == "lobby":
+		slots = slots.filter(func(s): return s.peer != who or s.dev != dev)
+		_push()
+
+
+@rpc("any_peer", "call_local", "reliable")
+func _req_loadout(id: int, loadout: Dictionary, ready: bool) -> void:
+	var s := slot(id)
+	if phase != "craft" or s.is_empty() or s.peer != _sender() or not Gear.is_valid(loadout):
+		return
+	s.loadout = loadout
+	s.ready = ready
+	_push()
+	_check_all_ready()
+
+
+func _add_slot(peer: int, dev: String, loadout: Dictionary, bot: bool) -> void:
+	if slots.size() >= MAX_PLAYERS:
+		return
+	var color := 0
+	while slots.any(func(s): return s.color == color):
+		color += 1
+	slots.append({"id": _next_id, "peer": peer, "dev": dev, "bot": bot, "loadout": loadout,
+		"ready": bot, "wins": 0, "color": color})
+	_next_id += 1
+	_push()
+
+
+func toggle_bot() -> void:
+	if not is_host() or phase != "lobby":
+		return
+	if slots.size() < MAX_PLAYERS:
+		add_bot()
+	else:
+		slots = slots.filter(func(s): return not s.bot)
+		_push()
+
+
+func add_bot() -> void:
+	_add_slot(1, "bot", Gear.PRESETS.pick_random().duplicate(), true)
+
+
+func begin() -> void:
+	if not is_host() or phase != "lobby" or slots.is_empty():
+		return
+	if slots.size() == 1:
+		add_bot()
+	to_craft("")
+
+
+func to_craft(message: String) -> void:
+	for s in slots:
+		s.ready = s.bot
+		if s.bot:
+			s.loadout = Gear.PRESETS.pick_random().duplicate()
+	info = message
+	phase = "craft"
+	_push()
+
+
+func _check_all_ready() -> void:
+	if phase == "craft" and slots.size() > 1 and slots.all(func(s): return s.ready):
+		start_fight()
+
+
+func start_fight() -> void:
+	round_no += 1
+	info = ""
+	phase = "fight"
+	_push()
+
+
+func finish_round(winner_id: int) -> void:
+	if slots.size() < 2:
+		phase = "lobby"
+		info = "Not enough players left"
+		_push()
+		return
+	var message := "Nobody survived that round!"
+	var w := slot(winner_id)
+	if not w.is_empty():
+		w.wins += 1
+		message = "%s won the round" % slot_name(w)
+		if w.wins >= WINS_NEEDED:
+			message = "%s IS THE CHAMPION!  New match:" % slot_name(w).to_upper()
+			for s in slots:
+				s.wins = 0
+	to_craft(message)
+
+
+# --- fight traffic -----------------------------------------------------------
+
+@rpc("any_peer", "call_remote", "unreliable_ordered", 1)
+func send_input(id: int, move: Vector2, yaw: float, pitch: float, held: int, presses: PackedByteArray) -> void:
+	var s := slot(id)
+	if not is_host() or not match_node or s.is_empty() or s.peer != _sender() or presses.size() != Dev.COUNT:
+		return
+	if move.is_finite() and is_finite(yaw) and is_finite(pitch):
+		match_node.set_input(id, move, yaw, pitch, held, presses)
+
+
+@rpc("authority", "call_remote", "unreliable_ordered", 2)
+func snapshot(r: int, data: Array) -> void:
+	if match_node and r == round_no:
+		match_node.apply_snapshot(data)
+
+
+@rpc("authority", "call_local", "reliable")
+func event(kind: String, data: Array) -> void:
+	if match_node:
+		match_node.on_event(kind, data)
+
+
+# --- remembering gear per device ------------------------------------------------
+
+func load_gear(dev: String) -> Dictionary:
+	var c := ConfigFile.new()
+	if c.load(SAVE) == OK:
+		var l: Variant = c.get_value("gear", dev, {})
+		if Gear.is_valid(l):
+			return l
+	return Gear.PRESETS[1 if dev == "keys" or dev == "pad1" else 0].duplicate()
+
+
+func save_gear(dev: String, loadout: Dictionary) -> void:
+	var c := ConfigFile.new()
+	c.load(SAVE)
+	c.set_value("gear", dev, loadout)
+	c.save(SAVE)

@@ -1,0 +1,362 @@
+class_name Match
+extends Node3D
+## One round: spawns the arena and fighters, applies the rules on the host,
+## and shows the results of host events on every computer.
+
+const COUNTDOWN := 3.2
+
+var arena: Arena
+var fighters := {} # id -> Fighter
+var bots: Array = []
+var views: Array = []
+var clock := 0.0
+var over := false
+var _over_t := 0.0
+var _tick := 0
+var _arrows := {} # id -> {node, pos, vel, owner, dmg, t}
+var _arrow_id := 0
+var _falling: Array = [] # [index, time] of blocks about to collapse
+var _last_count := 99
+
+
+func _ready() -> void:
+	arena = Arena.new()
+	add_child(arena)
+	for i in Game.slots.size():
+		var s: Dictionary = Game.slots[i]
+		var f := Fighter.new()
+		f.setup(s, Game.COLORS[s.color])
+		f.arena = arena
+		f.match_ref = self
+		add_child(f)
+		var p: Vector3 = Arena.SPAWNS[i]
+		f.place(p, atan2(p.x, p.z))
+		fighters[s.id] = f
+		if s.bot and Game.is_host():
+			bots.append(Bot.new(f))
+	for p in arena.props:
+		p.crushed.connect(_on_crushed)
+
+
+func set_input(id: int, move: Vector2, yaw: float, pitch: float, held: int, presses: PackedByteArray) -> void:
+	if fighters.has(id):
+		fighters[id].set_input(move, yaw, pitch, held, presses)
+
+
+func drop_fighter(id: int) -> void:
+	if fighters.has(id):
+		fighters[id].die()
+
+
+func _physics_process(dt: float) -> void:
+	clock += dt
+	_move_arrows(dt)
+	if not Game.is_host():
+		return
+	var live := clock > COUNTDOWN
+	for b in bots:
+		if live:
+			b.update(dt, fighters.values())
+	for f: Fighter in fighters.values():
+		f.active = live
+		f.simulate(dt)
+		if f.global_position.y < -8.0 and f.state != Fighter.DEAD:
+			f.die()
+	for b in _falling.duplicate():
+		if clock >= b[1]:
+			_falling.erase(b)
+			_collapse(b[0])
+	var alive := fighters.values().filter(func(f): return f.state != Fighter.DEAD)
+	if not over and alive.size() <= 1:
+		over = true
+		_over_t = 0.0
+		Game.event.rpc("over", [alive[0].id if alive else -1])
+	elif over:
+		_over_t += dt
+		if _over_t > 4.0:
+			set_physics_process(false)
+			alive = fighters.values().filter(func(f): return f.state != Fighter.DEAD)
+			Game.finish_round.call_deferred(alive[0].id if alive else -1)
+			return
+	_tick += 1
+	if Game.online and _tick % 2 == 0:
+		_send_snapshot()
+
+
+# --- rules (host only) ------------------------------------------------------------
+
+func melee(a: Fighter, done: Array, first: bool) -> void:
+	var fwd := a.forward()
+	for f: Fighter in fighters.values():
+		if f == a or f in done or f.state == Fighter.DEAD:
+			continue
+		var to := f.global_position - a.global_position
+		var flat := Vector3(to.x, 0, to.z)
+		if flat.length() > a.st.reach + 0.45 or to.y > 1.9 or to.y < -2.6:
+			continue
+		if flat.length() > 0.5 and rad_to_deg(fwd.angle_to(flat)) > a.st.arc * 0.5 + 10.0:
+			continue
+		if a._ray(a.center(), f.center(), Fighter.WORLD):
+			continue
+		done.append(f)
+		strike(a, f, a.damage_out(), a.global_position, a.st.knock * (1.5 if a.heavy else 1.0), a.st.pierce, a.st.guard)
+	if not first:
+		return
+	# walls and crates, once per swing
+	var q := PhysicsShapeQueryParameters3D.new()
+	var ball := SphereShape3D.new()
+	ball.radius = 0.55
+	q.shape = ball
+	q.collision_mask = Fighter.WORLD | Fighter.PROPS
+	q.exclude = [a.get_rid()]
+	var seen := {}
+	for d in [0.6, a.st.reach * 0.6, a.st.reach]:
+		q.transform = Transform3D(Basis(), a.center() + fwd * d)
+		for hit in get_world_3d().direct_space_state.intersect_shape(q, 12):
+			seen[hit.collider] = true
+	var clinked := false
+	for body in seen:
+		if body is Prop:
+			body.shove(a.id, (fwd + Vector3.UP * 0.25) * body.mass * 2.5 * a.st.knock)
+			Game.event.rpc("thud", [body.global_position])
+		elif body.has_meta("block"):
+			var power: float = a.st.structure * (1.75 if a.heavy else 1.0)
+			if not _damage_block(body.get_meta("block"), power) and not clinked:
+				clinked = true
+				Game.event.rpc("clink", [a.center() + fwd * minf(a.st.reach, 1.0)])
+
+
+func strike(a: Fighter, f: Fighter, dmg: float, from: Vector3, knock: float, pierce := 0.0, guard := 0.0) -> void:
+	var note := ""
+	if f.state != Fighter.BLOCK and f.forward().dot((f.global_position - from).slide(Vector3.UP).normalized()) > 0.5:
+		dmg *= 1.6
+		note = "BACKSTAB!"
+	if a and a.st.ranged <= 0.0 and a.is_falling_attack():
+		dmg *= 1.5
+		note = "DEATH FROM ABOVE!"
+	_hurt(f, dmg, from, knock, pierce, guard, note)
+
+
+func _hurt(f: Fighter, dmg: float, from: Vector3, knock: float, pierce: float, guard: float, note: String, blockable := true) -> void:
+	var before := f.hp
+	var r := f.take_hit(dmg, from, knock, pierce, guard, blockable)
+	if r == "miss":
+		return
+	if r == "guardbreak":
+		note = "GUARD BROKEN!"
+	Game.event.rpc("hit", [f.id, before - f.hp, r, note])
+
+
+func shove(a: Fighter) -> void:
+	var fwd := a.forward()
+	for f: Fighter in fighters.values():
+		var to := f.global_position - a.global_position
+		if f != a and f.state != Fighter.DEAD and to.length() < 1.9 and fwd.dot(to.normalized()) > 0.4:
+			var r := f.take_hit(3.0, a.global_position, 2.6, 0.0, 0.0, false)
+			if r != "miss":
+				Game.event.rpc("hit", [f.id, 3.0, r, ""])
+	for p in arena.props:
+		var to := p.global_position - a.center()
+		if to.length() < 2.0 and fwd.dot(to.slide(Vector3.UP).normalized()) > 0.3:
+			p.shove(a.id, (fwd + Vector3.UP * 0.2) * p.mass * 5.0)
+			Game.event.rpc("thud", [p.global_position])
+
+
+func _on_crushed(f: Fighter, p: Prop, speed: float) -> void:
+	_hurt(f, speed * 4.5, p.global_position, 1.6, 0.2, 0.0, "CRUSHED!", false)
+
+
+func _damage_block(index: int, power: float) -> bool:
+	if not arena.hit_block(index, power):
+		return false
+	var b: Dictionary = arena.blocks[index]
+	if b.hp <= 0.0:
+		_collapse(index)
+	else:
+		Game.event.rpc("chip", [index])
+	return true
+
+
+func _collapse(index: int) -> void:
+	var b: Dictionary = arena.blocks[index]
+	if b.node.collision_layer == 0:
+		return
+	var pos: Vector3 = b.node.global_position
+	Game.event.rpc("break", [index])
+	if pos.y > 1.6 and pos.y < 3.0: # falling masonry hurts whoever is below
+		for f: Fighter in fighters.values():
+			var to := f.global_position - pos
+			if Vector2(to.x, to.z).length() < 1.5 and to.y < 0.0:
+				_hurt(f, 18.0, pos, 1.0, 0.0, 0.0, "CRUSHED!", false)
+	if b.above >= 0:
+		_falling.append([b.above, clock + 0.25])
+
+
+func shoot(a: Fighter) -> void:
+	# Aim where the player's crosshair points, not where the body stands.
+	var look := Basis.from_euler(Vector3(a.in_pitch, a.in_yaw, 0))
+	var pivot := a.global_position + PlayerView.PIVOT_UP * Vector3.UP + look.x * PlayerView.SHOULDER
+	var from := a.global_position + Vector3.UP * 1.4 - look.z * 0.6
+	var goal := pivot - look.z * 40.0
+	if not a.info.bot:
+		var q := PhysicsRayQueryParameters3D.create(pivot, goal, 7, [a.get_rid()])
+		var hit := get_world_3d().direct_space_state.intersect_ray(q)
+		if hit and hit.position.distance_to(pivot) > 2.0:
+			goal = hit.position
+	else:
+		goal = from - look.z * 40.0
+	var speed: float = a.st.ranged * (1.25 if a.heavy else 1.0)
+	_arrow_id += 1
+	Game.event.rpc("arrow", [_arrow_id, a.id, from, (goal - from).normalized() * speed + Vector3.UP * 0.6, a.damage_out()])
+
+
+func _move_arrows(dt: float) -> void:
+	for id in _arrows.keys():
+		var w: Dictionary = _arrows[id]
+		w.t += dt
+		if w.t > 8.0:
+			w.node.queue_free()
+			_arrows.erase(id)
+			continue
+		if w.vel == Vector3.ZERO:
+			continue
+		w.vel.y -= 7.0 * dt
+		var next: Vector3 = w.node.global_position + w.vel * dt
+		if Game.is_host():
+			var skip: Array[RID] = []
+			if fighters.has(w.owner):
+				skip.append(fighters[w.owner].get_rid())
+			var q := PhysicsRayQueryParameters3D.create(w.node.global_position, next, 7, skip)
+			var hit := get_world_3d().direct_space_state.intersect_ray(q)
+			if hit:
+				var body: Object = hit.collider
+				if body is Fighter:
+					var a: Fighter = fighters.get(w.owner)
+					strike(a, body, w.dmg, body.global_position - w.vel.normalized(), 0.7)
+				elif body is Prop:
+					body.shove(w.owner, w.vel.normalized() * 60.0)
+				elif body.has_meta("block"):
+					_damage_block(body.get_meta("block"), w.dmg * 0.3)
+				Game.event.rpc("arrow_end", [id, hit.position, body is Fighter or body is Prop])
+				continue
+		w.node.look_at_from_position(next, next + w.vel)
+
+
+# --- network ---------------------------------------------------------------------------
+
+func _send_snapshot() -> void:
+	var fs := []
+	for f: Fighter in fighters.values():
+		fs.append(f.pack())
+	var ps := PackedFloat32Array()
+	for i in arena.props.size():
+		# moving props every time, resting ones now and then in case a packet was lost
+		var p := arena.props[i]
+		if not p.sleeping and p.linear_velocity.length() > 0.02 or (_tick / 2) % arena.props.size() == i:
+			var o := p.global_position
+			var q := p.quaternion
+			ps.append_array([i, o.x, o.y, o.z, q.x, q.y, q.z, q.w])
+	Game.snapshot.rpc(Game.round_no, [clock, fs, ps])
+
+
+func apply_snapshot(d: Array) -> void:
+	clock = d[0]
+	for s in d[1]:
+		if fighters.has(s[0]):
+			fighters[s[0]].unpack(s)
+	var ps: PackedFloat32Array = d[2]
+	for k in range(0, ps.size(), 8):
+		arena.props[int(ps[k])].receive(Vector3(ps[k + 1], ps[k + 2], ps[k + 3]), Quaternion(ps[k + 4], ps[k + 5], ps[k + 6], ps[k + 7]))
+
+
+# --- showing what happened (every computer) -------------------------------------------------
+
+func _process(_dt: float) -> void:
+	var n := ceili(COUNTDOWN - clock)
+	if n != _last_count:
+		if n > 0 and n <= 3:
+			Sfx.play("tick")
+		elif n == 0:
+			Sfx.play("go")
+			_tell_all("FIGHT!", 0.9)
+		_last_count = n
+
+
+func _tell_all(text: String, time: float) -> void:
+	for v in views:
+		v.message(text, time)
+
+
+func on_event(kind: String, d: Array) -> void:
+	match kind:
+		"swing":
+			Sfx.play("swing", -12.0)
+		"clink":
+			Sfx.play("clink", -8.0)
+			arena.burst(d[0], Gear.mat(Color("ffd27a")), 6, 0.04, 4.0)
+		"thud":
+			Sfx.play("thud", -6.0)
+		"chip":
+			var b: Dictionary = arena.blocks[d[0]]
+			Sfx.play("thud", -2.0)
+			arena.burst(b.node.global_position, arena._material(b.kind), 8, 0.12, 4.0)
+		"break":
+			arena.break_block(d[0])
+			Sfx.play("smash", 0.0)
+			for v in views:
+				v.shake(0.25)
+		"arrow":
+			var n := Node3D.new()
+			Gear.add(n, Gear.cyl(0.015, 0.015, 0.8, 6), Vector3.ZERO, Gear.mat(Color("8a6a45")), Vector3(90, 0, 0))
+			Gear.add(n, Gear.box(0.1, 0.1, 0.16), Vector3(0, 0, 0.34), Gear.mat(Color.WHITE))
+			add_child(n)
+			n.look_at_from_position(d[2], d[2] + d[3])
+			_arrows[d[0]] = {"node": n, "vel": d[3], "owner": d[1], "dmg": d[4], "t": 0.0}
+			Sfx.play("arrow", -4.0)
+		"arrow_end":
+			if _arrows.has(d[0]):
+				var w: Dictionary = _arrows[d[0]]
+				w.node.global_position = d[1]
+				w.vel = Vector3.ZERO
+				if d[2]:
+					w.t = 99.0
+			Sfx.play("clink", -14.0)
+		"hit":
+			_show_hit(d)
+		"over":
+			over = true
+			Sfx.play("win")
+			for v in views:
+				if v.fighter:
+					v.message("VICTORY!" if v.fighter.id == d[0] else "DEFEATED", 4.0)
+				else:
+					v.message("ROUND OVER", 4.0)
+
+
+func _show_hit(d: Array) -> void:
+	var f: Fighter = fighters.get(d[0])
+	if not f:
+		return
+	var blocked: bool = d[2] == "block"
+	Sfx.play("clang" if blocked else "hit", -6.0 if blocked else 0.0)
+	f.rig.flash(Color("ffe9a0") if blocked else Color("ff3020"))
+	arena.burst(f.center(), Gear.mat(Color("ffd27a") if blocked else Color("b3201a")), 10, 0.06, 4.0)
+	var text := str(roundi(d[1])) if d[1] >= 1.0 else ""
+	if d[3] != "":
+		text = d[3] + "\n" + text
+	var l := Label3D.new()
+	l.text = text
+	l.font_size = 64
+	l.outline_size = 16
+	l.pixel_size = 0.005
+	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	l.modulate = Color("ffe08a") if blocked or d[3] != "" else Color.WHITE
+	l.position = f.global_position + Vector3(randf_range(-0.3, 0.3), 2.1, 0)
+	add_child(l)
+	var tw := create_tween()
+	tw.tween_property(l, "position:y", l.position.y + 1.0, 0.9)
+	tw.parallel().tween_property(l, "modulate:a", 0.0, 0.9).set_ease(Tween.EASE_IN)
+	tw.tween_callback(l.queue_free)
+	for v in views:
+		if v.fighter == f:
+			v.shake(0.12 + d[1] * 0.008)

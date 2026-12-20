@@ -1,0 +1,381 @@
+extends Node
+## Automated checks, started with:  godot --path . -- <mode> [key=value ...]
+##   rules          crafting, combat, climbing, smashing and crate checks
+##   bots           bot-only match, reports the result
+##   host / join    two-process network check on this computer
+##   keys dir=...   plays through the menus and a fight with simulated keys (needs a window)
+##   shots dir=...  screenshots of each screen
+
+var _args := {}
+var _fails := 0
+
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	var a := OS.get_cmdline_user_args()
+	for x in a:
+		var kv := x.split("=")
+		_args[kv[0]] = kv[1] if kv.size() > 1 else ""
+	await get_tree().process_frame
+	await call("_" + a[0])
+	print("AUTOTEST %s: %s" % [a[0], "OK" if _fails == 0 else "%d FAILED" % _fails])
+	get_tree().quit(1 if _fails else 0)
+
+
+func _check(ok: bool, what: String) -> void:
+	print(("  ok    " if ok else "  FAIL  ") + what)
+	if not ok:
+		_fails += 1
+
+
+func _wait(t: float) -> void:
+	await get_tree().create_timer(t).timeout
+
+
+func _steps(n: int) -> void:
+	for i in n:
+		await get_tree().physics_frame
+
+
+func _start(gear_a: Dictionary, gear_b: Dictionary) -> Array:
+	Game.start_local()
+	Game._req_add("test1", gear_a)
+	Game._req_add("test2", gear_b)
+	Game.begin()
+	for s in Game.slots.duplicate():
+		Game._req_loadout(s.id, s.loadout, true)
+	Game.match_node.clock = 10.0
+	await _steps(3)
+	return Game.match_node.fighters.values()
+
+
+func _press(f: Fighter, b: int, move := Vector2.ZERO, held := 0) -> void:
+	var p := f._presses.duplicate()
+	if b >= 0:
+		p[b] += 1
+	f.set_input(move, f.in_yaw, 0.0, held, p)
+
+
+func _put(f: Fighter, pos: Vector3, yaw_deg: float) -> void:
+	f.place(pos, deg_to_rad(yaw_deg))
+	f.velocity = Vector3.ZERO
+	f.state = Fighter.IDLE
+	f.stamina = 100.0
+	_press(f, -1)
+
+
+func _rules() -> void:
+	for v in get_tree().root.find_children("*", "PlayerView", true, false):
+		v.queue_free()
+	_check(not Gear.is_valid({"handle": 99}), "broken loadouts rejected")
+	for p in Gear.PRESETS:
+		_check(Gear.is_valid(p), "preset affordable: " + Gear.weapon_name(p))
+	var rich := {"handle": 2, "head": 7, "material": 3, "extra": 2, "offhand": 2, "armor": 3}
+	_check(not Gear.is_valid(rich), "over-budget gear rejected")
+	var sword: Dictionary = Gear.PRESETS[0]
+	var hammer: Dictionary = Gear.PRESETS[1]
+	var fs := await _start(sword, hammer)
+	var m: Match = Game.match_node
+	var a: Fighter = fs[0]
+	var b: Fighter = fs[1]
+	for v in get_tree().root.find_children("*", "PlayerView", true, false):
+		v.dev = "" # the test drives the fighters
+	m.views.clear()
+
+	_put(a, Vector3(-16, 0.05, 1), 0)
+	_put(b, Vector3(-16, 0.05, -0.4), 180)
+	await _steps(5)
+	_press(a, Dev.LIGHT)
+	await _steps(50)
+	var front := 100.0 - b.hp
+	_check(front > 5 and front < 25, "sword hit does sensible damage (%.1f)" % front)
+	b.hp = 100
+	_put(a, Vector3(-16, 0.05, 1), 0)
+	_put(b, Vector3(-16, 0.05, -0.4), 180)
+	_press(b, -1, Vector2.ZERO, 1 << Dev.BLOCK)
+	await _steps(8)
+	_press(a, Dev.LIGHT)
+	await _steps(50)
+	_check(100.0 - b.hp < front * 0.7, "blocking reduces damage (%.1f)" % (100.0 - b.hp))
+	b.hp = 100
+	_put(a, Vector3(-16, 0.05, 1), 0)
+	_put(b, Vector3(-16, 0.05, -0.4), 0)
+	await _steps(30)
+	_press(a, Dev.LIGHT)
+	await _steps(50)
+	_check(100.0 - b.hp > front * 1.3, "backstab hurts more (%.1f)" % (100.0 - b.hp))
+
+	# wall at x=10.5 (brick)
+	var idx := -1
+	for i in m.arena.blocks.size():
+		var n: Node3D = m.arena.blocks[i].node
+		if n.position.distance_to(Vector3(10.5, 0.75, 0)) < 0.2:
+			idx = i
+	_put(a, Vector3(11.5, 0.05, 0), 90)
+	_put(b, Vector3(-16, 0.05, 5), 0)
+	await _steps(5)
+	_press(a, Dev.LIGHT)
+	await _steps(50)
+	_check(m.arena.blocks[idx].hp == 80.0, "sword cannot break a stone wall")
+	_put(a, Vector3(-16, 0.05, 5), 0)
+	_put(b, Vector3(11.5, 0.05, 0), 90)
+	await _steps(5)
+	_press(b, Dev.HEAVY)
+	await _steps(120)
+	_check(m.arena.blocks[idx].node.collision_layer == 0, "hammer smashes a stone wall")
+	_check(m.arena.blocks[idx + 1].node.collision_layer == 0, "the wall above collapses")
+
+	# climbing: ledge onto a 2 m block, then a ladder to the keep roof
+	_put(a, Vector3(15.5, 0.05, -10), 180)
+	await _steps(5)
+	_press(a, Dev.JUMP, Vector2(0, -1))
+	await _steps(40)
+	_check(a.global_position.y > 1.8, "climbs a 2 m ledge (y=%.2f)" % a.global_position.y)
+	_put(a, Vector3(2.1, 0.05, 5.6), 0)
+	await _steps(5)
+	_press(a, -1, Vector2(0, -1))
+	await _steps(95)
+	_check(a.global_position.y > 3.2, "climbs the ladder to the keep (y=%.2f)" % a.global_position.y)
+
+	# shove a crate off the keep onto somebody
+	b.hp = 100
+	var crate: Prop = null
+	for p in m.arena.props:
+		if p.global_position.distance_to(Vector3(3.6, 4.0, 1.8)) < 0.6:
+			crate = p
+	_check(crate != null, "crate is waiting on the keep roof")
+	if crate:
+		_put(a, Vector3(2.4, 3.45, 1.8), -90)
+		_put(b, Vector3(6.6, 0.05, 1.8), 90)
+		await _steps(5)
+		_press(a, Dev.SHOVE)
+		var landed := false
+		for i in 90:
+			await get_tree().physics_frame
+			if b.hp < 100:
+				landed = true
+		_check(landed, "pushed crate crushes the player below (%.1f damage, crate at %s)" % [100 - b.hp, crate.global_position])
+
+	# bow
+	Game.leave()
+	await _steps(3)
+	var bow := {"handle": 0, "head": 6, "material": 2, "extra": 0, "offhand": 0, "armor": 1}
+	fs = await _start(bow, sword)
+	for v in get_tree().root.find_children("*", "PlayerView", true, false):
+		v.dev = ""
+	_put(fs[0], Vector3(-16, 0.05, 2.5), 0)
+	_put(fs[1], Vector3(-16, 0.05, -6), 180)
+	await _steps(5)
+	_press(fs[0], Dev.LIGHT)
+	await _steps(90)
+	_check(fs[1].hp < 100, "arrow hits at range (%.1f)" % (100 - fs[1].hp))
+	fs[1].die()
+	await _wait(4.6)
+	_check(Game.phase == "craft" and Game.slots[0].wins == 1, "winning a round goes back to crafting")
+
+
+func _bots() -> void:
+	Engine.time_scale = float(_args.get("speed", "1"))
+	Game.start_local()
+	for i in int(_args.get("n", "2")):
+		Game.add_bot()
+	for r in int(_args.get("rounds", "3")):
+		Game.start_fight()
+		var m: Match = Game.match_node
+		var t := 0.0
+		while not m.over and t < 120.0:
+			await get_tree().physics_frame
+			t += 1.0 / 60.0
+		var s := []
+		for f: Fighter in m.fighters.values():
+			s.append("%s hp %.0f at %s" % [Gear.weapon_name(f.info.loadout), f.hp, f.global_position.snapped(Vector3.ONE * 0.1)])
+		print("  round %d: %.0f s  %s" % [r + 1, t, " | ".join(s)])
+		_check(m.over, "round finished")
+		while Game.phase == "fight":
+			await get_tree().physics_frame
+
+
+func _host() -> void:
+	_check(Game.start_host() == "", "hosting")
+	Game.add_player("host_dev")
+	while Game.slots.size() < 2:
+		await get_tree().process_frame
+	await _wait(0.5)
+	Game.begin()
+	Game.send_loadout(Game.my_slots()[0].id, Gear.PRESETS[0], true)
+	while Game.phase != "fight":
+		await get_tree().process_frame
+	var remote: Fighter = Game.match_node.fighters.values()[1]
+	var start := remote.global_position
+	await _wait(5.5)
+	_check(remote.global_position.distance_to(start) > 1.0, "client's input moves their fighter on the host")
+	_check(remote.info.loadout.head == 3, "client's crafted gear arrived")
+	Game.match_node.fighters.values()[0].die()
+	await _wait(5.0)
+	print("  note  host phase after round: ", Game.phase)
+	_check(Game.phase in ["craft", "lobby"] and Game.slots[0].wins == 0, "round ended")
+
+
+func _join() -> void:
+	Game.start_search()
+	var t := 0.0
+	while Game.found_hosts.is_empty() and t < 5.0:
+		await get_tree().process_frame
+		t += get_process_delta_time()
+	print("  note  automatic discovery %s" % ("worked" if Game.found_hosts else "found nothing, using the address"))
+	Game.join("127.0.0.1")
+	while Game.phase != "lobby":
+		await get_tree().process_frame
+	Game.add_player("join_dev")
+	while Game.phase != "craft":
+		await get_tree().process_frame
+	Game.send_loadout(Game.my_slots()[0].id, Gear.PRESETS[1], true)
+	while Game.phase != "fight":
+		await get_tree().process_frame
+	var v: PlayerView = Game.match_node.views[0]
+	v.set_physics_process(false)
+	var me := v.fighter
+	var start := me.global_position
+	var p := PackedByteArray()
+	p.resize(Dev.COUNT)
+	for i in 300:
+		await get_tree().physics_frame
+		Game.send_input.rpc_id(1, me.id, Vector2(0, -1), me.rotation.y, 0.0, 0, p)
+	_check(me.global_position.distance_to(start) > 1.0, "client sees their fighter move")
+	while Game.phase == "fight":
+		await get_tree().process_frame
+	_check(Game.phase == "craft" and Game.slots[1].wins == 1, "client sees the round result")
+
+
+func _shot(file: String) -> void:
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png(String(_args.dir).path_join(file + ".png"))
+
+
+func _shots() -> void:
+	await _wait(0.5)
+	await _shot("1_menu")
+	Game.start_local()
+	Game._req_add("kbm", Gear.PRESETS[0])
+	Game._req_add("keys", Gear.PRESETS[1])
+	await _wait(0.3)
+	await _shot("2_lobby")
+	Game.begin()
+	await _wait(0.8)
+	await _shot("3_craft")
+	for s in Game.slots.duplicate():
+		Game._req_loadout(s.id, s.loadout, true)
+	await _wait(1.5)
+	await _shot("4_start")
+	var m: Match = Game.match_node
+	for f in m.fighters.values():
+		m.bots.append(Bot.new(f))
+	for v in m.views:
+		v.set_physics_process(false)
+	for i in 8:
+		for k in 80:
+			await get_tree().physics_frame
+			for v in m.views:
+				v.yaw = v.fighter.in_yaw
+		await _shot("5_fight_%d" % i)
+
+
+func _key(code: Key, down: bool, right := false) -> void:
+	var e := InputEventKey.new()
+	e.physical_keycode = code
+	e.keycode = code
+	e.pressed = down
+	if right:
+		e.location = KEY_LOCATION_RIGHT
+	Input.parse_input_event(e)
+
+
+func _tap(code: Key, right := false) -> void:
+	_key(code, true, right)
+	await _steps(4)
+	_key(code, false, right)
+	await _steps(4)
+
+
+func _click(b: MouseButton, down: bool) -> void:
+	var e := InputEventMouseButton.new()
+	e.button_index = b
+	e.pressed = down
+	e.position = Vector2(400, 400)
+	Input.parse_input_event(e)
+
+
+func _keys() -> void:
+	Game.start_local()
+	await _steps(5)
+	await _tap(KEY_SPACE)
+	await _tap(KEY_N)
+	_check(Game.slots.size() == 2, "Space and N join the lobby")
+	await _tap(KEY_ENTER)
+	_check(Game.phase == "craft", "Enter starts crafting")
+	if Game.phase != "craft":
+		return
+	for s in Game.slots:
+		s.loadout = Gear.PRESETS[0].duplicate()
+	var panel: CraftPanel = get_tree().root.find_children("*", "CraftPanel", true, false)[1]
+	var before: int = panel.loadout.handle
+	await _tap(KEY_RIGHT)
+	_check(panel.loadout.handle != before, "arrow keys change a part")
+	await _tap(KEY_LEFT)
+	await _tap(KEY_SPACE)
+	await _tap(KEY_N)
+	_check(Game.phase == "fight", "both ready starts the fight")
+	if Game.phase != "fight":
+		return
+	var m: Match = Game.match_node
+	m.clock = 10.0
+	var a: Fighter = m.fighters.values()[0]
+	var b: Fighter = m.fighters.values()[1]
+	var from := a.global_position
+	_key(KEY_W, true)
+	await _steps(30)
+	_key(KEY_W, false)
+	_check(a.global_position.distance_to(from) > 1.0, "W moves player 1")
+	from = b.global_position
+	_key(KEY_UP, true)
+	await _steps(30)
+	_key(KEY_UP, false)
+	_check(b.global_position.distance_to(from) > 1.0, "Up moves player 2")
+	_put(a, Vector3(-16, 0.05, 1.2), 0)
+	_put(b, Vector3(-16, 0.05, -0.6), 180)
+	m.views[0].yaw = 0.0
+	m.views[1].yaw = PI
+	await _steps(20)
+	_check(Input.mouse_mode == Input.MOUSE_MODE_CAPTURED, "mouse is captured")
+	_click(MOUSE_BUTTON_LEFT, true)
+	await _steps(16)
+	await _shot("6_slash")
+	_click(MOUSE_BUTTON_LEFT, false)
+	await _steps(50)
+	_check(b.hp < 100.0, "left click hits player 2")
+	_key(KEY_PERIOD, true)
+	await _steps(18)
+	await _shot("7_heavy")
+	await _steps(6)
+	await _shot("8_heavy_end")
+	_key(KEY_PERIOD, false)
+	await _steps(60)
+	_check(a.hp < 100.0, ". (heavy) hits player 1")
+	_click(MOUSE_BUTTON_RIGHT, true)
+	await _steps(12)
+	_check(a.state == Fighter.BLOCK, "right click blocks")
+	_click(MOUSE_BUTTON_RIGHT, false)
+	await _steps(10)
+	_key(KEY_SHIFT, true, true)
+	await _steps(5)
+	_check(b.state == Fighter.DODGE and a.state != Fighter.DODGE, "right Shift dodges player 2 only")
+	_key(KEY_SHIFT, false, true)
+	await _steps(40)
+	_key(KEY_SHIFT, true)
+	await _steps(5)
+	_check(a.state == Fighter.DODGE and b.state != Fighter.DODGE, "left Shift dodges player 1 only")
+	_key(KEY_SHIFT, false)
+	await _tap(KEY_ESCAPE)
+	_check(get_tree().paused, "Esc pauses")
+	await _tap(KEY_ESCAPE)
+	_check(not get_tree().paused, "Esc resumes")
