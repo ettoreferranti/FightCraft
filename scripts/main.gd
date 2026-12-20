@@ -47,7 +47,7 @@ func _on_changed() -> void:
 
 func _close_screen() -> void:
 	_resume()
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	TabletMouse.capture(false)
 	if Game.match_node:
 		Game.match_node.queue_free()
 		Game.match_node = null
@@ -85,7 +85,8 @@ func _menu() -> void:
 	v.add_child(first)
 	v.add_child(Ui.button("Host a network game", func(): _notice.text = Game.start_host()))
 	v.add_child(Ui.button("Join a network game", _join_page))
-	v.add_child(Ui.button("Quit", func(): get_tree().quit()))
+	if not OS.has_feature("ios"): # iPad apps are closed by swiping them away
+		v.add_child(Ui.button("Quit", func(): get_tree().quit()))
 	first.grab_focus()
 
 
@@ -185,7 +186,7 @@ func _fight() -> void:
 		view.setup(m, m.fighters.values()[0], "")
 		grid.add_child(view)
 	if mine.any(func(s): return s.dev == "kbm"):
-		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		TabletMouse.capture(true)
 	if OS.has_feature("mobile"): # tablet keyboards often have no Esc key
 		var b := Button.new()
 		b.text = "II"
@@ -220,7 +221,7 @@ func _unhandled_input(e: InputEvent) -> void:
 
 
 func _show_pause() -> void:
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	TabletMouse.capture(false)
 	_pause = CenterContainer.new()
 	_pause.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_ui.add_child(_pause)
@@ -248,7 +249,7 @@ func _resume() -> void:
 	_pause = null
 	get_tree().paused = false
 	if Game.phase == "fight" and Game.my_slots().any(func(s): return s.dev == "kbm"):
-		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		TabletMouse.capture(true)
 
 
 func _process(_dt: float) -> void:

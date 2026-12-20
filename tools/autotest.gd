@@ -12,6 +12,8 @@ var _fails := 0
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	Game.save_path = "user://test_loadouts.cfg" # never touch the players' own gear
+	DirAccess.remove_absolute(Game.save_path)
 	var a := OS.get_cmdline_user_args()
 	for x in a:
 		var kv := x.split("=")
@@ -315,8 +317,8 @@ func _keys() -> void:
 	_check(Game.phase == "craft", "Enter starts crafting")
 	if Game.phase != "craft":
 		return
-	for s in Game.slots:
-		s.loadout = Gear.PRESETS[0].duplicate()
+	for p in get_tree().root.find_children("*", "CraftPanel", true, false):
+		p.loadout = Gear.PRESETS[0].duplicate()
 	var panel: CraftPanel = get_tree().root.find_children("*", "CraftPanel", true, false)[1]
 	var before: int = panel.loadout.handle
 	await _tap(KEY_RIGHT)
@@ -360,7 +362,7 @@ func _keys() -> void:
 	await _shot("8_heavy_end")
 	_key(KEY_PERIOD, false)
 	await _steps(60)
-	_check(a.hp < 100.0, ". (heavy) hits player 1")
+	_check(a.hp < 100.0, ". (heavy) hits player 1 (distance %.2f, reach %.2f, facing %.0f, aim %.0f)" % [a.global_position.distance_to(b.global_position), b.st.reach + 0.45, rad_to_deg(b.rotation.y), rad_to_deg(b.in_yaw)])
 	_click(MOUSE_BUTTON_RIGHT, true)
 	await _steps(12)
 	_check(a.state == Fighter.BLOCK, "right click blocks")
@@ -375,6 +377,26 @@ func _keys() -> void:
 	await _steps(5)
 	_check(a.state == Fighter.DODGE and b.state != Fighter.DODGE, "left Shift dodges player 1 only")
 	_key(KEY_SHIFT, false)
+	if _args.has("mousebridge"): # pretend to be the iPad app
+		var pad := PacketPeerUDP.new()
+		pad.set_dest_address("127.0.0.1", TabletMouse.GAME_PORT)
+		_put(a, Vector3(-16, 0.05, 5), 0)
+		m.views[0]._lock = null
+		var yaw: float = m.views[0].yaw
+		pad.put_packet("100.0,0.0,0".to_utf8_buffer())
+		await _steps(8)
+		_check(absf(m.views[0].yaw - yaw + 0.3) < 0.05, "iPad mouse turns the camera")
+		pad.put_packet("0.0,0.0,1".to_utf8_buffer())
+		await _steps(8)
+		_check(a.state == Fighter.ATTACK, "iPad left click attacks")
+		pad.put_packet("0.0,0.0,0".to_utf8_buffer())
+		await _steps(60)
+		pad.put_packet("0.0,0.0,2".to_utf8_buffer())
+		await _steps(8)
+		_check(a.state == Fighter.BLOCK, "iPad right click blocks")
+		pad.put_packet("0.0,0.0,0".to_utf8_buffer())
+		await _steps(8)
+		_check(a.state == Fighter.IDLE, "releasing it stops blocking")
 	# camera must stay out of walls, whichever way it looks beside one
 	var v: PlayerView = m.views[0]
 	var inside := 0

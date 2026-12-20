@@ -65,7 +65,7 @@ static func _stick(dev: String, x: JoyAxis, y: JoyAxis) -> Vector2:
 
 static func buttons(dev: String) -> int:
 	if dev == "kbm":
-		var mouse := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
+		var mouse := mouse_captured
 		return _mask([_k(KEY_SPACE), mouse and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT), _k(KEY_F),
 			mouse and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT),
 			_left_shift, _k(KEY_E)])
@@ -90,6 +90,8 @@ static func lock_pressed(dev: String) -> bool:
 		return Input.is_joy_button_pressed(pad_id(dev), JOY_BUTTON_RIGHT_STICK)
 	return false
 
+
+static var mouse_captured := false
 
 # Both shift keys share a keycode, so the side has to come from the events.
 static var _right_shift := false

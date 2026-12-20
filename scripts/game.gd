@@ -13,8 +13,8 @@ const MAX_PLAYERS := 4
 const WINS_NEEDED := 3
 const COLORS := [Color("c0392b"), Color("2e6fc9"), Color("2f9e54"), Color("d9a520")]
 const COLOR_NAMES := ["Red", "Blue", "Green", "Gold"]
-const SAVE := "user://loadouts.cfg"
 
+var save_path := "user://loadouts.cfg"
 var slots: Array = [] # {id, peer, dev, bot, loadout, ready, wins, color}
 var phase := "menu" # menu, lobby, craft, fight
 var round_no := 0
@@ -335,7 +335,7 @@ func event(kind: String, data: Array) -> void:
 
 func load_gear(dev: String) -> Dictionary:
 	var c := ConfigFile.new()
-	if c.load(SAVE) == OK:
+	if c.load(save_path) == OK:
 		var l: Variant = c.get_value("gear", dev, {})
 		if Gear.is_valid(l):
 			return l
@@ -344,6 +344,6 @@ func load_gear(dev: String) -> Dictionary:
 
 func save_gear(dev: String, loadout: Dictionary) -> void:
 	var c := ConfigFile.new()
-	c.load(SAVE)
+	c.load(save_path)
 	c.set_value("gear", dev, loadout)
-	c.save(SAVE)
+	c.save(save_path)
