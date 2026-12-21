@@ -22,15 +22,15 @@ button, then Enter starts. If you are alone, a computer fighter joins you.
 |---|---|---|---|
 | Join / ready | Space | N | A |
 | Move | WASD | Arrows | Left stick |
-| Sprint (uses stamina) | Double-tap W | Double-tap Up | Push forward twice |
-| Sneak (hold) | C | K | LT |
+| Sprint (uses stamina) | Double-tap W | Double-tap Up | LT (hold), or push forward twice |
+| Sneak (hold) | C | K | LB |
 | Look | Mouse | Follows your enemy | Right stick |
-| Attack | Left click | , | X or RT |
+| Attack | Left click | , | X |
 | Heavy attack | F | . | Y |
 | Block | Right click | / | B |
 | Jump / climb | Space | N | A |
-| Dodge / slide | Left Shift | Right Shift | RB |
-| Shove | E | M | LB |
+| Dodge / slide | Left Shift | Right Shift | RT |
+| Shove | E | M | RB |
 | Side weapon (switch) | R | J | D-pad up |
 | Lock on | Q | L | Press right stick |
 | Pause | Esc | Esc | Start |
@@ -90,7 +90,7 @@ Good to know:
   switch back by yourself. Walk over your own arrows and knives that missed to pick them up.
 - Hits from behind, and hits while falling, do extra damage.
 - Beating someone gives you all your stamina back, and they drop a glowing green flask that
-  heals 30. Anyone can grab it by walking over it, so with three or more players, hurry.
+  heals 50. Anyone can grab it by walking over it, so with three or more players, hurry.
 - Bushes hide you. Ladders and ledges up to about 2.5 m can be climbed. Jumping costs a little stamina, climbing is free.
 
 ## Status

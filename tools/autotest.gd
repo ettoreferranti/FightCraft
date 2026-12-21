@@ -97,7 +97,7 @@ func _rules() -> void:
 	m.views.clear()
 
 	var pad := {JOY_BUTTON_A: Dev.JUMP, JOY_BUTTON_X: Dev.LIGHT, JOY_BUTTON_Y: Dev.HEAVY, JOY_BUTTON_B: Dev.BLOCK,
-		JOY_BUTTON_RIGHT_SHOULDER: Dev.DODGE, JOY_BUTTON_LEFT_SHOULDER: Dev.SHOVE, JOY_BUTTON_DPAD_UP: Dev.SWITCH}
+		JOY_BUTTON_RIGHT_SHOULDER: Dev.SHOVE, JOY_BUTTON_LEFT_SHOULDER: Dev.SNEAK, JOY_BUTTON_DPAD_UP: Dev.SWITCH}
 	var wrong := []
 	for button in pad:
 		for down in [true, false]:
@@ -109,6 +109,16 @@ func _rules() -> void:
 			Input.flush_buffered_events()
 			if Dev.buttons("pad7") != ((1 << pad[button]) if down else 0):
 				wrong.append(button)
+	for axis in {JOY_AXIS_TRIGGER_LEFT: 0, JOY_AXIS_TRIGGER_RIGHT: 0}:
+		for down in [true, false]:
+			var e := InputEventJoypadMotion.new()
+			e.device = 7
+			e.axis = axis
+			e.axis_value = 1.0 if down else 0.0
+			Input.parse_input_event(e)
+			Input.flush_buffered_events()
+			if Dev.buttons("pad7") != ((1 << (Dev.SPRINT if axis == JOY_AXIS_TRIGGER_LEFT else Dev.DODGE)) if down else 0):
+				wrong.append("trigger %d" % axis)
 	_check(wrong.is_empty(), "controller buttons do what the help says %s" % str(wrong))
 
 	_put(a, Vector3(-16, 0.05, 1), 0)
@@ -358,7 +368,7 @@ func _rules() -> void:
 	if mt.flasks:
 		_put(fs[0], mt.flasks.values()[0].global_position + Vector3.UP * 0.05, 0)
 	await _steps(5)
-	_check(fs[0].hp == 70.0 and mt.flasks.is_empty(), "walking over it heals 30 (%.0f hp)" % fs[0].hp)
+	_check(fs[0].hp == 90.0 and mt.flasks.is_empty(), "walking over it heals 50 (%.0f hp)" % fs[0].hp)
 
 	# side weapons
 	var old_bow := {"handle": 0, "head": 6, "material": 2, "extra": 0, "offhand": 0, "armor": 1}
