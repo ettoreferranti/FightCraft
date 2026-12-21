@@ -72,7 +72,9 @@ Good to know:
 - Breaking the bottom of a wall brings the top down on whoever is there.
 - Shove crates off the keep and walkways. A crate hurts if somebody else sent it at you
   or it fell from high up, never because you ran into it.
-- Your movement picks the slash: left or right cuts that way, forward chops (or thrusts with
+- You strike at the enemy you push towards, even behind you, without turning the camera first.
+  With a controller or the arrow keys you also swing that way when nobody is near.
+- Your movement picks the slash at an enemy in front of you: left or right cuts that way, forward chops (or thrusts with
   a lance), back cuts upwards and lifts people. Standing still alternates.
 - Attack again near the end of a swing to chain blows. Attack while dodging for a sliding hit.
   Being chained? Each hit in a row staggers you less and you can dodge out at once; the third
@@ -91,7 +93,11 @@ Good to know:
 - Hits from behind, and hits while falling, do extra damage.
 - Beating someone gives you all your stamina back, and they drop a glowing green flask that
   heals 50. Anyone can grab it by walking over it, so with three or more players, hurry.
-- Bushes hide you. Ladders and ledges up to about 2.5 m can be climbed. Jumping costs a little stamina, climbing is free.
+- Dead, with others still fighting? You watch one of them; the attack button shows the next.
+- The more health somebody has lost, the bloodier they look.
+- Bushes hide you. Ladders and ledges up to about 2.5 m can be climbed. Jumping costs a
+  little stamina, pulling yourself up a ledge a bit more, ladders nothing. The outer walls cannot
+  be climbed.
 
 ## Status
 

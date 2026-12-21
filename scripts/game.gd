@@ -9,7 +9,7 @@ signal notice(text: String)
 const PORT := 24545
 const DISCOVERY_PORT := 24546
 const ASK_PORT := 24549 # hosts answer here
-const DISCOVERY_TAG := "FIGHTCRAFT4" # change it when old versions can no longer join
+const DISCOVERY_TAG := "FIGHTCRAFT5" # change it when old versions can no longer join
 const MAX_PLAYERS := 4
 const WINS_NEEDED := 3
 const COLORS := [Color("c0392b"), Color("2e6fc9"), Color("2f9e54"), Color("d9a520")]

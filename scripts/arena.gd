@@ -33,8 +33,11 @@ func _ready() -> void:
 		for i in range(-10, 11):
 			_box(Vector3(s * 21.5, 6.4, i * 2.1), Vector3(1.1, 0.8, 1.0), "stone")
 			_box(Vector3(i * 2.1, 6.4, s * 21.5), Vector3(1.0, 0.8, 1.1), "stone")
+		_fence(Vector3(s * 21.5, 13, 0), Vector3(1, 14, 44))
+		_fence(Vector3(0, 13, s * 21.5), Vector3(44, 14, 1))
 		for t in [-1.0, 1.0]:
 			_tower(Vector3(s * 20, 0, t * 20))
+			_fence(Vector3(s * 20, 14, t * 20), Vector3(4, 12, 4))
 	if seed_no == 0:
 		_classic()
 	else:
@@ -459,6 +462,20 @@ func _box(pos: Vector3, size: Vector3, kind: String, rot := Vector3.ZERO) -> Sta
 	if _tracking:
 		_taken.append(_footprint(b.transform, Vector2(size.x, size.z) * 0.5))
 	return b
+
+
+## Nobody gets onto the outer walls. Only fighters bump into this, arrows and cameras do not.
+func _fence(pos: Vector3, size: Vector3) -> void:
+	var b := StaticBody3D.new()
+	b.collision_layer = Fighter.FENCE
+	b.collision_mask = 0
+	b.position = pos
+	var cs := CollisionShape3D.new()
+	var shape := BoxShape3D.new()
+	shape.size = size
+	cs.shape = shape
+	b.add_child(cs)
+	add_child(b)
 
 
 func _tower(pos: Vector3) -> void:

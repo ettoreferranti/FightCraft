@@ -8,6 +8,7 @@ extends Node
 ##   weather dir=.. pictures of every weather and theme (needs a window)
 ##   smooth         is running smooth on this screen? (needs a window)
 ##   maps dir=...   pictures of generated arenas from above (needs a window)
+##   feel [dir=]    striking where you push, climbing limits, bloody bodies, watching others
 ##   davide         sprinting, sneaking, blood and falling platforms
 ##   looks dir=...  pictures of sneaking, blood and a falling platform (needs a window)
 ##   moves dir=...  frame-by-frame sheet of each kind of strike (needs a window)
@@ -1030,6 +1031,7 @@ func _davide() -> void:
 		while deck.down == false and swings < 8:
 			swings += 1
 			a.stamina = 100
+			b.hp = 100 # the swings may reach them too, it is the platform that counts
 			_press(a, Dev.HEAVY)
 			await _steps(75)
 		await _steps(75)
@@ -1234,3 +1236,137 @@ func _combo() -> void:
 			_check(hits <= 4, "someone being chained can run away (%d hits in 4 s)" % hits)
 		else:
 			_check(stuck < 0.6, "nobody stays staggered for long (%.2f s)" % stuck)
+
+
+func _pad_press(button: int) -> void:
+	for down in [true, false]:
+		var e := InputEventJoypadButton.new()
+		e.device = 7
+		e.button_index = button
+		e.pressed = down
+		Input.parse_input_event(e)
+		Input.flush_buffered_events()
+		await _steps(3)
+
+
+## Striking where the stick points, climbing limits, watching others and bloody bodies.
+## With dir= it also takes pictures (needs a window).
+func _feel() -> void:
+	var sword: Dictionary = Gear.PRESETS[0]
+	var hammer: Dictionary = Gear.PRESETS[1]
+	var fs := await _start(sword, hammer)
+	for v in get_tree().root.find_children("*", "PlayerView", true, false):
+		v.dev = ""
+	var a: Fighter = fs[0]
+	var b: Fighter = fs[1]
+	# [device, where the enemy stands, which way you face, stick, should it hit]; the camera looks to -Z
+	for c in [
+		["pad7", Vector3(0, 0, 1.6), 0, Vector2(0, 1), true, "enemy behind, stick back"],
+		["pad7", Vector3(1.6, 0, 0), 0, Vector2(1, 0), true, "enemy on the right, stick right"],
+		["pad7", Vector3(1.1, 0, 1.1), 0, Vector2(0.3, 0.9), true, "enemy behind to the right, stick roughly there"],
+		["pad7", Vector3(0, 0, 1.6), 180, Vector2.ZERO, true, "facing the enemy, camera looks away, no stick"],
+		["keys", Vector3(0, 0, 1.6), 0, Vector2(0, 1), true, "arrow keys: enemy behind, Down"],
+		["kbm", Vector3(0, 0, 1.6), 0, Vector2(0, 1), true, "mouse: enemy behind, S"],
+		["kbm", Vector3(0, 0, -1.6), 0, Vector2(1, 0), true, "mouse: enemy ahead, stepping right"],
+		["kbm", Vector3(0, 0, 1.6), 0, Vector2.ZERO, false, "mouse: looking away, not moving"]]:
+		a.info.dev = c[0]
+		_put(a, Vector3(-16, 0.05, 0), c[2])
+		a.in_yaw = 0.0
+		_put(b, Vector3(-16, 0.05, 0) + c[1], 0)
+		b.hp = 100
+		b._streak = 0
+		await _steps(3)
+		_press(a, Dev.LIGHT, c[3])
+		await _steps(30)
+		_check((b.hp < 100) == c[4], "%s: %s" % ["hits" if c[4] else "misses", c[5]])
+		await _steps(30)
+	a.info.dev = "pad7"
+	_put(b, Vector3(10, 0.05, 14), 0)
+	_put(a, Vector3(-16, 0.05, 0), 0)
+	await _steps(3)
+	_press(a, Dev.LIGHT, Vector2(-1, 0))
+	await _steps(12)
+	_check(a.forward().dot(Vector3.LEFT) > 0.95, "nobody near: swings where the stick points")
+	await _steps(60)
+	a.info.dev = "test1"
+
+	# climbing
+	_put(a, Vector3(15.5, 0.05, -10), 180)
+	await _steps(5)
+	_press(a, Dev.JUMP, Vector2(0, -1))
+	await _steps(35)
+	_check(a.global_position.y > 1.8 and a.stamina < 80.0, "climbing costs stamina (%.0f left)" % a.stamina)
+	await _steps(30)
+	_put(a, Vector3(15.5, 0.05, -10), 180)
+	await _steps(5)
+	a.stamina = 1.0
+	a._regen_wait = 5.0
+	_press(a, Dev.JUMP, Vector2(0, -1))
+	await _steps(30)
+	_check(a.global_position.y < 1.0, "too tired to climb")
+	for at in [Vector3(20.4, 4.2, 5), Vector3(5, 4.2, 20.4), Vector3(17.6, 6.2, 17.0)]:
+		_put(a, at, rad_to_deg(atan2(-at.x, -at.z)) if at.x == at.z else (-90 if at.x > at.z else 180))
+		var top := 0.0
+		for i in 60:
+			_press(a, Dev.JUMP if i % 10 == 0 else -1, Vector2(0, -1))
+			await _steps(1)
+			top = maxf(top, a.global_position.y)
+		_check(top < 6.5 and maxf(absf(a.global_position.x), absf(a.global_position.z)) < 21.0, "no climbing the outer wall (highest %.1f m)" % top)
+	_put(a, Vector3(19.5, 7.5, 5), -90)
+	a.velocity = Vector3(15, 0, 0)
+	await _steps(60)
+	_check(a.global_position.x < 21.0, "nor being thrown over it (x=%.1f)" % a.global_position.x)
+
+	# blood on the body
+	a.hp = 100
+	b.hp = 40
+	await _wait(0.1)
+	_check(b.rig._blood > 0.5 and a.rig._blood == 0.0 and b.rig._meshes[0].material_overlay != null, "the wounded are bloody, the unhurt are not")
+	Game.blood = false
+	await _wait(0.1)
+	_check(b.rig._blood == 0.0, "no blood on bodies when it is off")
+	Game.blood = true
+
+	# watching the others
+	Game.leave()
+	await _steps(3)
+	Game.start_local()
+	Game._req_add("pad7", sword)
+	Game._req_add("test2", hammer)
+	Game._req_add("test3", Gear.PRESETS[5])
+	Game.begin()
+	for s in Game.slots.duplicate():
+		Game._req_loadout(s.id, s.loadout, true)
+	Game.match_node.clock = 10.0
+	await _steps(3)
+	fs = Game.match_node.fighters.values()
+	var view: PlayerView = Game.match_node.views[0]
+	for v in Game.match_node.views:
+		if v != view:
+			v.dev = ""
+	fs[1].hp = 55
+	fs[2].hp = 25
+	_put(fs[1], Vector3(-16, 0.05, 1.7), 0)
+	_put(fs[2], Vector3(-16, 0.05, 0), 160)
+	fs[0].die()
+	await _steps(60)
+	_check(view.subject == fs[0], "first you see yourself fall")
+	await _steps(90)
+	_check(view.subject == fs[1] and view._cam.global_position.distance_to(fs[1].global_position) < 6.0, "then you watch another player")
+	if _args.has("dir"):
+		await _shot("watch")
+		var cam := Camera3D.new()
+		Game.match_node.add_child(cam)
+		cam.look_at_from_position(Vector3(-13.6, 1.5, 0.8), Vector3(-16, 1.0, 0.8))
+		view._view.world_3d = get_viewport().world_3d
+		var was := view._cam
+		view.set_process(false)
+		was.global_transform = cam.global_transform
+		await _wait(0.2)
+		await _shot("bodies")
+		view.set_process(true)
+	await _pad_press(JOY_BUTTON_X)
+	_check(view.subject == fs[2], "attack shows the next player")
+	fs[2].die()
+	await _steps(130)
+	_check(Game.match_node.over and view.subject == fs[2], "the round ends as before")

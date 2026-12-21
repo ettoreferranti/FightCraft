@@ -14,10 +14,12 @@ const MANTLE := 2.5
 const TALL := 1.8
 const CROUCHED := 1.3
 const SPRINT_COST := 20.0 # stamina per second
-const JUMP_COST := 10.0 # climbing a ledge stays free
+const JUMP_COST := 10.0
+const CLIMB_COST := 15.0 # pulling yourself up a ledge; ladders are free
 const WORLD := 1
 const FIGHTERS := 2
 const PROPS := 4
+const FENCE := 8 # invisible, keeps fighters off the outer walls
 
 var id := 0
 var info := {}
@@ -61,6 +63,9 @@ var _escape_at := 0.0 # into a stagger, when dodging or blocking out of it is al
 # hits taken in a row: each staggers less, the third knocks you clear
 var _streak := 0
 var _since_hit := 9.0
+var _target: Fighter = null # who the current swing is meant for
+var _aim_yaw := 0.0
+var _own_aim := false # swinging where the stick points, not where the camera looks
 var _breather := 0.0 # after a chain of hits: blows hurt but cannot stagger you, so you can get away
 var _knock := Vector3.ZERO
 var _climb_from := Vector3.ZERO
@@ -95,7 +100,7 @@ func setup(slot: Dictionary, color: Color) -> void:
 	ammo = st.ammo
 	_presses.resize(Dev.COUNT)
 	collision_layer = FIGHTERS
-	collision_mask = WORLD | FIGHTERS | PROPS
+	collision_mask = WORLD | FIGHTERS | PROPS | FENCE
 	floor_max_angle = deg_to_rad(50)
 	floor_snap_length = 0.3
 	_shape = CollisionShape3D.new()
@@ -184,11 +189,11 @@ func simulate(dt: float) -> void:
 		IDLE:
 			target = wish * st.speed * (0.45 if sneaking else (1.55 if sprinting else 1.0))
 			if wish.length() > 0.1:
-				_turn(atan2(-wish.x, -wish.z), dt * 12.0)
+				_turn(_yaw_of(wish), dt * 18.0)
 			_free_actions(wish)
 		BLOCK:
 			target = wish * st.speed * (0.3 if sneaking else 0.45)
-			_turn(in_yaw, dt * 16.0)
+			_turn(_guard_yaw(wish), dt * 16.0)
 			if not in_held & (1 << Dev.BLOCK):
 				_go(IDLE)
 			else:
@@ -205,7 +210,10 @@ func simulate(dt: float) -> void:
 		STUN:
 			# staggered, but never frozen: you can turn, stumble and defend yourself early
 			target = wish * st.speed * 0.4
-			_turn(in_yaw, dt * 8.0)
+			if not _steers():
+				_turn(in_yaw, dt * 8.0)
+			elif wish.length() > 0.3:
+				_turn(_yaw_of(wish), dt * 8.0)
 			if state_t > _stun_len:
 				_go(IDLE)
 			elif _stun_len < 1.0 and state_t > _escape_at and active:
@@ -276,6 +284,72 @@ func _turn(yaw: float, w: float) -> void:
 	rotation.y = lerp_angle(rotation.y, yaw, minf(w, 1.0))
 
 
+static func _yaw_of(way: Vector3) -> float:
+	return atan2(-way.x, -way.z)
+
+
+## Without a mouse, the stick (or arrows) says where to strike, not the camera.
+func _steers() -> bool:
+	return info.dev == "keys" or String(info.dev).begins_with("pad")
+
+
+## The closest enemy in reach, at most `spread` degrees away from a direction.
+func _closest(way: Vector3, spread: float, reach: float) -> Fighter:
+	var best: Fighter = null
+	for f: Fighter in match_ref.fighters.values():
+		var to := (f.global_position - global_position).slide(Vector3.UP)
+		if f == self or f.state == DEAD or to.length() > reach or absf(f.global_position.y - global_position.y) > 2.0:
+			continue
+		if to.length() > 0.3 and rad_to_deg(way.angle_to(to)) > spread or _ray(center(), f.center(), WORLD):
+			continue
+		best = f
+		reach = to.length()
+	# pointing straight at a pole or wall with somebody next to it: you mean the pole
+	if best and rad_to_deg(way.angle_to((best.global_position - global_position).slide(Vector3.UP))) > 15.0:
+		var ahead := _ray(center(), center() + way.normalized() * st.reach, WORLD)
+		if ahead and ahead.collider.has_meta("block"):
+			return null
+	return best
+
+
+## Decides where a blow goes: at somebody near where you push, else at somebody
+## in front of the camera, else simply where you push (or face).
+func _take_aim(wish: Vector3, reach: float) -> void:
+	var pushing := wish.length() > 0.3
+	_target = _closest(wish, 60.0, reach) if pushing else null
+	if not _target:
+		_target = _closest(Basis(Vector3.UP, in_yaw) * Vector3.FORWARD, 60.0, reach)
+	if not _target and not pushing and _steers():
+		_target = _closest(forward(), 110.0, reach)
+	_own_aim = not _target and _steers()
+	_aim_yaw = _yaw_of(wish) if pushing else rotation.y
+	_aim_yaw = _aim()
+
+
+func _aim() -> float:
+	if is_instance_valid(_target) and _target.state != DEAD:
+		var to := _target.global_position - global_position
+		if to.length() < st.reach + 4.0:
+			return _yaw_of(to)
+	if not _own_aim:
+		return in_yaw
+	if in_move.length() > 0.3:
+		_aim_yaw = in_yaw + atan2(-in_move.x, -in_move.y)
+	return _aim_yaw
+
+
+## Without a mouse, a guard turns towards the enemy by itself.
+func _guard_yaw(wish: Vector3) -> float:
+	if not _steers():
+		return in_yaw
+	var foe := _closest(forward(), 110.0, 5.0)
+	if not foe:
+		foe = _closest(Basis(Vector3.UP, in_yaw) * Vector3.FORWARD, 60.0, 5.0)
+	if foe:
+		return _yaw_of(foe.global_position - global_position)
+	return _yaw_of(wish) if wish.length() > 0.3 else rotation.y
+
+
 func _spend(amount: float) -> bool:
 	if stamina < amount * 0.5:
 		return false
@@ -296,7 +370,8 @@ func _free_actions(wish: Vector3) -> void:
 			_go(DODGE)
 	elif _take(Dev.SHOVE):
 		if _spend(15.0):
-			rotation.y = in_yaw
+			_take_aim(wish, 2.4)
+			rotation.y = _aim_yaw
 			match_ref.shove(self)
 			_stun_len = 0.25
 			_regen_wait = 0.6
@@ -330,12 +405,18 @@ func _start_attack(wish: Vector3, from_slide: bool) -> void:
 		return
 	heavy = is_heavy
 	slide = from_slide and st.ranged <= 0.0
-	dir = _pick_direction(wish)
+	_target = null
+	_own_aim = false
+	_aim_yaw = in_yaw
+	if st.ranged <= 0.0: # bows shoot at the crosshair
+		_take_aim(wish, st.reach + (4.0 if slide else 1.3))
+	# striking away from the camera: the push chose where, so the cuts take turns
+	dir = _pick_direction(wish if absf(angle_difference(in_yaw, _aim_yaw)) < 0.8 else Vector3.ZERO)
 	_combo = _combo + 1 if _combo_t > 0.0 else 1
 	_combo_t = 1.2
 	_hit_already.clear()
 	_struck = false
-	rotation.y = in_yaw
+	rotation.y = _aim_yaw
 	_go(ATTACK)
 	_ball_was = rig.ball_position()
 	if st.ranged <= 0.0:
@@ -406,14 +487,14 @@ func _attack(dt: float) -> void:
 			match_ref.chain_sweep(self, _ball_was, ball, dt, _hit_already)
 		_ball_was = ball
 		if state_t < wind:
-			_turn(in_yaw, dt * 10.0)
+			_turn(_aim(), dt * 14.0)
 		else:
-			_turn(in_yaw, dt * 3.5)
+			_turn(_aim(), dt * 3.5)
 		if state_t > done_at:
 			_go(IDLE)
 		return
 	if state_t < wind:
-		_turn(in_yaw, dt * 10.0)
+		_turn(_aim(), dt * 14.0)
 	elif state_t < wind + st.active * k or not _struck:
 		if st.ranged > 0.0:
 			if not _struck:
@@ -421,8 +502,8 @@ func _attack(dt: float) -> void:
 		else:
 			match_ref.melee(self, _hit_already, not _struck)
 		_struck = true
-	else: # swing is over: follow the camera again
-		_turn(in_yaw, dt * 8.0)
+	else: # swing is over: free to turn again
+		_turn(_aim() if _steers() else in_yaw, dt * 8.0)
 		if state_t > done_at:
 			_go(IDLE)
 
@@ -529,9 +610,11 @@ func _try_mantle(dir: Vector3) -> bool:
 	cap.height = 1.7
 	q.shape = cap
 	q.transform = Transform3D(Basis(), goal + Vector3.UP * 0.92)
-	q.collision_mask = WORLD | PROPS
+	q.collision_mask = WORLD | PROPS | FENCE
 	q.exclude = [get_rid()]
 	if get_world_3d().direct_space_state.intersect_shape(q, 1).size() > 0:
+		return false
+	if not _spend(CLIMB_COST):
 		return false
 	_climb_from = global_position
 	_climb_to = goal
@@ -543,7 +626,7 @@ func _try_mantle(dir: Vector3) -> bool:
 # --- network -------------------------------------------------------------------
 
 func pack() -> Array:
-	return [id, global_position, rotation.y, state, state_t, heavy, hp, stamina, shown_speed, grounded, in_pitch, dir, slide, sneaking, sprinting, aiming, ammo]
+	return [id, global_position, rotation.y, state, state_t, heavy, hp, stamina, shown_speed, grounded, in_pitch, dir, slide, sneaking, sprinting, aiming, ammo, in_yaw]
 
 
 func unpack(d: Array) -> void:
@@ -570,6 +653,7 @@ func unpack(d: Array) -> void:
 	sneaking = d[13]
 	sprinting = d[14]
 	ammo = d[16]
+	in_yaw = d[17] # for whoever is watching them
 	if d[15] != aiming:
 		equip(d[15])
 
@@ -588,6 +672,7 @@ func _process(dt: float) -> void:
 		_glide.rotation.y = wrapf(lerp_angle(_was_yaw, rotation.y, f) - rotation.y, -PI, PI)
 	else:
 		_glide.transform = Transform3D.IDENTITY
+	rig.bloody(1.0 - hp / MAX_HP if Game.blood else 0.0)
 	rig.pose(state, state_t, heavy, shown_speed, grounded, in_pitch, dt, dir, slide, sneaking)
 	_footsteps()
 
@@ -602,6 +687,6 @@ func _footsteps() -> void:
 		return
 	var near := 99.0
 	for v in match_ref.views:
-		near = minf(near, v.fighter.global_position.distance_to(global_position))
+		near = minf(near, v.subject.global_position.distance_to(global_position))
 	if near < 16.0:
 		Sfx.play("step", -20.0 - near * 0.9 + (5.0 if sprinting else 0.0))
