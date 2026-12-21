@@ -57,6 +57,11 @@ var _combo_t := 0.0
 var _ball_was := Vector3.ZERO
 var _struck := false
 var _stun_len := 0.3
+var _escape_at := 0.0 # into a stagger, when dodging or blocking out of it is allowed
+# hits taken in a row: each staggers less, the third knocks you clear
+var _streak := 0
+var _since_hit := 9.0
+var _breather := 0.0 # after a chain of hits: blows hurt but cannot stagger you, so you can get away
 var _knock := Vector3.ZERO
 var _climb_from := Vector3.ZERO
 var _climb_to := Vector3.ZERO
@@ -164,6 +169,8 @@ func simulate(dt: float) -> void:
 	if _queue_t <= 0.0 or not active:
 		_queued = -1
 	_regen_wait -= dt
+	_since_hit += dt
+	_breather -= dt
 	_gait(dt)
 	if aiming and ammo <= 0 and state != ATTACK: # out of arrows: back to the main weapon
 		equip(false)
@@ -201,7 +208,7 @@ func simulate(dt: float) -> void:
 			_turn(in_yaw, dt * 8.0)
 			if state_t > _stun_len:
 				_go(IDLE)
-			elif _stun_len < 1.0 and state_t > _stun_len * 0.55 and active:
+			elif _stun_len < 1.0 and state_t > _escape_at and active:
 				if _queued == Dev.DODGE or in_held & (1 << Dev.BLOCK):
 					_go(IDLE)
 					_free_actions(wish)
@@ -389,6 +396,10 @@ func _attack(dt: float) -> void:
 			_go(IDLE)
 			_free_actions(wish)
 			return
+	if aiming and _struck and _take(Dev.SWITCH): # the shot is out: no need to wait for the reload
+		equip(false)
+		_go(IDLE)
+		return
 	if st.chain:
 		var ball := rig.ball_position()
 		if state_t > wind * 0.8:
@@ -455,9 +466,24 @@ func take_hit(amount: float, from: Vector3, knock: float, pierce := 0.0, guard :
 	if result == "guardbreak":
 		_stun_len = 1.1
 		_go(STUN)
-	elif result == "hit" and (state != ATTACK or dealt > 12.0):
-		_stun_len = clampf(0.1 + dealt * 0.006 + knock * 0.05, 0.14, 0.5) # a scratch barely slows you
-		_go(STUN)
+	elif result == "hit":
+		# A chain of blows must not lock you in place: every hit in a row staggers
+		# less and can be dodged out of at once, and the third throws you clear.
+		_streak = _streak + 1 if _since_hit < 1.0 else 1
+		_since_hit = 0.0
+		if _breather > 0.0:
+			_knock *= 0.3
+			return result
+		if _streak >= 3:
+			_streak = 0
+			_breather = 1.0
+			_knock = away * maxf(knock, 1.0) * 11.0
+			velocity.x = _knock.x
+			velocity.z = _knock.z
+		if state != ATTACK or dealt > 12.0:
+			_stun_len = clampf(0.1 + dealt * 0.006 + knock * 0.05, 0.14, 0.5) * (1.0 if _streak == 1 else 0.6) # a scratch barely slows you
+			_escape_at = _stun_len * 0.55 if _streak == 1 else 0.05
+			_go(STUN)
 	return result
 
 

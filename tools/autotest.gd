@@ -370,17 +370,27 @@ func _rules() -> void:
 		await _steps(60)
 		arrow_hits.append(roundi(100 - fs[1].hp))
 	_check(arrow_hits.min() >= 15 and fs[0].ammo == 1, "arrows hit hard at range %s, 1 arrow left" % str(arrow_hits))
+	# switching back right after a shot, while the bow is still reloading
+	fs[0].stamina = 100.0
+	_press(fs[0], Dev.LIGHT)
+	await _steps(32)
+	_press(fs[0], Dev.SWITCH)
+	await _steps(3)
+	_check(not fs[0].aiming and fs[0].state == Fighter.IDLE, "switch back right after a shot, without waiting for the reload")
+	fs[0].ammo = 1
+	_press(fs[0], Dev.SWITCH)
+	await _steps(3)
 	_put(fs[1], Vector3(-16, 0.05, 15), 180) # out of the way: the last arrow lands on the ground
 	fs[0].stamina = 100.0
 	_press(fs[0], Dev.LIGHT)
 	await _steps(90)
 	_check(not fs[0].aiming and fs[0].ammo == 0, "out of arrows: the sword comes back by itself")
 	var stuck := mt._arrows.values().filter(func(w): return w.stuck)
-	_check(stuck.size() == 1, "the missed arrow stays where it landed")
+	_check(stuck.size() >= 1 and stuck.size() == mt._arrows.size(), "missed arrows stay where they landed (%d)" % stuck.size())
 	if stuck:
 		_put(fs[0], stuck[0].node.global_position + Vector3.UP * 0.1, 0)
 		await _steps(5)
-	_check(fs[0].ammo == 1 and mt._arrows.is_empty(), "walking over your arrow picks it up")
+	_check(fs[0].ammo >= 1 and fs[0].ammo + mt._arrows.size() == stuck.size(), "walking over your arrow picks it up (%d arrows, %d left on the ground)" % [fs[0].ammo, mt._arrows.size()])
 	_press(fs[0], Dev.SWITCH)
 	await _steps(3)
 	_check(fs[0].aiming, "and you can shoot it again")
@@ -1136,3 +1146,65 @@ func _moves() -> void:
 			img.resize(300, 260)
 			sheet.blit_rect(img, Rect2i(0, 0, 300, 260), Vector2i(c * 300, r * 260))
 	sheet.save_png(String(_args.dir).path_join("moves.png"))
+
+
+## Keep attacking someone: they must not be stuck. "combo" mode.
+func _combo() -> void:
+	var sword: Dictionary = Gear.PRESETS[0]
+	for how in ["standing still", "dodging", "running away", "hitting back"]:
+		var victim_dodges: bool = how == "dodging"
+		Game.leave()
+		await _steps(3)
+		var fs := await _start(sword, sword)
+		for v in get_tree().root.find_children("*", "PlayerView", true, false):
+			v.dev = ""
+		var a: Fighter = fs[0]
+		var b: Fighter = fs[1]
+		_put(a, Vector3(-16, 0.05, 1.6), 0)
+		_put(b, Vector3(-16, 0.05, 0.0), 180)
+		await _steps(10)
+		var hits := 0
+		var hp := b.hp
+		var stuck := 0.0 # longest time in a row without control
+		var run := 0.0
+		var escaped := false
+		var stunned := 0
+		for i in 240: # 4 seconds of attacking, walking after them
+			a.stamina = 100.0
+			var to := b.global_position - a.global_position
+			a.in_yaw = atan2(-to.x, -to.z)
+			if i % 6 == 0:
+				_press(a, Dev.LIGHT, Vector2(0, -1))
+			else:
+				_press(a, -1, Vector2(0, -1))
+			if victim_dodges and b.state == Fighter.STUN:
+				_press(b, Dev.DODGE, Vector2(0, 1))
+			elif how == "hitting back":
+				b.in_yaw = atan2(to.x, to.z)
+				b.stamina = 100.0
+				_press(b, Dev.LIGHT if i % 6 == 3 else -1)
+			elif how == "running away":
+				b.in_yaw = atan2(-to.x, -to.z) # facing away from the attacker
+				_press(b, -1, Vector2(0, -1))
+			if b.hp < hp - 0.5:
+				hits += 1
+			if b.hp < 50.0:
+				b.hp = 100.0
+			hp = b.hp
+			run = run + 1.0 / 60.0 if b.state == Fighter.STUN else 0.0
+			stuck = maxf(stuck, run)
+			escaped = escaped or b.state == Fighter.DODGE
+			stunned += int(b.state == Fighter.STUN)
+			await _steps(1)
+		var gap := a.global_position.distance_to(b.global_position)
+		if how == "hitting back":
+			print("  note  hitting back: landed %.0f damage" % (100.0 - a.hp))
+			_check(a.hp < 75.0, "someone being chained can hit back (%.0f damage)" % (100.0 - a.hp))
+		print("  note  %s: %d hits in 4 s, staggered %d%% of the time, longest %.2f s, distance at the end %.1f m" % [
+			how, hits, stunned * 100 / 240, stuck, gap])
+		if how == "dodging":
+			_check(escaped and hits <= 2, "someone being chained can dodge away (%d hits)" % hits)
+		elif how == "running away":
+			_check(hits <= 4, "someone being chained can run away (%d hits in 4 s)" % hits)
+		else:
+			_check(stuck < 0.6, "nobody stays staggered for long (%.2f s)" % stuck)
