@@ -13,7 +13,42 @@ var _leg_r: Node3D
 var _leg_l: Node3D
 var _grip: Node3D
 var _flash := 0.0
-var _flash_mat: StandardMaterial3D
+var _flash_col := Color.WHITE
+var _blood := 0.0
+# drawn over the whole body: patches of blood, and the flash of a hit
+var _skin := ShaderMaterial.new()
+static var _skin_shader: Shader
+const SKIN := """
+shader_type spatial;
+render_mode depth_draw_never;
+uniform float blood = 0.0;
+uniform vec4 flash : source_color = vec4(0.0);
+varying vec3 at;
+float hash(vec3 p) {
+	p = fract(p * 0.3183 + 0.1);
+	p *= 17.0;
+	return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+}
+float noise(vec3 p) {
+	vec3 i = floor(p);
+	vec3 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(mix(hash(i), hash(i + vec3(1, 0, 0)), f.x), mix(hash(i + vec3(0, 1, 0)), hash(i + vec3(1, 1, 0)), f.x), f.y),
+		mix(mix(hash(i + vec3(0, 0, 1)), hash(i + vec3(1, 0, 1)), f.x), mix(hash(i + vec3(0, 1, 1)), hash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+}
+void vertex() {
+	at = VERTEX;
+}
+void fragment() {
+	float n = noise(at * vec3(9.0, 6.0, 9.0) + 40.0) * 0.7 + noise(at * 24.0 + 70.0) * 0.3;
+	float edge = mix(0.74, 0.55, blood);
+	float wet = blood > 0.01 ? smoothstep(edge, edge + 0.04, n) : 0.0;
+	ALBEDO = mix(vec3(0.2, 0.005, 0.004), flash.rgb, flash.a);
+	EMISSION = flash.rgb * flash.a;
+	ROUGHNESS = 0.3;
+	ALPHA = max(wet * 0.93, flash.a);
+}
+"""
 var _meshes: Array = []
 var _walk := 0.0
 var _hold := 0.0
@@ -117,10 +152,11 @@ func setup(l: Dictionary, color: Color) -> void:
 	shield.position = Vector3(0, -0.45, -0.12)
 	shield.rotation_degrees.x = -80
 	_arm_l.add_child(shield)
-	_flash_mat = StandardMaterial3D.new()
-	_flash_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_flash_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_meshes = find_children("*", "MeshInstance3D", true, false)
+	if not _skin_shader:
+		_skin_shader = Shader.new()
+		_skin_shader.code = SKIN
+	_skin.shader = _skin_shader
+	_find_meshes()
 
 
 func _on_back(w: Node3D) -> void:
@@ -182,7 +218,7 @@ func dress_up(costume: String) -> void:
 	Gear.add(_head, Gear.cyl(0.02, 0.075, 0.24, 10), Vector3(0.07, up + 0.28, 0.08), cloth, Vector3(30, 0, -50))
 	Gear.add(_head, Gear.ball(0.06), Vector3(0.17, up + 0.31, 0.14), white)
 	scale = Vector3.ONE * {"santa": 1.12, "elf": 0.85}.get(costume, 1.0)
-	_meshes = find_children("*", "MeshInstance3D", true, false)
+	_find_meshes()
 
 
 func _candy_cane() -> void:
@@ -216,11 +252,30 @@ func _limb(parent: Node3D, pos: Vector3, upper: Material, lower: Material, lengt
 	return n
 
 
+func _find_meshes() -> void:
+	_meshes = find_children("*", "MeshInstance3D", true, false)
+	_meshes.erase(_trail)
+	_cover()
+
+
+func _cover() -> void:
+	for m in _meshes:
+		m.material_overlay = _skin if _flash > 0.0 or _blood > 0.0 else null
+
+
 func flash(col: Color) -> void:
 	_flash = 1.0
-	_flash_mat.albedo_color = col
-	for m in _meshes:
-		m.material_overlay = _flash_mat
+	_flash_col = col
+	_cover()
+
+
+## How much blood covers the body, 0 to 1.
+func bloody(amount: float) -> void:
+	if absf(amount - _blood) < 0.005:
+		return
+	_blood = amount
+	_skin.set_shader_parameter("blood", amount)
+	_cover()
 
 
 ## weapon_angle is in body space: 90 = straight up... 0 = forward, negative = down.
@@ -416,10 +471,9 @@ func _draw_trail(state: int, t: float, heavy: bool) -> void:
 func _set_pose(state: int, t: float, heavy: bool, speed: float, grounded: bool, pitch: float, dt: float, dir: int, slide: bool) -> void:
 	if _flash > 0.0:
 		_flash -= dt * 6.0
-		_flash_mat.albedo_color.a = maxf(_flash, 0.0) * 0.7
+		_skin.set_shader_parameter("flash", Color(_flash_col, maxf(_flash, 0.0) * 0.7))
 		if _flash <= 0.0:
-			for m in _meshes:
-				m.material_overlay = null
+			_cover()
 	_walk += speed * dt * 2.3
 	var swing := sin(_walk) * clampf(speed / 5.0, 0.0, 1.0)
 	position = Vector3(0, absf(cos(_walk)) * 0.04 * clampf(speed / 5.0, 0.0, 1.0), 0)

@@ -7,6 +7,7 @@ const SHOULDER := 0.55
 const DISTANCE := 3.8
 
 var fighter: Fighter
+var subject: Fighter # who the camera follows: yourself, or somebody else once you are dead
 var dev := ""
 var game_match: Match
 var yaw := 0.0
@@ -34,6 +35,7 @@ var _sprint := false
 func setup(m: Match, f: Fighter, device: String) -> void:
 	game_match = m
 	fighter = f
+	subject = f
 	dev = device
 	yaw = f.rotation.y
 	_pos = f.position
@@ -102,12 +104,15 @@ func _physics_process(dt: float) -> void:
 		if held & (1 << i) and not _held & (1 << i):
 			_presses = _presses.duplicate()
 			_presses[i] = (_presses[i] + 1) % 256
+	if fighter.state == Fighter.DEAD:
+		_lock = null
+		_spectate(held & ~_held)
 	_held = held
 	var pressed := Dev.lock_pressed(dev)
-	if pressed and not _lock_was:
+	if pressed and not _lock_was and fighter.state != Fighter.DEAD:
 		_lock = null if _lock else _nearest(25.0)
 	_lock_was = pressed
-	if dev == "keys" and not _lock: # no way to look around, so help out
+	if dev == "keys" and not _lock and fighter.state != Fighter.DEAD: # no way to look around, so help out
 		_lock = _nearest(16.0)
 		yaw -= move.x * dt * 2.0
 	if _lock:
@@ -126,6 +131,22 @@ func _physics_process(dt: float) -> void:
 		Game.send_input.rpc_id(1, fighter.id, move, yaw, pitch, held, _presses)
 
 
+## Dead, but the others fight on: watch over their shoulder. Attack picks the next one.
+func _spectate(pressed: int) -> void:
+	var alive: Array = game_match.fighters.values().filter(func(f): return f.state != Fighter.DEAD)
+	if game_match.over or alive.is_empty() or subject.state == Fighter.DEAD and subject.state_t < 1.8:
+		return
+	if subject.state == Fighter.DEAD:
+		subject = alive[0]
+	elif subject != fighter and pressed & (1 << Dev.LIGHT):
+		subject = alive[(alive.find(subject) + 1) % alive.size()]
+	else:
+		return
+	_pos = subject.shown_position()
+	yaw = subject.in_yaw
+	pitch = subject.in_pitch
+
+
 ## Forward twice quickly starts a sprint, which lasts until you let go.
 func _watch_double_tap(move: Vector2) -> void:
 	if not _forward and move.y < -0.6:
@@ -140,13 +161,16 @@ func _watch_double_tap(move: Vector2) -> void:
 func _process(dt: float) -> void:
 	var look := Dev.look(dev)
 	if look != Vector2.ZERO and not _lock:
-		yaw -= look.x * absf(look.x) * dt * 3.6
+		yaw -= look.x * absf(look.x) * dt * 4.6
 		pitch = clampf(pitch - look.y * absf(look.y) * dt * 2.2, -1.1, 0.9)
 	if not is_instance_valid(fighter):
 		return
 	if dev == "": # spectating (tests)
-		yaw = lerp_angle(yaw, fighter.in_yaw, dt * 4.0)
-	_pos = _pos.lerp(fighter.shown_position(), 1.0 - exp(-dt * 25.0))
+		yaw = lerp_angle(yaw, subject.in_yaw, dt * 4.0)
+	elif subject != fighter:
+		yaw = lerp_angle(yaw, subject.in_yaw, 1.0 - exp(-dt * 12.0))
+		pitch = lerpf(pitch, subject.in_pitch, 1.0 - exp(-dt * 12.0))
+	_pos = _pos.lerp(subject.shown_position(), 1.0 - exp(-dt * 25.0))
 	var look_basis := Basis.from_euler(Vector3(pitch, yaw, 0))
 	# Sweep a small ball head -> shoulder -> camera, so the camera never enters a wall.
 	var head := _pos + Vector3.UP * PIVOT_UP
@@ -192,10 +216,10 @@ func _draw_hud() -> void:
 		return
 	var s := _hud.size
 	var w := minf(s.x * 0.36, 340)
-	var col: Color = Game.COLORS[fighter.info.color]
-	_text(Vector2(24, s.y - 72), Game.slot_name(fighter.info) + "  -  " + Gear.weapon_name(fighter.info.loadout), 18, col.lightened(0.45), false)
-	_bar(Rect2(24, s.y - 60, w, 20), fighter.hp / Fighter.MAX_HP, Color("c8342b"))
-	_bar(Rect2(24, s.y - 32, w * 0.8, 10), fighter.stamina / 100.0, Color("6fbf4b"))
+	var col: Color = Game.COLORS[subject.info.color]
+	_text(Vector2(24, s.y - 72), Game.slot_name(subject.info) + "  -  " + Gear.weapon_name(subject.info.loadout), 18, col.lightened(0.45), false)
+	_bar(Rect2(24, s.y - 60, w, 20), subject.hp / Fighter.MAX_HP, Color("c8342b"))
+	_bar(Rect2(24, s.y - 32, w * 0.8, 10), subject.stamina / 100.0, Color("6fbf4b"))
 	var x := s.x - 24.0
 	var y := 34.0
 	for f: Fighter in game_match.fighters.values():
@@ -207,30 +231,34 @@ func _draw_hud() -> void:
 			var at := Vector2(x - i * 22 - 8, y)
 			_hud.draw_circle(at, 8, Color(0, 0, 0, 0.6))
 			_hud.draw_circle(at, 6, c if i < slot.wins else Color(1, 1, 1, 0.15))
-		if f != fighter:
+		if f != subject:
 			_bar(Rect2(x - 220, y - 5, 130, 9), f.hp / Fighter.MAX_HP, c)
 		y += 26
-	if not fighter.side_st.is_empty():
-		var side: String = Gear.part(fighter.info.loadout, "ranged").name
+	if not subject.side_st.is_empty():
+		var side: String = Gear.part(subject.info.loadout, "ranged").name
 		var key: String = {"kbm": "R", "keys": "J"}.get(dev, "D-pad up")
-		var shots := "%s: %d" % [side, fighter.ammo]
-		_text(Vector2(24 + w + 16, s.y - 46), shots + ("" if fighter.aiming else "  [%s]" % key), 18,
-			Color("ffe08a") if fighter.aiming else (Color(1, 1, 1, 0.75) if fighter.ammo > 0 else Color(1, 1, 1, 0.3)), false)
-	if fighter.st.ranged > 0.0:
+		var shots := "%s: %d" % [side, subject.ammo]
+		_text(Vector2(24 + w + 16, s.y - 46), shots + ("" if subject.aiming or subject != fighter else "  [%s]" % key), 18,
+			Color("ffe08a") if subject.aiming else (Color(1, 1, 1, 0.75) if subject.ammo > 0 else Color(1, 1, 1, 0.3)), false)
+	if subject.st.ranged > 0.0:
 		_hud.draw_circle(s * 0.5, 3, Color(1, 1, 1, 0.9))
 		_hud.draw_arc(s * 0.5, 12, 0, TAU, 24, Color(1, 1, 1, 0.6), 2.0)
 	if _lock and is_instance_valid(_lock):
 		var p := _lock.global_position + Vector3.UP * 2.15
 		if not _cam.is_position_behind(p):
 			_hud.draw_circle(_cam.unproject_position(p), 5, Color("ffcf4a"))
-	if fighter.state == Fighter.DEAD:
+	if subject != fighter and not game_match.over:
+		var next: String = {"kbm": "Left click", "keys": ","}.get(dev, "X")
+		_text(Vector2(s.x * 0.5, 40), "Watching " + Game.slot_name(subject.info), 26, Game.COLORS[subject.info.color].lightened(0.45))
+		_text(Vector2(s.x * 0.5, 66), "%s: next player" % next, 16, Color(1, 1, 1, 0.8))
+	if subject == fighter and fighter.state == Fighter.DEAD:
 		_hud.draw_rect(Rect2(Vector2.ZERO, s), Color(0.25, 0, 0, 0.25))
 	var n := ceili(Match.COUNTDOWN - game_match.clock)
 	if n > 0:
 		_text(Vector2(s.x * 0.5, s.y * 0.42), str(n), 110, Color("ffe08a"))
 	elif _msg_t > 0.0:
 		_text(Vector2(s.x * 0.5, s.y * 0.4), _msg, int(minf(84, s.x * 0.11)), Color("ffe08a"))
-	if _intro > 0.0 and dev != "":
+	if _intro > 0.0 and dev != "" and subject == fighter:
 		var lines := Dev.help(dev).split("  |  ")
 		for i in lines.size():
-			_text(Vector2(24, s.y * 0.3 + i * 26), lines[i], 18, Color.WHITE, false)
+			_text(Vector2(24, clampf(s.y - 96 - lines.size() * 26, 50, s.y * 0.3) + i * 26), lines[i], 18, Color.WHITE, false)
