@@ -81,6 +81,8 @@ Good to know:
   (plate takes off about 60% of each cut). It wants both hands, so a shield slows it.
 - A chain makes the weapon's head swing freely. It hits where the head really is.
 - Hits from behind, and hits while falling, do extra damage.
+- Beating someone gives you all your stamina back, and they drop a glowing green flask that
+  heals 30. Anyone can grab it by walking over it, so with three or more players, hurry.
 - Bushes hide you. Ladders and ledges up to about 2.5 m can be climbed. Jumping costs a little stamina, climbing is free.
 
 ## Status
