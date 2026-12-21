@@ -13,6 +13,7 @@ var _detour := 0.0
 var _detour_side := 1.0
 var _known := {} # fighter id -> where it was last noticed
 var _running := false
+var _switch_wait := 0.0
 
 
 func _init(f: Fighter) -> void:
@@ -42,6 +43,13 @@ func update(dt: float, fighters: Array) -> void:
 	if not aware and flat < 2.5: # gone: look somewhere else
 		_known[foe.id] = Vector3(randf_range(-17, 17), 0.0, randf_range(-17, 17))
 	var yaw := atan2(-to.x, -to.z)
+	# side weapon from afar, main weapon up close
+	_switch_wait -= dt
+	if not _f.side_st.is_empty() and _f.state == Fighter.IDLE and _switch_wait <= 0.0:
+		var far := aware and flat > 9.0 and flat < 25.0 and _sees(foe)
+		if (not _f.aiming and far and _f.ammo > 0) or (_f.aiming and flat < 5.0):
+			_press(Dev.SWITCH)
+			_switch_wait = 1.0
 	var ranged: bool = _f.st.ranged > 0.0
 	var want: float = 9.0 if ranged else _f.st.reach * 0.85
 	var move := Vector2(0, -1) if flat > want else Vector2(_strafe * 0.6, 0.15)

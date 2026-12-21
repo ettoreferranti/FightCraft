@@ -37,6 +37,10 @@ var shown_speed := 0.0
 var active := false # false during the countdown
 var sneaking := false
 var sprinting := false
+var main_st := {}
+var side_st := {} # empty without a side weapon
+var aiming := false # holding the side weapon
+var ammo := 0
 
 # input, written by the match
 var in_move := Vector2.ZERO
@@ -81,6 +85,9 @@ func setup(slot: Dictionary, color: Color) -> void:
 	info = slot
 	id = slot.id
 	st = Gear.stats(slot.loadout)
+	main_st = st
+	side_st = Gear.side_stats(slot.loadout)
+	ammo = st.ammo
 	_presses.resize(Dev.COUNT)
 	collision_layer = FIGHTERS
 	collision_mask = WORLD | FIGHTERS | PROPS
@@ -158,6 +165,8 @@ func simulate(dt: float) -> void:
 		_queued = -1
 	_regen_wait -= dt
 	_gait(dt)
+	if aiming and ammo <= 0 and state != ATTACK: # out of arrows: back to the main weapon
+		equip(false)
 	if _regen_wait <= 0.0 and state in [IDLE, BLOCK]:
 		stamina = minf(100.0, stamina + dt * (30.0 if state == IDLE else 10.0))
 	var wish := Vector3.ZERO
@@ -285,6 +294,9 @@ func _free_actions(wish: Vector3) -> void:
 			_stun_len = 0.25
 			_regen_wait = 0.6
 			Game.event.rpc("swing", [id])
+	elif _take(Dev.SWITCH):
+		if not side_st.is_empty() and (aiming or ammo > 0):
+			equip(not aiming)
 	elif _take(Dev.JUMP):
 		if grounded:
 			var d := wish.normalized() if wish.length() > 0.2 else forward()
@@ -293,6 +305,15 @@ func _free_actions(wish: Vector3) -> void:
 				grounded = false
 	elif in_held & (1 << Dev.BLOCK) and state != BLOCK and grounded:
 		_go(BLOCK)
+
+
+## Side weapon in the hand (true) or the main weapon.
+func equip(side: bool) -> void:
+	if side_st.is_empty():
+		return
+	aiming = side
+	st = side_st if side else main_st
+	rig.equip(side)
 
 
 func _start_attack(wish: Vector3, from_slide: bool) -> void:
@@ -496,7 +517,7 @@ func _try_mantle(dir: Vector3) -> bool:
 # --- network -------------------------------------------------------------------
 
 func pack() -> Array:
-	return [id, global_position, rotation.y, state, state_t, heavy, hp, stamina, shown_speed, grounded, in_pitch, dir, slide, sneaking, sprinting]
+	return [id, global_position, rotation.y, state, state_t, heavy, hp, stamina, shown_speed, grounded, in_pitch, dir, slide, sneaking, sprinting, aiming, ammo]
 
 
 func unpack(d: Array) -> void:
@@ -522,6 +543,9 @@ func unpack(d: Array) -> void:
 	slide = d[12]
 	sneaking = d[13]
 	sprinting = d[14]
+	ammo = d[16]
+	if d[15] != aiming:
+		equip(d[15])
 
 
 func _process(dt: float) -> void:

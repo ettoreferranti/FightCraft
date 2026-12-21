@@ -143,6 +143,8 @@ func _change(step: int) -> void:
 		return
 	var s: String = Gear.SLOTS[_row]
 	loadout[s] = posmod(loadout[s] + step, Gear.PARTS[s].size())
+	while Gear.part(loadout, s).has("side"): # bows are chosen as side weapons
+		loadout[s] = posmod(loadout[s] + step, Gear.PARTS[s].size())
 	Sfx.play("clink", -14.0)
 	_refresh()
 
