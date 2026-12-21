@@ -112,7 +112,7 @@ func melee(a: Fighter, done: Array, first: bool) -> void:
 		if a._ray(a.center(), f.center(), Fighter.WORLD):
 			continue
 		done.append(f)
-		strike(a, f, a.damage_out(), a.global_position, a.st.knock * mods[3] * (1.5 if a.heavy else 1.0), a.st.pierce, a.st.guard + mods[4])
+		strike(a, f, a.damage_out(), a.global_position, a.st.knock * mods[3] * (1.5 if a.heavy else 1.0), _pierce(a, f), a.st.guard + mods[4])
 	if not first:
 		return
 	# walls and crates, once per swing
@@ -160,7 +160,7 @@ func chain_sweep(a: Fighter, from: Vector3, to: Vector3, dt: float, done: Array)
 		if near[0].distance_to(near[1]) > 0.8 or a._ray(a.center(), f.center(), Fighter.WORLD):
 			continue
 		done.append(f)
-		strike(a, f, a.damage_out() * power, a.global_position, a.st.knock * mods[3] * power, a.st.pierce, a.st.guard + mods[4])
+		strike(a, f, a.damage_out() * power, a.global_position, a.st.knock * mods[3] * power, _pierce(a, f), a.st.guard + mods[4])
 		a.rig.bounce_ball()
 	var q := PhysicsShapeQueryParameters3D.new()
 	var ball := SphereShape3D.new()
@@ -176,6 +176,11 @@ func chain_sweep(a: Fighter, from: Vector3, to: Vector3, dt: float, done: Array)
 		if _hit_thing(a, body, power):
 			Game.event.rpc("clink", [to])
 		a.rig.bounce_ball()
+
+
+## Armour against this weapon: thin blades (the katana) cut badly through metal.
+func _pierce(a: Fighter, f: Fighter) -> float:
+	return a.st.pierce - f.st.def * (a.st.armor_weak - 1.0)
 
 
 func strike(a: Fighter, f: Fighter, dmg: float, from: Vector3, knock: float, pierce := 0.0, guard := 0.0) -> void:
