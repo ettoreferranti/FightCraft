@@ -75,6 +75,8 @@ Good to know:
 - Your movement picks the slash: left or right cuts that way, forward chops (or thrusts with
   a lance), back cuts upwards and lifts people. Standing still alternates.
 - Attack again near the end of a swing to chain blows. Attack while dodging for a sliding hit.
+  Being chained? Each hit in a row staggers you less and you can dodge out at once; the third
+  throws you clear and gives you a second in which blows hurt but cannot stagger you.
 - Sneaking is slow but silent: no footsteps, nobody can lock on to you from afar, and computer
   fighters lose track of you. It rests you too, so you cannot dodge until you let go.
 - Poles with a rope around them can be smashed by any weapon. The platform they hold creaks,
@@ -83,7 +85,8 @@ Good to know:
   (plate takes off about 60% of each cut). It wants both hands, so a shield slows it.
 - A chain makes the weapon's head swing freely. It hits where the head really is.
 - Side weapons are for softening someone up from afar: throwing knives (4), a bow (6 arrows) or a
-  crossbow (3 bolts). Press the switch button to take it, attack to shoot. When you run out you
+  crossbow (3 bolts). Press the switch button to take it, attack to shoot, and switch again to put it away
+  (even while it reloads). When you run out you
   switch back by yourself. Walk over your own arrows and knives that missed to pick them up.
 - Hits from behind, and hits while falling, do extra damage.
 - Beating someone gives you all your stamina back, and they drop a glowing green flask that
