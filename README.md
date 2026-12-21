@@ -46,7 +46,7 @@ One computer picks **Host a network game**, the others **Join a network game**. 
 on the same network are listed by themselves; otherwise type the address shown on the
 host's screen. Up to 4 fighters, and split-screen players can join too.
 All computers need the same version of the game.
-The game uses UDP port 24545 (and 24546 to find games).
+The game uses UDP port 24545 (and 24546 and 24549 to find games).
 
 ## Arenas and weather
 

@@ -446,6 +446,7 @@ func _bots() -> void:
 
 
 func _host() -> void:
+	Game.broadcasts = not _args.has("quiet") # quiet: like an iPad, which may not broadcast
 	_check(Game.start_host() == "", "hosting")
 	Game.add_player("host_dev")
 	while Game.slots.size() < 2:
@@ -473,7 +474,7 @@ func _join() -> void:
 	while Game.found_hosts.is_empty() and t < 5.0:
 		await get_tree().process_frame
 		t += get_process_delta_time()
-	print("  note  automatic discovery %s" % ("worked" if Game.found_hosts else "found nothing, using the address"))
+	_check(not Game.found_hosts.is_empty(), "the game shows up by itself (%.1f s, %s)" % [t, Game.found_hosts.keys()])
 	Game.join("127.0.0.1")
 	while Game.phase != "lobby":
 		await get_tree().process_frame

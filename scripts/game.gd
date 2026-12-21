@@ -8,7 +8,8 @@ signal notice(text: String)
 
 const PORT := 24545
 const DISCOVERY_PORT := 24546
-const DISCOVERY_TAG := "FIGHTCRAFT3" # change it when old versions can no longer join
+const ASK_PORT := 24549 # hosts answer here
+const DISCOVERY_TAG := "FIGHTCRAFT4" # change it when old versions can no longer join
 const MAX_PLAYERS := 4
 const WINS_NEEDED := 3
 const COLORS := [Color("c0392b"), Color("2e6fc9"), Color("2f9e54"), Color("d9a520")]
@@ -36,6 +37,8 @@ var found_hosts := {} # ip -> last seen (ms)
 var _next_id := 1
 var _udp: PacketPeerUDP
 var _beacon := 0.0
+var _to_ask: Array = [] # addresses still to ask in this sweep
+var broadcasts := true # checks switch it off to behave like an iPad
 
 
 func _ready() -> void:
@@ -102,8 +105,8 @@ func start_host() -> String:
 	multiplayer.multiplayer_peer = peer
 	online = true
 	_udp = PacketPeerUDP.new()
+	_udp.bind(ASK_PORT)
 	_udp.set_broadcast_enabled(true)
-	_udp.set_dest_address("255.255.255.255", DISCOVERY_PORT)
 	phase = "lobby"
 	changed.emit()
 	return ""
@@ -139,15 +142,22 @@ func _reset() -> void:
 	_next_id = 1
 
 
-func lan_ip() -> String:
+func _lan_addresses() -> Array:
 	var out := []
 	for a in IP.get_local_addresses():
 		if a.begins_with("192.168.") or a.begins_with("10.") or (a.begins_with("172.") and int(a.split(".")[1]) in range(16, 32)):
 			out.append(a)
+	return out
+
+
+func lan_ip() -> String:
+	var out := _lan_addresses()
 	return " or ".join(out) if out else "unknown (no network?)"
 
 
 # --- finding games on the local network -------------------------------------
+# Hosts announce themselves to the whole network. Apple does not let iPads do that,
+# so whoever is searching also asks every nearby address, and hosts answer.
 
 func start_search() -> void:
 	stop_search()
@@ -157,7 +167,18 @@ func start_search() -> void:
 		_udp = null
 
 
+func _neighbours() -> Array:
+	var out := []
+	for a in _lan_addresses():
+		var start: String = a.substr(0, a.rfind(".") + 1)
+		for i in range(1, 255):
+			out.append(start + str(i))
+	return out
+
+
 func stop_search() -> void:
+	_to_ask.clear()
+	_beacon = 0.0
 	if _udp:
 		_udp.close()
 	_udp = null
@@ -170,8 +191,22 @@ func _process(dt: float) -> void:
 		_beacon -= dt
 		if _beacon <= 0.0 and phase == "lobby":
 			_beacon = 1.0
-			_udp.put_packet(DISCOVERY_TAG.to_utf8_buffer())
+			if broadcasts:
+				_udp.set_dest_address("255.255.255.255", DISCOVERY_PORT)
+				_udp.put_packet(DISCOVERY_TAG.to_utf8_buffer())
+		while _udp.get_available_packet_count() > 0:
+			var asked := _udp.get_packet().get_string_from_utf8()
+			if asked == DISCOVERY_TAG + "?" and phase == "lobby":
+				_udp.set_dest_address(_udp.get_packet_ip(), _udp.get_packet_port())
+				_udp.put_packet(DISCOVERY_TAG.to_utf8_buffer())
 	elif not online:
+		_beacon -= dt
+		if _to_ask.is_empty() and _beacon <= 0.0:
+			_beacon = 1.5
+			_to_ask = _neighbours()
+		for i in mini(8, _to_ask.size()): # a few at a time, not to flood the network
+			_udp.set_dest_address(_to_ask.pop_back(), ASK_PORT)
+			_udp.put_packet((DISCOVERY_TAG + "?").to_utf8_buffer())
 		while _udp.get_available_packet_count() > 0:
 			var text := _udp.get_packet().get_string_from_utf8()
 			if text == DISCOVERY_TAG:
