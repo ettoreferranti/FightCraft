@@ -24,7 +24,7 @@ const PARTS := {
 		{"name": "Lance tip", "cost": 15, "w": 0.5, "dmg": 18.0, "reach": 0.6, "arc": 45.0, "struct": 0.3, "knock": 1.0, "desc": "Long narrow thrusts"},
 		{"name": "Bow", "cost": 25, "w": 0.6, "dmg": 15.0, "ranged": 34.0, "windup": 0.45, "recover": 0.35, "struct": 0.2, "knock": 0.5, "desc": "Shoots arrows"},
 		{"name": "Crossbow", "cost": 30, "w": 1.8, "dmg": 27.0, "ranged": 48.0, "windup": 0.2, "recover": 1.5, "struct": 0.4, "knock": 1.2, "desc": "Powerful bolts, slow reload"},
-		{"name": "Katana", "cost": 26, "w": 0.7, "dmg": 17.5, "reach": 1.0, "arc": 125.0, "struct": 0.25, "knock": 0.7, "slide": 1.5, "two_hands": true, "desc": "Razor sharp. Deadly out of a slide, best without a shield"},
+		{"name": "Katana", "cost": 26, "w": 1.0, "armor_weak": 1.43, "dmg": 17.5, "reach": 1.0, "arc": 125.0, "struct": 0.25, "knock": 0.7, "slide": 1.5, "two_hands": true, "desc": "Razor sharp, deadly out of a slide. Weak against armour, best without a shield"},
 	],
 	"material": [
 		{"name": "Wood", "cost": 0, "w": 0.6, "dmg": 0.7, "col": Color("8a5a33"), "metal": 0.0, "desc": "Free and light, but weak"},
@@ -126,6 +126,7 @@ static func stats(l: Dictionary) -> Dictionary:
 	s.pierce = he.get("pierce", 0.0)
 	s.slide = he.get("slide", 1.2) # damage of attacks out of a dodge
 	s.guard = ex.get("guard", 0.0)
+	s.armor_weak = he.get("armor_weak", 1.0) # armour stops this much more
 	s.block = of.block
 	s.def = ar.def
 	s.weight = total_w

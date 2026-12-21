@@ -271,6 +271,18 @@ func _rules() -> void:
 		_press(fs[0], Dev.LIGHT, Vector2(0, -1))
 		await _steps(45)
 		_check(fs[1].hp < 95 and fs[1].hp > 50, "katana hits from %.1f m (%.1f damage)" % [far, 100 - fs[1].hp])
+	# ... but armour stops it better than other weapons
+	var cut := []
+	for def in [0.0, 0.42]:
+		fs[1].hp = 100
+		fs[1].st.def = def
+		_put(fs[0], Vector3(-16, 0.05, 2.0), 0)
+		_put(fs[1], Vector3(-16, 0.05, 0.4), 180)
+		await _steps(30)
+		_press(fs[0], Dev.LIGHT, Vector2(0, -1))
+		await _steps(45)
+		cut.append(100 - fs[1].hp)
+	_check(cut[0] > 0 and cut[1] < cut[0] * 0.5, "plate stops the katana better (%.1f -> %.1f damage)" % cut)
 
 	# chain weapons
 	var chain_hits := 0
