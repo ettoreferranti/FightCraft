@@ -7,7 +7,7 @@ enum { JUMP, LIGHT, HEAVY, BLOCK, DODGE, SHOVE, SWITCH, SNEAK, SPRINT, COUNT }
 const HELP := {
 	"kbm": "WASD move  |  Double-tap W sprint  |  C sneak  |  Mouse look  |  Left click attack  |  F heavy  |  Right click block  |  Space jump/climb  |  Shift dodge  |  E shove  |  R side weapon  |  Q lock on",
 	"keys": "Arrows move  |  Double-tap Up sprint  |  K sneak  |  , attack  |  . heavy  |  / block  |  N jump/climb  |  Right Shift dodge  |  M shove  |  J side weapon  |  camera follows your enemy",
-	"pad": "Sticks move/look  |  Double-push forward sprint  |  L2 sneak  |  R1 attack  |  R2 heavy  |  L1 block  |  A jump/climb  |  B dodge  |  X shove  |  D-pad up side weapon  |  R3 lock on",
+	"pad": "Sticks move/look  |  Double-push forward sprint  |  LT sneak  |  X attack (or RT)  |  Y heavy  |  B block  |  A jump/climb  |  RB dodge  |  LB shove  |  D-pad up side weapon  |  Press right stick to lock on",
 }
 
 
@@ -76,11 +76,13 @@ static func buttons(dev: String) -> int:
 		return _mask([_k(KEY_N), _k(KEY_COMMA), _k(KEY_PERIOD), _k(KEY_SLASH), _right_shift, _k(KEY_M), _k(KEY_J), _k(KEY_K)])
 	if dev.begins_with("pad"):
 		var id := pad_id(dev)
+		# The right trigger attacks too, so a thumb can stay on the stick to aim a bow.
 		return _mask([Input.is_joy_button_pressed(id, JOY_BUTTON_A),
+			Input.is_joy_button_pressed(id, JOY_BUTTON_X) or Input.get_joy_axis(id, JOY_AXIS_TRIGGER_RIGHT) > 0.4,
+			Input.is_joy_button_pressed(id, JOY_BUTTON_Y),
+			Input.is_joy_button_pressed(id, JOY_BUTTON_B),
 			Input.is_joy_button_pressed(id, JOY_BUTTON_RIGHT_SHOULDER),
-			Input.get_joy_axis(id, JOY_AXIS_TRIGGER_RIGHT) > 0.4 or Input.is_joy_button_pressed(id, JOY_BUTTON_Y),
 			Input.is_joy_button_pressed(id, JOY_BUTTON_LEFT_SHOULDER),
-			Input.is_joy_button_pressed(id, JOY_BUTTON_B), Input.is_joy_button_pressed(id, JOY_BUTTON_X),
 			Input.is_joy_button_pressed(id, JOY_BUTTON_DPAD_UP),
 			Input.get_joy_axis(id, JOY_AXIS_TRIGGER_LEFT) > 0.4])
 	return 0

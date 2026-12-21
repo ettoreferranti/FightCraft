@@ -25,12 +25,12 @@ button, then Enter starts. If you are alone, a computer fighter joins you.
 | Sprint (uses stamina) | Double-tap W | Double-tap Up | Push forward twice |
 | Sneak (hold) | C | K | LT |
 | Look | Mouse | Follows your enemy | Right stick |
-| Attack | Left click | , | RB |
-| Heavy attack | F | . | RT or Y |
-| Block | Right click | / | LB |
+| Attack | Left click | , | X or RT |
+| Heavy attack | F | . | Y |
+| Block | Right click | / | B |
 | Jump / climb | Space | N | A |
-| Dodge | Left Shift | Right Shift | B |
-| Shove | E | M | X |
+| Dodge / slide | Left Shift | Right Shift | RB |
+| Shove | E | M | LB |
 | Side weapon (switch) | R | J | D-pad up |
 | Lock on | Q | L | Press right stick |
 | Pause | Esc | Esc | Start |
