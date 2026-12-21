@@ -433,7 +433,7 @@ func next_mouse() -> void:
 func load_gear(dev: String) -> Dictionary:
 	var c := ConfigFile.new()
 	if c.load(save_path) == OK:
-		var l: Variant = c.get_value("gear", dev, {})
+		var l: Variant = Gear.upgrade(c.get_value("gear", dev, {}))
 		if Gear.is_valid(l):
 			return l
 	return Gear.PRESETS[1 if dev == "keys" or dev == "pad1" else 0].duplicate()

@@ -31,6 +31,7 @@ button, then Enter starts. If you are alone, a computer fighter joins you.
 | Jump / climb | Space | N | A |
 | Dodge | Left Shift | Right Shift | B |
 | Shove | E | M | X |
+| Side weapon (switch) | R | J | D-pad up |
 | Lock on | Q | L | Press right stick |
 | Pause | Esc | Esc | Start |
 
@@ -61,7 +62,8 @@ From a terminal: `godot --path . -- seed=1234 weather=garden`
 
 ## Crafting
 
-You have 100 gold per round for a handle, weapon head, material, extra, shield and armour.
+You have 100 gold per round for a handle, weapon head, material, extra, shield, armour and a
+side weapon.
 Damage, reach, speed and weight follow from the parts. First to 3 round wins is the champion.
 
 Good to know:
@@ -80,6 +82,9 @@ Good to know:
 - The katana cuts deepest out of a slide, but armour stops it far better than other weapons
   (plate takes off about 60% of each cut). It wants both hands, so a shield slows it.
 - A chain makes the weapon's head swing freely. It hits where the head really is.
+- Side weapons are for softening someone up from afar: throwing knives (4), a bow (6 arrows) or a
+  crossbow (3 bolts). Press the switch button to take it, attack to shoot. When you run out you
+  switch back by yourself. Walk over your own arrows and knives that missed to pick them up.
 - Hits from behind, and hits while falling, do extra damage.
 - Beating someone gives you all your stamina back, and they drop a glowing green flask that
   heals 30. Anyone can grab it by walking over it, so with three or more players, hurry.

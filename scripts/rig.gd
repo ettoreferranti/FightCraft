@@ -33,6 +33,13 @@ var _links: Array = []
 var _chain_head: Node3D
 var _chain_time := 0.0
 var _trail: MeshInstance3D
+# side weapon: one weapon is in the hand, the other hangs on the back
+var _main_l := {}
+var _side_l := {}
+var _main_w: Node3D
+var _side_w: Node3D
+var _main_chain: Node3D
+var holding_side := false
 var _trail_pts: Array = []
 
 
@@ -80,11 +87,21 @@ func setup(l: Dictionary, color: Color) -> void:
 	_grip = _pivot(_arm_r, Vector3(0, -0.56, 0))
 	var weapon := Gear.build_weapon(l)
 	_grip.add_child(weapon)
+	_main_l = l
+	_main_w = weapon
+	_side_l = Gear.side_loadout(l)
+	_side_w = null
+	holding_side = false
+	if not _side_l.is_empty():
+		_side_w = Gear.build_weapon(_side_l)
+		_body.add_child(_side_w)
+		_on_back(_side_w)
 	_joints = [_body, _arm_r, _arm_l, _leg_r, _leg_l, _grip]
 	if st.chain:
 		for i in Gear.CHAIN_LINKS:
 			_links.append(weapon.get_node("Link%d" % i))
 		_chain_head = weapon.get_node("Head")
+	_main_chain = _chain_head
 	_trail = MeshInstance3D.new()
 	_trail.mesh = ImmediateMesh.new()
 	_trail.top_level = true
@@ -104,6 +121,31 @@ func setup(l: Dictionary, color: Color) -> void:
 	_flash_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	_flash_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_meshes = find_children("*", "MeshInstance3D", true, false)
+
+
+func _on_back(w: Node3D) -> void:
+	w.position = Vector3(0.05, 0.3, 0.2)
+	w.rotation_degrees = Vector3(0, 0, -40)
+
+
+## Puts the side weapon (or the main one again) in the hand.
+func equip(side: bool) -> void:
+	if not _side_w or side == holding_side:
+		return
+	holding_side = side
+	var out := _side_w if side else _main_w
+	var away := _main_w if side else _side_w
+	away.reparent(_body, false)
+	_on_back(away)
+	away.visible = not (away == _main_w and _main_chain) # a loose chain would flap around
+	out.reparent(_grip, false)
+	out.transform = Transform3D.IDENTITY
+	out.visible = true
+	loadout = _side_l if side else _main_l
+	st = Gear.side_stats(_main_l) if side else Gear.stats(_main_l)
+	_chain_head = null if side else _main_chain
+	_points.clear()
+	_trail_pts.clear()
 
 
 ## Christmas outfits: "hat" for players, "santa" and "elf" for computer fighters.
@@ -146,7 +188,7 @@ func dress_up(costume: String) -> void:
 func _candy_cane() -> void:
 	if st.chain or st.ranged > 0.0:
 		return
-	for c in _grip.get_child(0).get_children():
+	for c in _main_w.get_children():
 		c.visible = false
 	var cols := [Gear.mat(Color("d3141c")), Gear.mat(Color("ffffff"))]
 	var length: float = st.tip - 0.15

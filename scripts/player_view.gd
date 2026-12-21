@@ -210,6 +210,12 @@ func _draw_hud() -> void:
 		if f != fighter:
 			_bar(Rect2(x - 220, y - 5, 130, 9), f.hp / Fighter.MAX_HP, c)
 		y += 26
+	if not fighter.side_st.is_empty():
+		var side: String = Gear.part(fighter.info.loadout, "ranged").name
+		var key: String = {"kbm": "R", "keys": "J"}.get(dev, "D-pad up")
+		var shots := "%s: %d" % [side, fighter.ammo]
+		_text(Vector2(24 + w + 16, s.y - 46), shots + ("" if fighter.aiming else "  [%s]" % key), 18,
+			Color("ffe08a") if fighter.aiming else (Color(1, 1, 1, 0.75) if fighter.ammo > 0 else Color(1, 1, 1, 0.3)), false)
 	if fighter.st.ranged > 0.0:
 		_hud.draw_circle(s * 0.5, 3, Color(1, 1, 1, 0.9))
 		_hud.draw_arc(s * 0.5, 12, 0, TAU, 24, Color(1, 1, 1, 0.6), 2.0)

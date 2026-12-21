@@ -5,9 +5,9 @@ class_name Gear
 const BUDGET := 100
 const CHAIN_LINKS := 7
 const CHAIN_LENGTH := 0.7
-const SLOTS := ["handle", "head", "material", "extra", "offhand", "armor"]
+const SLOTS := ["handle", "head", "material", "extra", "offhand", "armor", "ranged"]
 const SLOT_NAMES := {"handle": "Handle", "head": "Weapon head", "material": "Material",
-	"extra": "Extra", "offhand": "Shield", "armor": "Armour"}
+	"extra": "Extra", "offhand": "Shield", "armor": "Armour", "ranged": "Side weapon"}
 
 const PARTS := {
 	"handle": [
@@ -22,9 +22,11 @@ const PARTS := {
 		{"name": "Warhammer", "cost": 25, "w": 2.6, "dmg": 23.0, "reach": 0.5, "arc": 90.0, "struct": 2.6, "knock": 2.0, "desc": "Slow, but SMASHES WALLS"},
 		{"name": "Morningstar", "cost": 22, "w": 1.9, "dmg": 22.0, "reach": 0.55, "arc": 100.0, "struct": 1.5, "knock": 1.4, "pierce": 0.2, "desc": "Spiky ball, hurts through armour"},
 		{"name": "Lance tip", "cost": 15, "w": 0.5, "dmg": 18.0, "reach": 0.6, "arc": 45.0, "struct": 0.3, "knock": 1.0, "desc": "Long narrow thrusts"},
-		{"name": "Bow", "cost": 25, "w": 0.6, "dmg": 15.0, "ranged": 34.0, "windup": 0.45, "recover": 0.35, "struct": 0.2, "knock": 0.5, "desc": "Shoots arrows"},
-		{"name": "Crossbow", "cost": 30, "w": 1.8, "dmg": 27.0, "ranged": 48.0, "windup": 0.2, "recover": 1.5, "struct": 0.4, "knock": 1.2, "desc": "Powerful bolts, slow reload"},
+		# 6, 7 and 9 are side weapons (the "ranged" slot), never the main weapon
+		{"name": "Bow", "side": true, "cost": 0, "w": 0.6, "dmg": 25.0, "ranged": 34.0, "windup": 0.45, "recover": 0.35, "struct": 0.2, "knock": 0.5, "desc": ""},
+		{"name": "Crossbow", "side": true, "cost": 0, "w": 1.8, "dmg": 40.0, "ranged": 48.0, "windup": 0.2, "recover": 1.5, "struct": 0.4, "knock": 1.2, "desc": ""},
 		{"name": "Katana", "cost": 26, "w": 1.0, "armor_weak": 1.43, "dmg": 17.5, "reach": 1.0, "arc": 125.0, "struct": 0.25, "knock": 0.7, "slide": 1.5, "two_hands": true, "desc": "Razor sharp, deadly out of a slide. Weak against armour, best without a shield"},
+		{"name": "Throwing knives", "side": true, "cost": 0, "w": 0.3, "dmg": 18.0, "ranged": 24.0, "windup": 0.12, "recover": 0.35, "struct": 0.1, "knock": 0.4, "desc": ""},
 	],
 	"material": [
 		{"name": "Wood", "cost": 0, "w": 0.6, "dmg": 0.7, "col": Color("8a5a33"), "metal": 0.0, "desc": "Free and light, but weak"},
@@ -50,19 +52,25 @@ const PARTS := {
 		{"name": "Chainmail", "cost": 22, "w": 3.5, "def": 0.28, "col": Color("737a85"), "desc": "Good protection"},
 		{"name": "Plate", "cost": 34, "w": 6.0, "def": 0.42, "col": Color("c3ccd6"), "desc": "Walking fortress, slow"},
 	],
+	"ranged": [
+		{"name": "None", "cost": 0, "w": 0.0, "head": -1, "ammo": 0, "desc": "Melee only"},
+		{"name": "Throwing knives", "cost": 10, "w": 0.3, "head": 9, "ammo": 4, "desc": "4 quick knives, 18 damage each"},
+		{"name": "Bow", "cost": 18, "w": 0.6, "head": 6, "ammo": 6, "desc": "6 arrows, 25 damage each"},
+		{"name": "Crossbow", "cost": 24, "w": 1.8, "head": 7, "ammo": 3, "desc": "3 bolts, 40 damage each, slow reload"},
+	],
 }
 
 const PRESETS := [
-	{"handle": 0, "head": 0, "material": 2, "extra": 0, "offhand": 1, "armor": 2},
-	{"handle": 1, "head": 3, "material": 2, "extra": 0, "offhand": 0, "armor": 2},
-	{"handle": 0, "head": 1, "material": 3, "extra": 4, "offhand": 1, "armor": 1},
-	{"handle": 2, "head": 5, "material": 2, "extra": 0, "offhand": 0, "armor": 2},
-	{"handle": 1, "head": 4, "material": 1, "extra": 1, "offhand": 1, "armor": 1},
-	{"handle": 0, "head": 8, "material": 3, "extra": 4, "offhand": 0, "armor": 2},
+	{"handle": 0, "head": 0, "material": 2, "extra": 0, "offhand": 1, "armor": 2, "ranged": 1},
+	{"handle": 1, "head": 3, "material": 2, "extra": 0, "offhand": 0, "armor": 2, "ranged": 0},
+	{"handle": 0, "head": 1, "material": 3, "extra": 4, "offhand": 1, "armor": 1, "ranged": 2},
+	{"handle": 2, "head": 5, "material": 2, "extra": 0, "offhand": 0, "armor": 2, "ranged": 0},
+	{"handle": 1, "head": 4, "material": 1, "extra": 1, "offhand": 1, "armor": 1, "ranged": 1},
+	{"handle": 0, "head": 8, "material": 3, "extra": 4, "offhand": 0, "armor": 2, "ranged": 0},
 ]
 
 ## Santa's gear: big, strong and made to look like a candy cane by Rig.
-const SANTA := {"handle": 1, "head": 3, "material": 2, "extra": 0, "offhand": 0, "armor": 2}
+const SANTA := {"handle": 1, "head": 3, "material": 2, "extra": 0, "offhand": 0, "armor": 2, "ranged": 0}
 
 
 static func part(loadout: Dictionary, slot: String) -> Dictionary:
@@ -83,7 +91,27 @@ static func is_valid(l: Variant) -> bool:
 	for s in SLOTS:
 		if not l.has(s) or not l[s] is int or l[s] < 0 or l[s] >= PARTS[s].size():
 			return false
-	return cost(l) <= BUDGET
+	return cost(l) <= BUDGET and not part(l, "head").has("side")
+
+
+## Gear saved by older versions: bows and crossbows were main weapons then.
+static func upgrade(l: Variant) -> Variant:
+	if not l is Dictionary or l.has("ranged"):
+		return l
+	l = l.duplicate()
+	l.ranged = 0
+	if l.get("head") is int and l.head in [6, 7]:
+		l.ranged = 2 if l.head == 6 else 3
+		l.head = 0
+	return l
+
+
+## The side weapon as a loadout of its own (same armour and shield), or {} for none.
+static func side_loadout(l: Dictionary) -> Dictionary:
+	var ra := part(l, "ranged")
+	if ra.head < 0:
+		return {}
+	return {"handle": 0, "head": ra.head, "material": l.material, "extra": 0, "offhand": l.offhand, "armor": l.armor, "ranged": 0}
 
 
 static func weapon_name(l: Dictionary) -> String:
@@ -101,7 +129,7 @@ static func stats(l: Dictionary) -> Dictionary:
 	var of := part(l, "offhand")
 	var ar := part(l, "armor")
 	var weapon_w: float = (ha.w + he.w + ex.w) * ma.w
-	var total_w: float = weapon_w + of.w + ar.w
+	var total_w: float = weapon_w + of.w + ar.w + part(l, "ranged").w
 	var ranged: float = he.get("ranged", 0.0)
 	var slow: float = ex.get("speed", 1.0)
 	if l.offhand > 0 and (l.handle == 2 or ranged > 0.0 or he.has("two_hands")):
@@ -132,6 +160,20 @@ static func stats(l: Dictionary) -> Dictionary:
 	s.weight = total_w
 	s.speed = clampf(6.2 * (1.0 - total_w * 0.026), 3.6, 6.2)
 	s.swing_cost = 8.0 + weapon_w * 3.0
+	s.ammo = part(l, "ranged").ammo
+	return s
+
+
+## Stats while holding the side weapon: its own attack, the same body.
+static func side_stats(l: Dictionary) -> Dictionary:
+	var sl := side_loadout(l)
+	if sl.is_empty():
+		return {}
+	var main := stats(l)
+	var s := stats(sl)
+	for k in ["speed", "weight", "def", "block", "ammo"]:
+		s[k] = main[k]
+	s.swing_cost = 6.0
 	return s
 
 
@@ -204,6 +246,12 @@ static func build_weapon(l: Dictionary) -> Node3D:
 			add(root, box(0.42, 0.05, 0.06), Vector3(side * 0.2, 0.05, -0.54), metal, Vector3(0, side * -18, 0))
 		add(root, box(0.02, 0.02, 0.5), Vector3(0, 0.09, -0.4), metal)
 		_add_extra(root, l, Vector3(0, 0.0, -0.66))
+		return root
+	if l.head == 9: # throwing knife: short blade, ring pommel
+		add(root, cyl(0.025, 0.025, 0.14), Vector3.ZERO, dark)
+		add(root, box(0.1, 0.03, 0.04), Vector3(0, 0.08, 0), metal)
+		add(root, box(0.015, 0.24, 0.06), Vector3(0, 0.21, 0), metal)
+		add(root, cyl(0.0, 0.03, 0.06, 4), Vector3(0, 0.35, 0), metal).scale = Vector3(0.5, 1, 1)
 		return root
 	add(root, cyl(0.03, 0.035, h + 0.25), Vector3(0, h * 0.5 - 0.12, 0), wood)
 	add(root, ball(0.05), Vector3(0, -0.25, 0), metal)

@@ -84,7 +84,7 @@ func _rules() -> void:
 	_check(not Gear.is_valid({"handle": 99}), "broken loadouts rejected")
 	for p in Gear.PRESETS:
 		_check(Gear.is_valid(p), "preset affordable: " + Gear.weapon_name(p))
-	var rich := {"handle": 2, "head": 7, "material": 3, "extra": 2, "offhand": 2, "armor": 3}
+	var rich := {"handle": 2, "head": 3, "material": 3, "extra": 2, "offhand": 2, "armor": 3, "ranged": 3}
 	_check(not Gear.is_valid(rich), "over-budget gear rejected")
 	var sword: Dictionary = Gear.PRESETS[0]
 	var hammer: Dictionary = Gear.PRESETS[1]
@@ -289,7 +289,7 @@ func _rules() -> void:
 	for head in [4, 3, 0]:
 		Game.leave()
 		await _steps(3)
-		fs = await _start({"handle": 1, "head": head, "material": 2, "extra": 2, "offhand": 0, "armor": 1}, sword)
+		fs = await _start({"handle": 1, "head": head, "material": 2, "extra": 2, "offhand": 0, "armor": 1, "ranged": 0}, sword)
 		for v in get_tree().root.find_children("*", "PlayerView", true, false):
 			v.dev = ""
 		a = fs[0]
@@ -345,19 +345,45 @@ func _rules() -> void:
 	await _steps(5)
 	_check(fs[0].hp == 70.0 and mt.flasks.is_empty(), "walking over it heals 30 (%.0f hp)" % fs[0].hp)
 
-	# bow
+	# side weapons
+	var old_bow := {"handle": 0, "head": 6, "material": 2, "extra": 0, "offhand": 0, "armor": 1}
+	_check(not Gear.is_valid(old_bow) and Gear.is_valid(Gear.upgrade(old_bow)) and Gear.upgrade(old_bow).ranged == 2,
+		"a bow is a side weapon now, and old saved gear moves it there")
 	Game.leave()
 	await _steps(3)
-	var bow := {"handle": 0, "head": 6, "material": 2, "extra": 0, "offhand": 0, "armor": 1}
+	var bow := {"handle": 0, "head": 0, "material": 2, "extra": 0, "offhand": 0, "armor": 1, "ranged": 2}
 	fs = await _start(bow, sword)
+	mt = Game.match_node
 	for v in get_tree().root.find_children("*", "PlayerView", true, false):
 		v.dev = ""
 	_put(fs[0], Vector3(-16, 0.05, 2.5), 0)
 	_put(fs[1], Vector3(-16, 0.05, -6), 180)
 	await _steps(5)
+	_check(not fs[0].aiming and fs[0].st.ranged <= 0.0 and fs[0].ammo == 6, "starts with the sword in hand and 6 arrows")
+	_press(fs[0], Dev.SWITCH)
+	await _steps(3)
+	_check(fs[0].aiming and fs[0].st.ranged > 0.0 and fs[0].rig.holding_side, "the switch button takes the bow")
+	var arrow_hits := []
+	for i in 5:
+		fs[1].hp = 100
+		_press(fs[0], Dev.LIGHT)
+		await _steps(60)
+		arrow_hits.append(roundi(100 - fs[1].hp))
+	_check(arrow_hits.min() >= 15 and fs[0].ammo == 1, "arrows hit hard at range %s, 1 arrow left" % str(arrow_hits))
+	_put(fs[1], Vector3(-16, 0.05, 15), 180) # out of the way: the last arrow lands on the ground
+	fs[0].stamina = 100.0
 	_press(fs[0], Dev.LIGHT)
 	await _steps(90)
-	_check(fs[1].hp < 100, "arrow hits at range (%.1f)" % (100 - fs[1].hp))
+	_check(not fs[0].aiming and fs[0].ammo == 0, "out of arrows: the sword comes back by itself")
+	var stuck := mt._arrows.values().filter(func(w): return w.stuck)
+	_check(stuck.size() == 1, "the missed arrow stays where it landed")
+	if stuck:
+		_put(fs[0], stuck[0].node.global_position + Vector3.UP * 0.1, 0)
+		await _steps(5)
+	_check(fs[0].ammo == 1 and mt._arrows.is_empty(), "walking over your arrow picks it up")
+	_press(fs[0], Dev.SWITCH)
+	await _steps(3)
+	_check(fs[0].aiming, "and you can shoot it again")
 	fs[1].die()
 	await _wait(4.6)
 	_check(Game.phase == "craft" and Game.slots[0].wins == 1, "winning a round goes back to crafting")
@@ -1073,8 +1099,8 @@ func _smooth() -> void:
 
 
 func _moves() -> void:
-	var fs := await _start(Gear.PRESETS[5] if _args.has("katana") else {"handle": 0, "head": 0, "material": 3, "extra": 0, "offhand": 1, "armor": 2},
-		{"handle": 1, "head": 4, "material": 2, "extra": 2, "offhand": 0, "armor": 1})
+	var fs := await _start(Gear.PRESETS[5] if _args.has("katana") else {"handle": 0, "head": 0, "material": 3, "extra": 0, "offhand": 1, "armor": 2, "ranged": 0},
+		{"handle": 1, "head": 4, "material": 2, "extra": 2, "offhand": 0, "armor": 1, "ranged": 0})
 	var m: Match = Game.match_node
 	for v in m.views:
 		v.dev = ""

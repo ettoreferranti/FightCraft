@@ -321,19 +321,26 @@ func shoot(a: Fighter) -> void:
 		goal = from - look.z * 40.0
 	var speed: float = a.st.ranged * (1.25 if a.heavy else 1.0)
 	_arrow_id += 1
-	Game.event.rpc("arrow", [_arrow_id, a.id, from, (goal - from).normalized() * speed + Vector3.UP * 0.6, a.damage_out()])
+	if a.aiming:
+		a.ammo = maxi(0, a.ammo - 1)
+	var kind: int = Gear.part(a.info.loadout, "ranged").head
+	Game.event.rpc("arrow", [_arrow_id, a.id, from, (goal - from).normalized() * speed + Vector3.UP * 0.6, a.damage_out(), kind])
 
 
 func _move_arrows(dt: float) -> void:
 	for id in _arrows.keys():
 		var w: Dictionary = _arrows[id]
 		w.t += dt
-		if w.t > 8.0:
+		if w.t > 8.0 and not w.stuck:
 			w.node.queue_free()
 			_arrows.erase(id)
 			continue
 		if w.vel == Vector3.ZERO:
+			if w.stuck and Game.is_host():
+				_pick_up(id, w)
 			continue
+		if w.kind == 9:
+			w.node.get_child(0).rotate_x(-dt * 25.0) # knives tumble
 		w.vel.y -= 7.0 * dt
 		var next: Vector3 = w.node.global_position + w.vel * dt
 		if Game.is_host():
@@ -354,6 +361,17 @@ func _move_arrows(dt: float) -> void:
 				Game.event.rpc("arrow_end", [id, hit.position, body is Fighter or body is Prop])
 				continue
 		w.node.look_at_from_position(next, next + w.vel)
+
+
+## Walk over your own arrows (or knives) to get them back.
+func _pick_up(id: int, w: Dictionary) -> void:
+	var f: Fighter = fighters.get(w.owner)
+	if not f or f.state == Fighter.DEAD or f.ammo >= f.main_st.ammo:
+		return
+	var to: Vector3 = f.global_position - w.node.global_position
+	if Vector2(to.x, to.z).length() < 1.0 and absf(to.y) < 1.6:
+		f.ammo += 1
+		Game.event.rpc("arrow_gone", [id])
 
 
 # --- network ---------------------------------------------------------------------------
@@ -431,11 +449,22 @@ func on_event(kind: String, d: Array) -> void:
 					v.shake(0.4))
 		"arrow":
 			var n := Node3D.new()
-			Gear.add(n, Gear.cyl(0.015, 0.015, 0.8, 6), Vector3.ZERO, Gear.mat(Color("8a6a45")), Vector3(90, 0, 0))
-			Gear.add(n, Gear.box(0.1, 0.1, 0.16), Vector3(0, 0, 0.34), Gear.mat(Color.WHITE))
+			var look := Node3D.new()
+			n.add_child(look)
+			var shot: int = d[5]
+			if shot == 9: # knife
+				var knife := Gear.build_weapon({"handle": 0, "head": 9, "material": 2, "extra": 0, "offhand": 0, "armor": 0, "ranged": 0})
+				knife.rotation_degrees.x = -90
+				knife.position.z = 0.15
+				look.add_child(knife)
+			else:
+				var long := 0.8 if shot == 6 else 0.5
+				Gear.add(look, Gear.cyl(0.015, 0.015, long, 6) if shot == 6 else Gear.cyl(0.025, 0.025, long, 6), Vector3.ZERO, Gear.mat(Color("8a6a45")), Vector3(90, 0, 0))
+				Gear.add(look, Gear.box(0.1, 0.1, 0.16) if shot == 6 else Gear.box(0.08, 0.02, 0.1), Vector3(0, 0, long * 0.42), Gear.mat(Color.WHITE))
+				Gear.add(look, Gear.cyl(0.0, 0.03, 0.08, 4), Vector3(0, 0, -long * 0.5), Gear.mat(Color("81868f"), 0.8), Vector3(-90, 0, 0))
 			add_child(n)
 			n.look_at_from_position(d[2], d[2] + d[3])
-			_arrows[d[0]] = {"node": n, "vel": d[3], "owner": d[1], "dmg": d[4], "t": 0.0}
+			_arrows[d[0]] = {"node": n, "vel": d[3], "owner": d[1], "dmg": d[4], "t": 0.0, "kind": shot, "stuck": false}
 			Sfx.play("arrow", -4.0)
 		"arrow_end":
 			if _arrows.has(d[0]):
@@ -444,9 +473,16 @@ func on_event(kind: String, d: Array) -> void:
 				w.vel = Vector3.ZERO
 				if d[2]:
 					w.t = 99.0
+				else:
+					w.stuck = true # stays where it landed, for its owner to pick up
 			Sfx.play("clink", -14.0)
 		"hit":
 			_show_hit(d)
+		"arrow_gone":
+			if _arrows.has(d[0]):
+				_arrows[d[0]].node.queue_free()
+				_arrows.erase(d[0])
+				Sfx.play("clink", -10.0)
 		"flask":
 			var n := _flask_model()
 			n.position = d[1]
