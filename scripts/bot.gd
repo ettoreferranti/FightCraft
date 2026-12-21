@@ -47,6 +47,12 @@ func update(dt: float, fighters: Array) -> void:
 	var move := Vector2(0, -1) if flat > want else Vector2(_strafe * 0.6, 0.15)
 	if ranged and flat < 5.0:
 		move = Vector2(_strafe * 0.5, 1)
+	# hurt: go for a healing flask if it is closer than the enemy
+	var flask := _nearest_flask()
+	if _f.hp < 65.0 and flask != Vector3.INF and _f.global_position.distance_to(flask) < flat:
+		var tf := flask - _f.global_position
+		yaw = atan2(-tf.x, -tf.z)
+		move = Vector2(0, -1)
 	var pitch := atan2(to.y, flat) + (flat * 0.004 if ranged else 0.0)
 	# Walking into something: jump (which also climbs), then try going around it.
 	if flat > want and _f.state == Fighter.IDLE and _f.global_position.distance_to(_last_pos) < dt * 1.5:
@@ -104,3 +110,11 @@ func _notices(f: Fighter) -> bool:
 
 func _sees(foe: Fighter) -> bool:
 	return _f._ray(_f.center(), foe.center(), Fighter.WORLD).is_empty()
+
+
+func _nearest_flask() -> Vector3:
+	var best := Vector3.INF
+	for n: Node3D in _f.match_ref.flasks.values():
+		if best == Vector3.INF or _f.global_position.distance_to(n.global_position) < _f.global_position.distance_to(best):
+			best = n.global_position
+	return best

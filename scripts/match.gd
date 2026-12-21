@@ -18,6 +18,10 @@ var _arrow_id := 0
 var _falling: Array = [] # [index, time] of blocks about to collapse
 var _last_count := 99
 var _drops: Array = [] # platforms coming down: {deck, at, by, hurt}
+var flasks := {} # id -> node: healing flasks dropped by the defeated
+var _flask_id := 0
+
+const FLASK_HEAL := 30.0
 
 
 func _ready() -> void:
@@ -78,6 +82,7 @@ func _physics_process(dt: float) -> void:
 			_falling.erase(b)
 			_collapse(b[0])
 	_fall_decks()
+	_drink_flasks()
 	var alive := fighters.values().filter(func(f): return f.state != Fighter.DEAD)
 	if not over and alive.size() <= 1:
 		over = true
@@ -191,14 +196,17 @@ func strike(a: Fighter, f: Fighter, dmg: float, from: Vector3, knock: float, pie
 	if a and a.st.ranged <= 0.0 and a.is_falling_attack():
 		dmg *= 1.5
 		note = "DEATH FROM ABOVE!"
-	_hurt(f, dmg, from, knock, pierce, guard, note, true, a if a and a.st.ranged <= 0.0 else null)
+	if _hurt(f, dmg, from, knock, pierce, guard, note, true, a if a and a.st.ranged <= 0.0 else null) == "kill" and a:
+		a.stamina = 100.0 # the winner of a fight gets a second wind, so a third player cannot just pick them off
 
 
-func _hurt(f: Fighter, dmg: float, from: Vector3, knock: float, pierce: float, guard: float, note: String, blockable := true, a: Fighter = null) -> void:
+func _hurt(f: Fighter, dmg: float, from: Vector3, knock: float, pierce: float, guard: float, note: String, blockable := true, a: Fighter = null) -> String:
 	var before := f.hp
 	var r := f.take_hit(dmg, from, knock, pierce, guard, blockable)
 	if r == "miss":
-		return
+		return r
+	if r == "kill":
+		_drop_flask(f)
 	if r == "guardbreak":
 		note = "GUARD BROKEN!"
 	if a:
@@ -206,6 +214,29 @@ func _hurt(f: Fighter, dmg: float, from: Vector3, knock: float, pierce: float, g
 			f.velocity.y = 5.5
 			f.grounded = false
 	Game.event.rpc("hit", [f.id, before - f.hp, r, note, a.id if a else -1])
+	return r
+
+
+## The defeated drop a healing flask on the ground for whoever gets there first.
+func _drop_flask(f: Fighter) -> void:
+	var q := PhysicsRayQueryParameters3D.create(f.center(), f.center() + Vector3.DOWN * 6.0, Fighter.WORLD)
+	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	if not hit:
+		return
+	_flask_id += 1
+	Game.event.rpc("flask", [_flask_id, hit.position])
+
+
+func _drink_flasks() -> void:
+	for id in flasks.keys():
+		var at: Vector3 = flasks[id].global_position
+		for f: Fighter in fighters.values():
+			var to := f.global_position - at
+			if f.state != Fighter.DEAD and f.hp < Fighter.MAX_HP and Vector2(to.x, to.z).length() < 0.9 and absf(to.y) < 1.2:
+				var before := f.hp
+				f.hp = minf(Fighter.MAX_HP, f.hp + FLASK_HEAL)
+				Game.event.rpc("drink", [id, f.id, f.hp - before])
+				break
 
 
 func shove(a: Fighter) -> void:
@@ -416,6 +447,22 @@ func on_event(kind: String, d: Array) -> void:
 			Sfx.play("clink", -14.0)
 		"hit":
 			_show_hit(d)
+		"flask":
+			var n := _flask_model()
+			n.position = d[1]
+			add_child(n)
+			flasks[d[0]] = n
+		"drink":
+			if flasks.has(d[0]):
+				var n: Node3D = flasks[d[0]]
+				flasks.erase(d[0])
+				arena.burst(n.global_position + Vector3.UP * 0.3, Gear.mat(Color("7dff9a")), 10, 0.05, 3.0)
+				n.queue_free()
+			var f: Fighter = fighters.get(d[1])
+			if f:
+				Sfx.play("go", -6.0)
+				f.rig.flash(Color("7dff9a"))
+				_float_text(f, "+%d" % roundi(d[2]), Color("7dff9a"))
 		"over":
 			over = true
 			Sfx.play("win")
@@ -453,19 +500,49 @@ func _show_hit(d: Array) -> void:
 	var text := str(roundi(d[1])) if d[1] >= 1.0 else ""
 	if d[3] != "":
 		text = d[3] + "\n" + text
+	_float_text(f, text, Color("ffe08a") if blocked or d[3] != "" else Color.WHITE)
+	for v in views:
+		if v.fighter == f:
+			v.shake(0.12 + d[1] * 0.008)
+
+
+func _float_text(f: Fighter, text: String, col: Color) -> void:
 	var l := Label3D.new()
 	l.text = text
 	l.font_size = 64
 	l.outline_size = 16
 	l.pixel_size = 0.005
 	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	l.modulate = Color("ffe08a") if blocked or d[3] != "" else Color.WHITE
+	l.modulate = col
 	l.position = f.global_position + Vector3(randf_range(-0.3, 0.3), 2.1, 0)
 	add_child(l)
 	var tw := create_tween()
 	tw.tween_property(l, "position:y", l.position.y + 1.0, 0.9)
 	tw.parallel().tween_property(l, "modulate:a", 0.0, 0.9).set_ease(Tween.EASE_IN)
 	tw.tween_callback(l.queue_free)
-	for v in views:
-		if v.fighter == f:
-			v.shake(0.12 + d[1] * 0.008)
+
+
+## A round green bottle with a cork that glows, bobs and turns so it is easy to spot.
+func _flask_model() -> Node3D:
+	var root := Node3D.new()
+	var spin := Node3D.new()
+	root.add_child(spin)
+	var glass := Gear.mat(Color("49e07a"))
+	glass.emission_enabled = true
+	glass.emission = Color("2fd060")
+	glass.emission_energy_multiplier = 1.4
+	Gear.add(spin, Gear.ball(0.13), Vector3(0, 0.2, 0), glass)
+	Gear.add(spin, Gear.cyl(0.045, 0.05, 0.12), Vector3(0, 0.36, 0), glass)
+	Gear.add(spin, Gear.cyl(0.04, 0.035, 0.06), Vector3(0, 0.44, 0), Gear.mat(Color("8a5a33")))
+	var light := OmniLight3D.new()
+	light.light_color = Color("7dff9a")
+	light.light_energy = 0.8
+	light.omni_range = 2.0
+	light.position = Vector3(0, 0.4, 0)
+	root.add_child(light)
+	var tw := spin.create_tween().set_loops()
+	tw.tween_property(spin, "position:y", 0.12, 0.8).set_trans(Tween.TRANS_SINE)
+	tw.tween_property(spin, "position:y", 0.0, 0.8).set_trans(Tween.TRANS_SINE)
+	var turn := spin.create_tween().set_loops()
+	turn.tween_property(spin, "rotation:y", TAU, 2.5).from(0.0)
+	return root

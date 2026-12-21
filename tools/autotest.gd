@@ -323,6 +323,28 @@ func _rules() -> void:
 
 	_check(chain_hits >= 54, "chain weapons land %d of 72 swings" % chain_hits)
 
+	# beating someone gives a second wind, and they drop a healing flask
+	Game.leave()
+	await _steps(3)
+	fs = await _start(sword, sword)
+	for v in get_tree().root.find_children("*", "PlayerView", true, false):
+		v.dev = ""
+	_put(fs[0], Vector3(-16, 0.05, 2.0), 0)
+	_put(fs[1], Vector3(-16, 0.05, 0.4), 180)
+	await _steps(10)
+	fs[0].stamina = 10.0
+	fs[1].hp = 3.0
+	_press(fs[0], Dev.LIGHT, Vector2(0, -1))
+	await _steps(45)
+	var mt: Match = Game.match_node
+	_check(fs[1].state == Fighter.DEAD and fs[0].stamina > 90.0, "the winner of a fight gets their stamina back (%.0f)" % fs[0].stamina)
+	_check(mt.flasks.size() == 1, "the defeated drop a healing flask")
+	fs[0].hp = 40.0
+	if mt.flasks:
+		_put(fs[0], mt.flasks.values()[0].global_position + Vector3.UP * 0.05, 0)
+	await _steps(5)
+	_check(fs[0].hp == 70.0 and mt.flasks.is_empty(), "walking over it heals 30 (%.0f hp)" % fs[0].hp)
+
 	# bow
 	Game.leave()
 	await _steps(3)
