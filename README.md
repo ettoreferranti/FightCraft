@@ -80,7 +80,7 @@ Good to know:
 - The katana is quick and cuts deepest out of a slide. It wants both hands, so a shield slows it.
 - A chain makes the weapon's head swing freely. It hits where the head really is.
 - Hits from behind, and hits while falling, do extra damage.
-- Bushes hide you. Ladders and ledges up to about 2.5 m can be climbed.
+- Bushes hide you. Ladders and ledges up to about 2.5 m can be climbed. Jumping costs a little stamina, climbing is free.
 
 ## Status
 
