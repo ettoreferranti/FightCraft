@@ -96,6 +96,21 @@ func _rules() -> void:
 		v.dev = "" # the test drives the fighters
 	m.views.clear()
 
+	var pad := {JOY_BUTTON_A: Dev.JUMP, JOY_BUTTON_X: Dev.LIGHT, JOY_BUTTON_Y: Dev.HEAVY, JOY_BUTTON_B: Dev.BLOCK,
+		JOY_BUTTON_RIGHT_SHOULDER: Dev.DODGE, JOY_BUTTON_LEFT_SHOULDER: Dev.SHOVE, JOY_BUTTON_DPAD_UP: Dev.SWITCH}
+	var wrong := []
+	for button in pad:
+		for down in [true, false]:
+			var e := InputEventJoypadButton.new()
+			e.device = 7
+			e.button_index = button
+			e.pressed = down
+			Input.parse_input_event(e)
+			Input.flush_buffered_events()
+			if Dev.buttons("pad7") != ((1 << pad[button]) if down else 0):
+				wrong.append(button)
+	_check(wrong.is_empty(), "controller buttons do what the help says %s" % str(wrong))
+
 	_put(a, Vector3(-16, 0.05, 1), 0)
 	_put(b, Vector3(-16, 0.05, -0.4), 180)
 	await _steps(5)
