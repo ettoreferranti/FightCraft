@@ -14,6 +14,7 @@ const MANTLE := 2.5
 const TALL := 1.8
 const CROUCHED := 1.3
 const SPRINT_COST := 20.0 # stamina per second
+const JUMP_COST := 10.0 # climbing a ledge stays free
 const WORLD := 1
 const FIGHTERS := 2
 const PROPS := 4
@@ -287,7 +288,7 @@ func _free_actions(wish: Vector3) -> void:
 	elif _take(Dev.JUMP):
 		if grounded:
 			var d := wish.normalized() if wish.length() > 0.2 else forward()
-			if not _try_mantle(d):
+			if not _try_mantle(d) and _spend(JUMP_COST):
 				velocity.y = JUMP_SPEED
 				grounded = false
 	elif in_held & (1 << Dev.BLOCK) and state != BLOCK and grounded:
