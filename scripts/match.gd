@@ -21,7 +21,7 @@ var _drops: Array = [] # platforms coming down: {deck, at, by, hurt}
 var flasks := {} # id -> node: healing flasks dropped by the defeated
 var _flask_id := 0
 
-const FLASK_HEAL := 30.0
+const FLASK_HEAL := 50.0
 
 
 func _ready() -> void:
