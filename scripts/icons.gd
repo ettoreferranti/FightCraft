@@ -333,6 +333,19 @@ func _dice(stage: Node3D) -> void:
 		turned.add_child(l)
 
 
+## A small keyboard of three rows; some keys are lit.
+func _keycaps(stage: Node3D, at: Vector3, wide: int, lit: Array) -> void:
+	Gear.add(stage, Gear.box(wide * 0.13 + 0.05, 0.46, 0.05), at, Gear.mat(Color("2b2f36")))
+	for y in 3:
+		for x in wide:
+			var on := Vector2i(x, y) in lit
+			if y == 2 and x > 0:
+				continue
+			var space := y == 2
+			Gear.add(stage, Gear.box(0.11 if not space else 0.4, 0.11, 0.06), at + Vector3(((wide - 1) * 0.5 - x) * 0.13 if not space else 0.0, 0.14 - y * 0.14, -0.05),
+				Gear.mat(Color("ffcf4a") if on or space else Color("d9dde3")))
+
+
 ## Some bars going up, for "how much" settings.
 func _bars(stage: Node3D, lit: int, of_all: int, col: Color) -> void:
 	for k in of_all:
@@ -394,6 +407,36 @@ func _thing(stage: Node3D, what: String) -> void:
 			var p := PrismMesh.new()
 			p.size = Vector3(0.46, 0.3, 0.1)
 			Gear.add(stage, p, Vector3(0.22, 0, 0), gold, Vector3(0, 0, -90))
+		"dev_kbm": # a keyboard with W, A, S and D lit, and a mouse
+			_look_at(0, 1.15)
+			_keycaps(stage, Vector3(0.14, 0.02, 0), 5, [Vector2i(1, 0), Vector2i(0, 1), Vector2i(1, 1), Vector2i(2, 1)])
+			var m := Gear.mat(Color("d9dde3"))
+			Gear.add(stage, Gear.ball(0.13), Vector3(-0.42, 0, 0), m).scale = Vector3(0.85, 1.35, 0.6)
+			Gear.add(stage, Gear.box(0.012, 0.15, 0.03), Vector3(-0.42, 0.1, -0.075), Gear.mat(Color("2b2f36")))
+			Gear.add(stage, Gear.cyl(0.02, 0.02, 0.05), Vector3(-0.42, 0.08, -0.09), gold)
+		"dev_keys": # the four arrow keys
+			for k in 4:
+				var at: Vector3 = [Vector3(0, 0.15, 0), Vector3(0.3, -0.15, 0), Vector3(0, -0.15, 0), Vector3(-0.3, -0.15, 0)][k]
+				Gear.add(stage, Gear.box(0.27, 0.27, 0.1), at, Gear.mat(Color("d9dde3")))
+				var p := PrismMesh.new()
+				p.size = Vector3(0.14, 0.12, 0.03)
+				Gear.add(stage, p, at + Vector3(0, 0, -0.06), Gear.mat(Color("2b2f36")), Vector3(0, 0, [0, -90, 180, 90][k]))
+		"dev_pad":
+			var body := Gear.mat(Color("d9dde3"))
+			var dark := Gear.mat(Color("2b2f36"))
+			Gear.add(stage, Gear.box(0.5, 0.3, 0.12), Vector3(0, 0.06, 0), body)
+			for side in [-1.0, 1.0]:
+				Gear.add(stage, Gear.ball(0.19), Vector3(side * 0.26, 0.04, 0), body).scale.z = 0.4
+				var grip := CapsuleMesh.new()
+				grip.radius = 0.1
+				grip.height = 0.42
+				Gear.add(stage, grip, Vector3(side * 0.33, -0.13, 0), body, Vector3(0, 0, side * 16))
+				Gear.add(stage, Gear.cyl(0.065, 0.065, 0.06, 20), Vector3(side * 0.12, -0.03, -0.1), dark, Vector3(90, 0, 0))
+			for r in [Vector3(0.14, 0.045, 0.05), Vector3(0.045, 0.14, 0.05)]:
+				Gear.add(stage, Gear.box(r.x, r.y, r.z), Vector3(0.27, 0.1, -0.1), dark)
+			for k in 4: # Y, B, A, X
+				var a := k * TAU / 4.0
+				Gear.add(stage, Gear.ball(0.032), Vector3(-0.27 - sin(a) * 0.07, 0.1 + cos(a) * 0.07, -0.1), Looks.glow([Color("ffc93a"), Color("ff5a4a"), Color("5fd45a"), Color("4a9dff")][k]))
 		"sound0": _bars(stage, 0, 3, gold.albedo_color)
 		"sound1": _bars(stage, 1, 3, gold.albedo_color)
 		"sound2": _bars(stage, 3, 3, gold.albedo_color)

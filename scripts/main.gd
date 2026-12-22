@@ -5,6 +5,7 @@ var _ui := Control.new()
 var _shown := ""
 var _screen: Control
 var _players: HBoxContainer # the lobby's four places
+var _joins := {} # the lobby's pictures of input devices
 var _backdrop: Backdrop
 var _back := Callable() # what B, E, M and Esc do on this page
 var _road: Road
@@ -25,6 +26,9 @@ func _ready() -> void:
 	_ui.theme = Ui.theme()
 	layer.add_child(_ui)
 	Game.changed.connect(_on_changed)
+	Input.joy_connection_changed.connect(func(_id, _on):
+		if Game.phase == "lobby":
+			_shade_joins())
 	Game.notice.connect(func(t): if _notice: _notice.text = t)
 	_on_changed()
 	var args := OS.get_cmdline_user_args()
@@ -278,7 +282,16 @@ func _lobby() -> void:
 		v.add_child(Ui.label("Hosting. Others can join at:  " + Game.lan_ip() if Game.is_host() else "Connected to the host, who starts the fight", 20, Color("9fd08a")))
 	_players = Ui.row()
 	v.add_child(_players)
-	v.add_child(Ui.label("Join:  SPACE  keyboard + mouse     N  arrow keys     A  controller          Leave:  E  /  M  /  B, or press your picture", 18, Color("e8d9a8")))
+	var who := Ui.row(8) # everybody who can still be added
+	v.add_child(who)
+	who.add_child(Ui.label("Add  ", 24, Color("f0dfc0")))
+	_joins = {}
+	for d in [["kbm", "Keyboard\n[Space]"], ["keys", "Arrow keys\n[N]"], ["pad", "Controller\n[A]"]]:
+		var b := Ui.card(d[1], "dev_" + d[0], _add_person.bind(d[0]), Vector2(122, 146))
+		if not Game.is_host(): # their A and Space only join
+			b.focus_mode = Control.FOCUS_NONE
+		who.add_child(b)
+		_joins[d[0]] = b
 	var h := Ui.row()
 	if not Game.is_host():
 		var leave := Ui.card("Menu", "return", func(): Game.leave(), Vector2(150, 140))
@@ -286,12 +299,12 @@ func _lobby() -> void:
 		h.add_child(leave)
 		v.add_child(h)
 		return
-	var foes := Ui.row(8)
-	v.add_child(foes)
-	foes.add_child(Ui.label("Add a computer  ", 22, Color("f0dfc0")))
+	var gap := Control.new()
+	gap.custom_minimum_size.x = 14
+	who.add_child(gap)
 	for i in Bot.LEVELS.size():
-		foes.add_child(Ui.card(_level_name(i), "bot:%d" % i, func():
-			Sfx.play("clang" if Game.add_bot_of(i) else "thud", -10.0), Vector2(118, 124)))
+		who.add_child(Ui.card(_level_name(i) + "\ncomputer", "bot:%d" % i, func():
+			Sfx.play("clang" if Game.add_bot_of(i) else "thud", -10.0), Vector2(122, 146)))
 	_weather_row(v)
 	v.add_child(h)
 	var start := Ui.card("Start", "fight", Game.begin, Vector2(190, 140))
@@ -311,6 +324,25 @@ func _lobby() -> void:
 	edit.text_submitted.connect(func(_t): start.grab_focus())
 	arena.add_child(edit)
 	start.grab_focus()
+
+
+## Pressing the picture of a keyboard half or a controller does the same as its join key.
+func _add_person(dev: String) -> void:
+	if dev == "pad":
+		dev = _free_pad()
+	if dev == "" or Game.slots.size() >= Game.MAX_PLAYERS or Game.my_slots().any(func(s): return s.dev == dev):
+		Sfx.play("thud", -10.0)
+		return
+	Sfx.play("clang", -12.0)
+	Game.add_player(dev)
+
+
+## A connected controller nobody plays with yet, or "".
+func _free_pad() -> String:
+	for id in Input.get_connected_joypads():
+		if not Game.my_slots().any(func(s): return s.dev == "pad%d" % id):
+			return "pad%d" % id
+	return ""
 
 
 ## Four places: who sits there (press to remove them), or how to get in.
@@ -346,7 +378,7 @@ func _refresh_lobby() -> void:
 		p.add_child(v)
 		if s.is_empty():
 			v.add_child(Ui.label("Free", 22, Color("a99f93")))
-			v.add_child(Ui.label("a computer joins you" if i == 1 and Game.slots.size() == 1 else "press to join", 15, Color("a99f93")))
+			v.add_child(Ui.label("a computer joins you" if i == 1 and Game.slots.size() == 1 else "", 15, Color("a99f93")))
 			continue
 		p.pressed.connect(func():
 			Sfx.play("thud", -8.0)
@@ -365,12 +397,20 @@ func _refresh_lobby() -> void:
 			var cross := Ui.label("x", 24, Color("ff8a70")) # says: pressing this removes them
 			cross.position = Vector2(184, 2)
 			p.add_child(cross)
+	_shade_joins()
 	if at >= 0: # stay in the row while somebody is left there
 		var left := mini(at, Game.slots.size() - 1)
 		if left >= 0 and _players.get_child(left).focus_mode == Control.FOCUS_ALL:
 			_players.get_child(left).grab_focus()
 		else:
 			_focus_start()
+
+
+## Dark: already playing, or no (other) controller connected.
+func _shade_joins() -> void:
+	for d in _joins:
+		var free: bool = _free_pad() != "" if d == "pad" else not Game.my_slots().any(func(s): return s.dev == d)
+		_joins[d].modulate = Color.WHITE if free else Color(0.5, 0.5, 0.5)
 
 
 func _focus_start() -> void:
