@@ -40,6 +40,7 @@ var fixed_look := "" # host's choice; empty = random every round
 var twist := "" # this round's silly rule, see Twists
 var fixed_twist := "surprise" # host's choice, one of Twists.all_choices()
 var _last_twist := ""
+var _twist_bag: Array = [] # those still to come, see Twists.pick
 var _plain_rounds := 1 # since the last twist
 var fixed_seed := -1 # host's choice; -1 = a new arena every round
 var info := ""
@@ -526,10 +527,11 @@ func start_fight() -> void:
 			s.loadout = Gear.SANTA.duplicate()
 		elif costume(s) == "elf": # elves are dressed by Rig
 			s.loadout.erase("look")
-	twist = Twists.pick(fixed_twist, _last_twist, _plain_rounds)
+	twist = Twists.pick(fixed_twist, _last_twist, _plain_rounds, _twist_bag)
 	_plain_rounds = 0 if twist else _plain_rounds + 1
 	if twist:
 		_last_twist = twist
+		_save_settings() # goes on with the others next time
 	if twist == "hammers":
 		for s in slots:
 			s.crafted = s.loadout # given back after the round
@@ -657,6 +659,8 @@ func load_settings() -> void:
 	sound = clampi(int(c.get_value("sound", "level", 2)), 0, SOUND.size() - 1)
 	mouse = clampi(int(c.get_value("input", "mouse", 1)), 0, MOUSE.size() - 1)
 	bot_level = clampi(int(c.get_value("bots", "level", 1)), 0, Bot.LEVELS.size() - 1)
+	_twist_bag = Array(c.get_value("twists", "bag", [])).filter(func(t): return Twists.INFO.has(t))
+	_last_twist = str(c.get_value("twists", "last", ""))
 	_apply_sound()
 
 
@@ -667,6 +671,8 @@ func _save_settings() -> void:
 	c.set_value("sound", "level", sound)
 	c.set_value("input", "mouse", mouse)
 	c.set_value("bots", "level", bot_level)
+	c.set_value("twists", "bag", _twist_bag)
+	c.set_value("twists", "last", _last_twist)
 	c.save(settings_path)
 
 

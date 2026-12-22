@@ -2359,8 +2359,12 @@ func _twists() -> void:
 	var last := ""
 	var again := 0
 	var plain := 0
+	var bag := []
+	var order := []
 	for i in 3000:
-		var t := Twists.pick("surprise", last, plain)
+		var t := Twists.pick("surprise", last, plain, bag)
+		if t:
+			order.append(t)
 		plain = 0 if t else plain + 1
 		seen[t] = seen.get(t, 0) + 1
 		if t and t == last:
@@ -2368,6 +2372,14 @@ func _twists() -> void:
 		if t:
 			last = t
 	_check(seen.size() == 6 and absf(1.0 - seen[""] / 3000.0 - 0.38) < 0.04 and again == 0, "a bit more than one round in three, never the same twist twice in a row %s" % seen)
+	var full := range(order.size() / 5).all(func(k): return Twists.INFO.keys().all(func(t): return t in order.slice(k * 5, k * 5 + 5)))
+	_check(full, "all five come before one comes again (%s ...)" % [order.slice(0, 10)])
+	Game._twist_bag = ["moon"]
+	Game._last_twist = "bouncy"
+	Game._save_settings()
+	Game._twist_bag = []
+	Game.load_settings()
+	_check(Game._twist_bag == ["moon"] and Game._last_twist == "bouncy", "and that is remembered after closing the game")
 	_check(Twists.pick("never", "") == "" and Twists.pick("always", "moon") not in ["", "moon"] and Twists.pick("glass", "glass") == "glass", "never, always, and a chosen one")
 	# whole matches, one round after the other
 	for choice in ["always", "surprise"]:

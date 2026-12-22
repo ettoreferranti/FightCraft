@@ -22,13 +22,19 @@ static func choice_name(choice: String) -> String:
 	return CHOICES[choice] if CHOICES.has(choice) else INFO[choice][0]
 
 
-## This round's twist. Never the same one twice in a row, unless it was chosen.
-static func pick(choice: String, last: String, plain := 0) -> String:
+## This round's twist. All of them come once, in any order, before one comes again: `bag` holds those
+## still to come. Never the same one twice in a row, unless it was chosen.
+static func pick(choice: String, last: String, plain := 0, bag := []) -> String:
 	if INFO.has(choice):
 		return choice
 	if choice == "never" or choice == "surprise" and randf() > CHANCES[mini(plain, CHANCES.size() - 1)]:
 		return ""
-	return INFO.keys().filter(func(t): return t != last).pick_random()
+	if bag.is_empty():
+		bag.append_array(INFO.keys())
+		bag.shuffle()
+		if bag[-1] == last:
+			bag.push_front(bag.pop_back())
+	return bag.pop_back()
 
 
 ## Compared to the usual gravity.

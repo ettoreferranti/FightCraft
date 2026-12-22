@@ -103,7 +103,7 @@ not work, he stomps. Beat him three times to be champions.
 ## Twists
 
 A bit more than one round in three has a silly rule, announced during the countdown. After three rounds
-without one, the next always has a twist:
+without one, the next always has a twist. All five come once, in any order, before one comes again:
 
 - **Moon:** hardly any gravity. The giant Santa floats too.
 - **Big heads:** blows from above and chops hurt more. BONK!
