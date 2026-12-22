@@ -1649,7 +1649,9 @@ func _dressup() -> void:
 	we.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	we.environment.ambient_light_color = Color("b9c4dd")
 	vp.add_child(we)
-	var sheets := {"hats": [], "heads": [], "bodies": [], "backs": [], "random": []}
+	var sheets := {"hats": [], "heads": [], "bodies": [], "backs": [], "random": [], "lucy": []}
+	for i in 7:
+		sheets.lucy.append({"hat": 19, "back": 7, "armor": 1})
 	for i in Wardrobe.OPTIONS.hat.size():
 		sheets.hats.append({"hat": i, "hair": 1 + i % 9, "face": i % 8, "color": i % 9})
 	for i in 10:
@@ -1659,7 +1661,7 @@ func _dressup() -> void:
 	for i in 14:
 		sheets.bodies.append({"hat": 1, "hair": 3 + i % 4, "body": i % 3, "build": (i / 3) % 4, "outfit": i % 7, "color": i % 9, "back": 1})
 	for i in 14:
-		sheets.backs.append({"hat": 1, "hair": i % 10, "back": i % 7, "outfit": i % 7, "color": (i + 1) % 9, "armor": 1})
+		sheets.backs.append({"hat": 1, "hair": i % 10, "back": i % 8, "outfit": i % 7, "color": (i + 1) % 9, "armor": 1})
 	for i in 20:
 		sheets.random.append(Wardrobe.random())
 	for name in sheets:
@@ -1676,7 +1678,7 @@ func _dressup() -> void:
 			l.look = Wardrobe.clean(Wardrobe.DEFAULT.merged(sheets[name][i], true))
 			r.setup(l, Game.COLORS[i % Game.COLORS.size()])
 			r.position = Vector3(-(i % cols) * cell.x, -(i / cols) * cell.y, 0)
-			var turn := 3.6 if name == "backs" else 0.4
+			var turn: float = 3.6 if name == "backs" else (i * 0.9 if name == "lucy" else 0.4)
 			r.rotation.y = turn
 			for k in 30:
 				var at := r.position

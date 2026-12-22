@@ -165,7 +165,9 @@ func setup(l: Dictionary, color: Color, show := "") -> void:
 	Gear.add(_cape, Gear.box(0.4, 0.4, 0.03), Vector3(0, -0.19, 0), cloth)
 	_cape_low = _pivot(_cape, Vector3(0, -0.38, 0))
 	Gear.add(_cape_low, Gear.box(0.44, 0.4, 0.028), Vector3(0, -0.19, 0), cloth)
-	_cape.visible = _look.back == 0
+	_cape.visible = _look.back in [0, 7]
+	if _look.back == 7:
+		Wardrobe.add_lucy(_cape, _cape_low, suit)
 	Wardrobe.add_back(_body, _look, color, wide.x * 0.62, _movers)
 	_head = _pivot(_body, Vector3(0, 0.6, 0))
 	Gear.add(_head, Gear.ball(0.17), Vector3(0, 0.17, 0), skin)
@@ -604,6 +606,11 @@ func _move_parts(dt: float) -> void:
 			"apron":
 				var thigh := maxf(_leg_r.rotation.x + _bones[_leg_r].upper.rotation.x, _leg_l.rotation.x + _bones[_leg_l].upper.rotation.x)
 				n.rotation.x = clampf(thigh, -0.1, 1.5) - _body.rotation.x
+			"wag": # happier the faster you go
+				n.rotation.z = sin(_clock * (7.0 + 9.0 * going)) * (0.35 + 0.3 * going)
+			"tilt": # now and then she tilts her head
+				n.rotation.z = smoothstep(0.3, 0.7, sin(_clock * 0.9)) * 0.35
+				n.rotation.y = sin(_clock * 0.53) * 0.3
 			"spin":
 				n.rotation.y = fmod(n.rotation.y + dt * (2.5 + going * 22.0 + flying * 14.0), TAU)
 			"wind":

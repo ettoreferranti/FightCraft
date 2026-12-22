@@ -31,6 +31,7 @@ const OPTIONS := {
 		{"name": "Candle", "covers": true, "desc": "A bright idea"},
 		{"name": "Flower crown", "desc": "Fresh from the battlefield"},
 		{"name": "Unicorn horn", "desc": "For decoration only"},
+		{"name": "Lucy", "covers": true, "desc": "A toy poodle, fresh from her puppy cut. Wags when you run"},
 	],
 	"skin": [
 		{"name": "Porcelain", "col": Color("f3d3bd")}, {"name": "Light", "col": Color("e6b896")},
@@ -71,7 +72,7 @@ const OPTIONS := {
 		{"name": "Purple", "col": Color("7a3fb5")}, {"name": "Orange", "col": Color("ee7a1f")}, {"name": "Forest green", "col": Color("2f6b36")},
 	],
 	"back": [{"name": "Cape"}, {"name": "Nothing"}, {"name": "Angel wings"}, {"name": "Dragon wings"}, {"name": "Turtle shell"},
-		{"name": "Wind-up key"}, {"name": "Butterfly wings"}],
+		{"name": "Wind-up key"}, {"name": "Butterfly wings"}, {"name": "Lucy's cloak", "desc": "With her portrait and her paw prints"}],
 }
 
 
@@ -435,6 +436,72 @@ static func add_hat(head: Node3D, look: Dictionary, team: Color, movers: Array) 
 				Gear.add(h, Gear.cyl(0.034 - (i + 1) * 0.0053, 0.036 - i * 0.0053, 0.062, 10), Vector3(0, 0.02 + i * 0.053, -0.17 - i * 0.026), [white, Gear.mat(Color("f5a6d6"))][i % 2], Vector3(-26, 0, 0))
 			for x in [-1.0, 1.0]:
 				Gear.add(h, Gear.cyl(0.0, 0.045, 0.13, 8), Vector3(x * 0.12, 0.09, -0.01), white, Vector3(0, 0, x * -18)).scale.z = 0.6
+		19: # Lucy the toy poodle, lying on top with her front paws over the edge
+			var fur := Gear.mat(LUCY, 0.0, 1.0)
+			Gear.add(h, _dome(0.19), Vector3(0, -0.02, 0), cloth) # her cushion
+			Gear.add(h, Gear.cyl(0.2, 0.2, 0.035, 18), Vector3(0, -0.01, 0), second)
+			var dog := _pivot(h, Vector3(0, 0.14, 0.02))
+			_curls(dog, Vector3(0, 0.07, 0.05), Vector3(0.12, 0.105, 0.17), 46, fur)
+			for x in [-1.0, 1.0]: # legs as fluffy as the rest, all the way down
+				_curls(dog, Vector3(x * 0.075, -0.01, -0.13), Vector3(0.042, 0.042, 0.085), 14, fur)
+				_curls(dog, Vector3(x * 0.075, -0.065, -0.2), Vector3(0.04, 0.05, 0.04), 12, fur)
+				_curls(dog, Vector3(x * 0.115, 0.0, 0.12), Vector3(0.05, 0.05, 0.085), 14, fur)
+			Gear.add(dog, Gear.cyl(0.082, 0.088, 0.03, 16), Vector3(0, 0.155, -0.09), cloth, Vector3(-24, 0, 0)) # collar
+			var face := _pivot(dog, Vector3(0, 0.25, -0.12))
+			_poodle(face)
+			movers.append([face, "tilt", 1.0])
+			var tail := _pivot(dog, Vector3(0, 0.13, 0.2), Vector3(24, 0, 0))
+			_curls(tail, Vector3(0, 0.05, 0), Vector3(0.034, 0.075, 0.034), 14, fur)
+			movers.append([tail, "wag", 1.0])
+
+
+const LUCY := Color("c98d55") # apricot
+
+
+## A puppy cut: curls of one length all over, no pompoms and nothing shaved.
+static func _curls(parent: Node3D, at: Vector3, size: Vector3, count: int, fur: Material) -> void:
+	Gear.add(parent, Gear.ball(1.0), at, fur).scale = size
+	for i in count:
+		var y := 1.0 - 2.0 * (i + 0.5) / count
+		var out := sqrt(1.0 - y * y)
+		var curl := Gear.ball(0.024)
+		curl.radial_segments = 8
+		curl.rings = 4
+		Gear.add(parent, curl, at + Vector3(cos(i * 2.4) * out, y, sin(i * 2.4) * out) * size * 0.97, fur)
+
+
+## Lucy's head: round like a teddy bear, looking towards -Z.
+static func _poodle(head: Node3D) -> void:
+	var fur := Gear.mat(LUCY, 0.0, 1.0)
+	var ears := Gear.mat(LUCY.darkened(0.16), 0.0, 1.0)
+	var light := Gear.mat(LUCY.lightened(0.22), 0.0, 1.0)
+	var black := Gear.mat(Color("17130f"), 0.0, 0.25)
+	_curls(head, Vector3.ZERO, Vector3(0.12, 0.115, 0.11), 50, fur)
+	_curls(head, Vector3(0, -0.035, -0.095), Vector3(0.056, 0.044, 0.048), 18, light) # short round muzzle
+	Gear.add(head, Gear.ball(0.021), Vector3(0, -0.012, -0.16), black).scale = Vector3(1.2, 0.85, 0.8)
+	Gear.add(head, Gear.ball(0.018), Vector3(0, -0.078, -0.138), Gear.mat(Color("ee8a94"))).scale = Vector3(0.9, 1.3, 0.45)
+	for x in [-1.0, 1.0]:
+		Gear.add(head, Gear.ball(0.021), Vector3(x * 0.05, 0.022, -0.122), black)
+		Gear.add(head, Gear.ball(0.006), Vector3(x * 0.05 - 0.006, 0.031, -0.141), Gear.mat(Color.WHITE))
+		_curls(head, Vector3(x * 0.128, -0.03, 0.0), Vector3(0.036, 0.09, 0.055), 22, ears)
+
+
+## Sewn onto the cape, so it swings with it: her portrait above, her paw prints below.
+static func add_lucy(cape: Node3D, low: Node3D, team: Color) -> void:
+	var cream := Gear.mat(Color("fbf1dc"))
+	Gear.add(cape, Gear.cyl(0.175, 0.175, 0.012, 28), Vector3(0, -0.2, 0.018), cream, Vector3(90, 0, 0))
+	var face := _pivot(cape, Vector3(0, -0.195, 0.03), Vector3(0, 180, 0))
+	face.scale = Vector3(0.92, 0.92, 0.42)
+	_poodle(face)
+	for p in [Vector3(-0.1, -0.12, -14), Vector3(0.09, -0.2, 12), Vector3(-0.08, -0.3, -10)]:
+		var paw := _pivot(low, Vector3(p.x, p.y, 0.016), Vector3(0, 0, p.z))
+		Gear.add(paw, Gear.ball(0.034), Vector3.ZERO, cream).scale = Vector3(1.1, 0.85, 0.2)
+		for i in 4:
+			var a := (i - 1.5) * 0.5
+			Gear.add(paw, Gear.ball(0.014), Vector3(sin(a) * 0.052, cos(a) * 0.05, 0), cream).scale = Vector3(0.9, 1.2, 0.4)
+	for l in [cape, low]: # a trim in a lighter shade
+		for x in [-1.0, 1.0]:
+			Gear.add(l, Gear.box(0.018, 0.4, 0.034), Vector3(x * (0.2 if l == cape else 0.22), -0.19, 0), Gear.mat(team.lightened(0.55)))
 
 
 ## Clothes on the torso. r: x shoulders, y waist, z hips (radii); depth: how flat the body is.
