@@ -8,6 +8,7 @@ extends Node
 ##   weather dir=.. pictures of every weather and theme (needs a window)
 ##   smooth         is running smooth on this screen? (needs a window)
 ##   maps dir=...   pictures of generated arenas from above (needs a window)
+##   body dir=...   pictures of running, jumping, sliding, climbing, falling (needs a window)
 ##   feel [dir=]    striking where you push, climbing limits, bloody bodies, watching others
 ##   davide         sprinting, sneaking, blood and falling platforms
 ##   looks dir=...  pictures of sneaking, blood and a falling platform (needs a window)
@@ -1370,3 +1371,55 @@ func _feel() -> void:
 	fs[2].die()
 	await _steps(130)
 	_check(Game.match_node.over and view.subject == fs[2], "the round ends as before")
+
+
+## Pictures of whole movements, frame by frame: "body dir=..." (needs a window).
+func _body() -> void:
+	var fs := await _start({"handle": 0, "head": 0, "material": 3, "extra": 0, "offhand": 1, "armor": 2, "ranged": 0}, Gear.PRESETS[1])
+	var m: Match = Game.match_node
+	for v in m.views:
+		v.dev = ""
+		v.visible = v == m.views[0]
+	var view: PlayerView = m.views[0]
+	var cam := Camera3D.new()
+	view._view.add_child(cam)
+	cam.fov = 40
+	cam.make_current()
+	view.set_process(false)
+	var f: Fighter = fs[0]
+	if _args.has("costume"):
+		f.rig.dress_up(_args.costume)
+	_put(fs[1], Vector3(16, 0.05, 12), 0)
+	# [name, button, stick, held, steps before the first picture, steps between, start]
+	var rows := [["stand", -1, Vector2.ZERO, 0, 30, 14], ["run", -1, Vector2(0, -1), 0, 30, 4], ["sprint", -1, Vector2(0, -1), 1 << Dev.SPRINT, 30, 3],
+		["jump", Dev.JUMP, Vector2.ZERO, 0, 1, 6], ["run and jump", Dev.JUMP, Vector2(0, -1), 0, 1, 6], ["sneak", -1, Vector2(0, -1), 1 << Dev.SNEAK, 30, 9],
+		["slide", Dev.DODGE, Vector2(0, -1), 0, 2, 4], ["climb", Dev.JUMP, Vector2(0, -1), 0, 4, 5], ["block", -1, Vector2(1, 0), 1 << Dev.BLOCK, 20, 5], ["die", -2, Vector2.ZERO, 0, 2, 5]]
+	var sheet := Image.create(8 * 240, rows.size() * 260, false, Image.FORMAT_RGBA8)
+	for r in rows.size():
+		var row: Array = rows[r]
+		_put(f, Vector3(15.5, 0.05, -10) if row[0] == "climb" else Vector3(-19, 0.05, 4.5), 180 if row[0] == "climb" else 0)
+		await _steps(50)
+		if row[0] == "run and jump":
+			_press(f, -1, Vector2(0, -1))
+			await _steps(25)
+		if row[1] == -2:
+			f.die()
+		else:
+			_press(f, row[1], row[2], row[3])
+		await _steps(row[4])
+		for c in 8:
+			await get_tree().process_frame
+			var at := f.shown_position() + Vector3.UP * 0.95
+			if "jump" in row[0]:
+				at.y = 1.5
+			cam.look_at_from_position(at + Vector3(4.3 if row[0] != "climb" else -4.3, 0.5, -1.6 if row[0] != "climb" else 1.6), at)
+			await RenderingServer.frame_post_draw
+			var img: Image = view._view.get_texture().get_image()
+			img.convert(Image.FORMAT_RGBA8)
+			var h := img.get_height()
+			img = img.get_region(Rect2i(int(img.get_width() * 0.5 - h * 0.46), 0, int(h * 0.92), h))
+			img.resize(240, 260)
+			sheet.blit_rect(img, Rect2i(0, 0, 240, 260), Vector2i(c * 240, r * 260))
+			await _steps(row[5])
+	for part in 2:
+		sheet.get_region(Rect2i(0, part * 1300, 1920, 1300)).save_png(String(_args.dir).path_join("body%d.png" % part))

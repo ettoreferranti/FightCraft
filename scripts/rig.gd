@@ -61,6 +61,29 @@ var _joints: Array = []
 var _smooth: Array = []
 var _lean := Vector3.ZERO
 var _last_at := Vector3.ZERO
+# Arms and legs have an elbow or knee. A pose says where the hand or foot points
+# (the limb's rotation) and how far it reaches; the joint follows from that.
+const ARM := 0.56
+const LEG := 0.8
+const HIP := 0.85
+const ANKLE := 0.05
+var _bones := {} # limb -> {upper, lower, foot, length, fold}
+var _reach := [ARM, ARM, LEG, LEG] # right arm, left arm, right leg, left leg
+var _reach_now: Array = []
+var _cape: Node3D
+var _cape_low: Node3D
+var _cape_a := 0.0
+var _cape_b := 0.0
+var _vy := 0.0
+var _fall := 0.0
+var _air := 0.0
+var _was_grounded := true
+var _kick := 0.0 # just pushed off the ground
+var _dip := 0.0 # knees absorbing a landing
+var _dip_v := 0.0
+var _planted := 1.0
+var _gait := 0.0
+var _clock := randf() * 10.0
 # chain: points[0] is fixed to the handle, the last one is the weapon head
 var _points: Array = []
 var _before: Array = []
@@ -85,6 +108,8 @@ func setup(l: Dictionary, color: Color) -> void:
 	_links.clear()
 	_trail_pts.clear()
 	_smooth.clear()
+	_reach_now.clear()
+	_bones.clear()
 	_chain_head = null
 	_meshes.clear()
 	loadout = l
@@ -97,10 +122,15 @@ func setup(l: Dictionary, color: Color) -> void:
 	var dark := Gear.mat(Color("352a24"))
 	var bulk := 1.0 + tier * 0.06
 	_body = _pivot(self, Vector3(0, 0.85, 0))
-	Gear.add(_body, Gear.box(0.46 * bulk, 0.58, 0.28 * bulk), Vector3(0, 0.3, 0), armor)
-	Gear.add(_body, Gear.box(0.3, 0.62, 0.3 * bulk + 0.02), Vector3(0, 0.22, 0), cloth) # tabard
-	Gear.add(_body, Gear.box(0.48 * bulk, 0.09, 0.3 * bulk + 0.03), Vector3(0, 0.03, 0), dark)
-	Gear.add(_body, Gear.box(0.4, 0.75, 0.04), Vector3(0, 0.12, 0.2 * bulk), cloth, Vector3(8, 0, 0)) # cape
+	Gear.add(_body, Gear.cyl(0.26 * bulk, 0.19 * bulk, 0.46, 14), Vector3(0, 0.33, 0), armor).scale.z = 0.62
+	Gear.add(_body, Gear.ball(0.26 * bulk), Vector3(0, 0.55, 0), armor).scale = Vector3(1, 0.35, 0.62) # shoulders
+	Gear.add(_body, Gear.cyl(0.19 * bulk, 0.2 * bulk, 0.16, 14), Vector3(0, 0.02, 0), dark).scale.z = 0.72
+	Gear.add(_body, Gear.box(0.24, 0.66, 0.3 * bulk + 0.02), Vector3(0, 0.2, 0), cloth) # tabard
+	Gear.add(_body, Gear.cyl(0.205 * bulk, 0.205 * bulk, 0.08, 14), Vector3(0, 0.08, 0), dark).scale.z = 0.86
+	_cape = _pivot(_body, Vector3(0, 0.55, 0.17 * bulk))
+	Gear.add(_cape, Gear.box(0.4, 0.4, 0.03), Vector3(0, -0.19, 0), cloth)
+	_cape_low = _pivot(_cape, Vector3(0, -0.38, 0))
+	Gear.add(_cape_low, Gear.box(0.44, 0.4, 0.028), Vector3(0, -0.19, 0), cloth)
 	_head = _pivot(_body, Vector3(0, 0.6, 0))
 	Gear.add(_head, Gear.ball(0.17), Vector3(0, 0.17, 0), skin)
 	for x in [-0.06, 0.06]:
@@ -115,10 +145,10 @@ func setup(l: Dictionary, color: Color) -> void:
 	if tier == 3:
 		Gear.add(_head, Gear.cyl(0.2, 0.2, 0.16), Vector3(0, 0.07, 0), armor)
 		Gear.add(_head, Gear.box(0.05, 0.22, 0.34), Vector3(0, 0.48, 0.04), cloth) # plume
-	_arm_r = _limb(_body, Vector3(0.31 * bulk, 0.52, 0), armor, skin, 0.56, tier)
-	_arm_l = _limb(_body, Vector3(-0.31 * bulk, 0.52, 0), armor, skin, 0.56, tier)
-	_leg_r = _limb(self, Vector3(0.13, 0.85, 0), armor, dark, 0.8, 0)
-	_leg_l = _limb(self, Vector3(-0.13, 0.85, 0), armor, dark, 0.8, 0)
+	_arm_r = _limb(_body, Vector3(0.31 * bulk, 0.52, 0), armor, skin, ARM, tier)
+	_arm_l = _limb(_body, Vector3(-0.31 * bulk, 0.52, 0), armor, skin, ARM, tier)
+	_leg_r = _limb(self, Vector3(0.13, 0.85, 0), armor, dark, LEG, 0)
+	_leg_l = _limb(self, Vector3(-0.13, 0.85, 0), armor, dark, LEG, 0)
 	_grip = _pivot(_arm_r, Vector3(0, -0.56, 0))
 	var weapon := Gear.build_weapon(l)
 	_grip.add_child(weapon)
@@ -149,9 +179,9 @@ func setup(l: Dictionary, color: Color) -> void:
 	_trail.material_override = tm
 	add_child(_trail)
 	var shield := Gear.build_shield(l, color)
-	shield.position = Vector3(0, -0.45, -0.12)
+	shield.position = Vector3(0, -0.17, -0.12)
 	shield.rotation_degrees.x = -80
-	_arm_l.add_child(shield)
+	_bones[_arm_l].lower.add_child(shield)
 	if not _skin_shader:
 		_skin_shader = Shader.new()
 		_skin_shader.code = SKIN
@@ -191,7 +221,7 @@ func dress_up(costume: String) -> void:
 	var cloth := Gear.mat(Color("1f7a3a")) if costume == "elf" else red
 	if costume in ["santa", "elf"]:
 		for c in _head.get_children() + _body.get_children():
-			if c is MeshInstance3D:
+			if c is MeshInstance3D or c == _cape:
 				c.visible = false
 		Gear.add(_head, Gear.ball(0.18), Vector3(0, 0.17, 0), Gear.mat(Color("e8b08c")))
 		for x in [-1.0, 1.0]:
@@ -205,8 +235,10 @@ func dress_up(costume: String) -> void:
 		Gear.add(_body, Gear.cyl(0.41, 0.41, 0.1, 18) if costume == "santa" else Gear.cyl(0.29, 0.29, 0.07, 18), Vector3(0, 0.12, -0.02), Gear.mat(Color("191616")))
 		Gear.add(_body, Gear.box(0.16, 0.13, 0.04), Vector3(0, 0.12, -0.42 if costume == "santa" else -0.3), Gear.mat(Color("f2c84b"), 1.0))
 		for limb in [_arm_r, _arm_l, _leg_r, _leg_l]:
-			Gear.add(limb, Gear.box(0.17, 0.4, 0.18), Vector3(0, -0.2, 0), cloth)
-			Gear.add(limb, Gear.box(0.19, 0.08, 0.2), Vector3(0, -0.42, 0), white)
+			var half: float = _bones[limb].length * 0.5
+			Gear.add(_bones[limb].upper, Gear.cyl(0.11, 0.1, half + 0.04, 10), Vector3(0, -half * 0.5, 0), cloth)
+			Gear.add(_bones[limb].lower, Gear.cyl(0.1, 0.09, half * 0.6, 10), Vector3(0, -half * 0.3, 0), cloth)
+			Gear.add(_bones[limb].lower, Gear.cyl(0.11, 0.11, 0.07, 10), Vector3(0, -half * 0.62, 0), white)
 	if costume == "santa":
 		var beard := Gear.add(_head, Gear.ball(0.17), Vector3(0, 0.02, -0.12), white)
 		beard.scale = Vector3(1.0, 1.25, 0.6)
@@ -245,11 +277,41 @@ func _pivot(parent: Node3D, pos: Vector3) -> Node3D:
 
 func _limb(parent: Node3D, pos: Vector3, upper: Material, lower: Material, length: float, pad: int) -> Node3D:
 	var n := _pivot(parent, pos)
-	Gear.add(n, Gear.box(0.14, length * 0.55, 0.15), Vector3(0, -length * 0.25, 0), upper)
-	Gear.add(n, Gear.box(0.12, length * 0.5, 0.13), Vector3(0, -length * 0.72, 0), lower)
+	var half := length * 0.5
+	var leg := length > 0.7
+	var thick := 1.2 if leg else 1.0
+	var up := _pivot(n, Vector3.ZERO)
+	Gear.add(up, Gear.ball(0.08 * thick), Vector3.ZERO, upper)
+	Gear.add(up, Gear.cyl(0.078 * thick, 0.06 * thick, half, 10), Vector3(0, -half * 0.5, 0), upper)
+	var low := _pivot(up, Vector3(0, -half, 0))
+	Gear.add(low, Gear.ball(0.064 * thick), Vector3.ZERO, upper)
+	Gear.add(low, Gear.cyl(0.06 * thick, 0.045 * thick, half, 10), Vector3(0, -half * 0.5, 0), lower)
 	if pad >= 2:
-		Gear.add(n, Gear.ball(0.13), Vector3(0, 0.02, 0), upper)
+		Gear.add(up, Gear.ball(0.13), Vector3(0, 0.02, 0), upper)
+	var foot: Node3D = null
+	if leg:
+		foot = _pivot(low, Vector3(0, -half, 0))
+		Gear.add(foot, Gear.box(0.115, 0.08, 0.17), Vector3(0, -0.01, 0.0), lower)
+		Gear.add(foot, Gear.ball(0.0575), Vector3(0, -0.018, -0.1), lower).scale = Vector3(1, 0.56, 1.5)
+	else:
+		Gear.add(low, Gear.ball(0.062), Vector3(0, -half, 0), lower)
+	_bones[n] = {"upper": up, "lower": low, "foot": foot, "length": length, "fold": 1.0 if leg else -1.0}
 	return n
+
+
+## Bends the elbow or knee so that the hand or foot is `reach` away from the shoulder or hip.
+func _bend(limb: Node3D, reach: float) -> void:
+	var bone: Dictionary = _bones[limb]
+	var a := acos(clampf(reach / bone.length, 0.2, 1.0)) * float(bone.fold)
+	bone.upper.rotation.x = a
+	bone.lower.rotation.x = -2.0 * a
+	if bone.foot: # soles stay flat on the ground, toes hang down in the air
+		var flat := clampf(-(limb.rotation.x - a) + _body_tilt(), -1.1, 1.1)
+		bone.foot.rotation.x = lerpf(-0.5, flat, _planted)
+
+
+func _body_tilt() -> float:
+	return -rotation.x
 
 
 func _find_meshes() -> void:
@@ -310,19 +372,12 @@ func hold(time: float) -> void:
 func pose(state: int, t: float, heavy: bool, speed: float, grounded: bool, pitch: float, dt: float, dir := 0, slide := false, sneak := false) -> void:
 	_hold -= dt
 	_spring(dt)
+	_momentum(dt, grounded, state)
 	if _hold <= 0.0:
 		for i in _smooth.size(): # targets are set from scratch, then eased towards
 			_joints[i].quaternion = _smooth[i]
-		_set_pose(state, t, heavy, speed, grounded, pitch, dt, dir, slide)
 		_crouch = lerpf(_crouch, 1.0 if sneak else 0.0, 1.0 - exp(-dt * 14.0))
-		if sneak:
-			_body.rotation_degrees.x -= 38
-			_head.rotation_degrees.x = 30
-			_leg_r.rotation_degrees.x = 48 + _leg_r.rotation_degrees.x * 0.6
-			_leg_l.rotation_degrees.x = -42 + _leg_l.rotation_degrees.x * 0.6
-		else:
-			_head.rotation_degrees.x = 0
-		position.y -= 0.28 * _crouch
+		_set_pose(state, t, heavy, speed, grounded, pitch, dt, dir, slide)
 		if state != Fighter.DEAD:
 			_recoil()
 		var quick := 45.0 if state == Fighter.ATTACK else 20.0
@@ -333,9 +388,72 @@ func pose(state: int, t: float, heavy: bool, speed: float, grounded: bool, pitch
 			eased.append(_smooth[i].slerp(goal, w).normalized() if _smooth else goal)
 			_joints[i].quaternion = eased[i]
 		_smooth = eased
+		if _reach_now.is_empty():
+			_reach_now = _reach.duplicate()
+		for i in 4:
+			_reach_now[i] = lerpf(_reach_now[i], _reach[i], w)
+		_stand(state, t)
 		_sway(dt, state)
+		var limbs := [_arm_r, _arm_l, _leg_r, _leg_l]
+		for i in 4:
+			_bend(limbs[i], _reach_now[i])
+		_grip.position.y = -_reach_now[0]
 	_swing_chain(dt)
 	_draw_trail(state, t, heavy)
+
+
+## The hips sit as high as the straighter leg allows, so a foot is always on the ground
+## and every step, crouch and landing moves the whole body.
+func _stand(state: int, t: float) -> void:
+	var hips := -9.0
+	for i in 2:
+		var leg: Node3D = [_leg_r, _leg_l][i]
+		hips = maxf(hips, -(leg.quaternion * Vector3.DOWN).y * _reach_now[2 + i])
+	var y := lerpf(-0.24 * _kick, hips + ANKLE - HIP, _planted)
+	if state == Fighter.DEAD:
+		y = lerpf(y, 0.15, ease(clampf(t * 2.2, 0, 1), 2.0))
+	position.y = y
+
+
+## What the body does because of how it moves: pushing off, falling, landing, flying cloth.
+func _momentum(dt: float, grounded: bool, state: int) -> void:
+	_clock += dt
+	if not is_inside_tree() or dt <= 0.0:
+		return
+	var v := (global_position - _last_at) / dt
+	_last_at = global_position
+	if v.length() > 25.0:
+		v = Vector3.ZERO
+	_lean = _lean.lerp(v, 1.0 - exp(-dt * 7.0))
+	_vy = lerpf(_vy, v.y, 1.0 - exp(-dt * 25.0))
+	if grounded:
+		if not _was_grounded and _air > 0.12:
+			_dip_v += clampf(-_fall, 2.0, 13.0) * 0.75
+		_air = 0.0
+		_fall = 0.0
+	else:
+		if _was_grounded and v.y > 2.0:
+			_kick = 1.0
+		_air += dt
+		_fall = minf(_fall, _vy)
+	_was_grounded = grounded
+	_kick *= exp(-dt * 13.0)
+	var firm := grounded and state != Fighter.CLIMB
+	_planted = lerpf(_planted, 1.0 if firm else 0.0, 1.0 - exp(-dt * (30.0 if firm else 18.0)))
+	var left := minf(dt, 0.05)
+	while left > 0.0:
+		var h := minf(left, 0.008)
+		_dip_v += (-_dip * 170.0 - _dip_v * 19.0) * h
+		_dip = clampf(_dip + _dip_v * h, -0.03, 0.34)
+		left -= h
+	# the cape trails behind, its lower half a moment later
+	var local := global_basis.inverse() * _lean
+	var blow := clampf(-local.z * 0.13, -0.05, 0.95) + clampf(-_vy * 0.13, -0.15, 1.3)
+	blow += sin(_clock * 9.0) * 0.05 * clampf(_lean.length() / 4.0, 0.15, 1.0)
+	_cape_a = lerpf(_cape_a, -blow - 0.1, 1.0 - exp(-dt * 9.0))
+	_cape_b = lerpf(_cape_b, _cape_a, 1.0 - exp(-dt * 6.0))
+	_cape.rotation.x = minf(_cape_a - _body.rotation.x * 0.7, -0.08)
+	_cape_low.rotation.x = clampf((_cape_b - _cape_a) * 1.6 + sin(_clock * 9.0 - 1.2) * 0.07 * clampf(_lean.length() / 4.0, 0.0, 1.0), -0.9, 0.9)
 
 
 func _recoil() -> void:
@@ -345,18 +463,14 @@ func _recoil() -> void:
 	_arm_l.rotation.x -= _whip.x * 1.5
 	_arm_l.rotation.z -= absf(_whip.x) * 1.2
 	_arm_r.rotation.z += absf(_whip.x) * 0.8
-	position.y -= minf(_jolt.length() * 0.18, 0.12) # knees give way
+	for i in [2, 3]: # knees give way
+		_reach[i] -= minf(_jolt.length() * 0.18, 0.12)
 
 
 ## Lean into acceleration and turns, so running has some weight.
 func _sway(dt: float, state: int) -> void:
 	if not is_inside_tree() or dt <= 0.0:
 		return
-	var v := (global_position - _last_at) / dt
-	_last_at = global_position
-	if v.length() > 15.0:
-		v = Vector3.ZERO
-	_lean = _lean.lerp(v, 1.0 - exp(-dt * 7.0))
 	if state != Fighter.DEAD:
 		var local := global_basis.inverse() * _lean
 		rotation.x += clampf(local.z * 0.022, -0.2, 0.2)
@@ -475,56 +589,149 @@ func _set_pose(state: int, t: float, heavy: bool, speed: float, grounded: bool, 
 		if _flash <= 0.0:
 			_cover()
 	_walk += speed * dt * 2.3
-	var swing := sin(_walk) * clampf(speed / 5.0, 0.0, 1.0)
-	position = Vector3(0, absf(cos(_walk)) * 0.04 * clampf(speed / 5.0, 0.0, 1.0), 0)
+	_gait = lerpf(_gait, clampf(speed / 5.0, 0.0, 1.3), 1.0 - exp(-dt * 12.0))
+	var run := minf(_gait, 1.0)
+	var fast := clampf((speed - 6.0) / 2.5, 0.0, 1.0)
+	position = Vector3.ZERO
 	rotation = Vector3.ZERO
-	_body.rotation = Vector3(-0.1 * clampf(speed / 6.0, 0, 1) - 0.25 * clampf((speed - 6.0) / 2.5, 0, 1), 0, 0)
-	_leg_r.rotation_degrees = Vector3(swing * 42, 0, 0)
-	_leg_l.rotation_degrees = Vector3(-swing * 42, 0, 0)
-	_arm_l.rotation_degrees = Vector3(30 - swing * 18, 0, -8)
-	_arm_r.rotation_degrees = Vector3(0, 0, 8)
-	_aim_weapon(38 + swing * 12, 55)
+	# breathing and shifting weight, most visible when standing still
+	var calm := 1.0 - run
+	var breath := sin(_clock * 2.1)
+	var idle := sin(_clock * 0.8)
+	_body.rotation_degrees = Vector3(-3 - 7 * run - 13 * fast + breath * 1.2 * calm, sin(_walk) * -9 * run + idle * 3 * calm, cos(_walk) * 2.5 * run + idle * 1.5 * calm)
+	_head.rotation_degrees = Vector3(3 + 5 * run + 9 * fast + 26 * _crouch, -_body.rotation_degrees.y * 0.8, 0)
+	_legs_walk(run, fast)
+	var swing := sin(_walk) * run
+	_reach[0] = lerpf(0.5, 0.45, run)
+	_reach[1] = lerpf(0.5, 0.42, run)
+	_arm_l.rotation_degrees = Vector3(lerpf(22, 28, run) + swing * (34 + 14 * fast) + breath * 1.5 * calm, 0, -9 - 3 * run)
+	_arm_r.rotation_degrees = Vector3(0, 0, 9)
+	_aim_weapon(36 - swing * 20 + breath * 1.5 * calm, 55 - swing * 6)
 	if st.ranged > 0.0:
 		_aim_weapon(50, 60)
-	if not grounded:
-		_leg_r.rotation_degrees.x = 35
-		_leg_l.rotation_degrees.x = -20
+	if _crouch > 0.01:
+		_body.rotation_degrees.x -= 34 * _crouch
+	if _dip > 0.0: # landing: fold at the hips, arms drop
+		_body.rotation_degrees.x -= _dip * 95
+		_head.rotation_degrees.x += _dip * 60
+		_arm_l.rotation_degrees.z -= _dip * 90
+		_arm_l.rotation_degrees.x -= _dip * 60
+	if not grounded and state != Fighter.CLIMB:
+		_pose_air()
 	match state:
 		Fighter.ATTACK:
 			_pose_attack(t, heavy, pitch, dir, slide)
 		Fighter.BLOCK:
+			_brace(0.09, 1.0)
 			_body.rotation_degrees.y = 18 if loadout.offhand > 0 else -10
+			_head.rotation_degrees.y = -_body.rotation_degrees.y
 			if loadout.offhand > 0:
-				_arm_l.rotation_degrees = Vector3(82, -20, 12)
+				_reach[1] = 0.46
+				_arm_l.rotation_degrees = Vector3(80, -20, 12)
 			else:
 				_arm_r.rotation_degrees.z = -35
 				_aim_weapon(78, 75)
 				_grip.rotation_degrees.z = 50
-		Fighter.DODGE:
-			_body.rotation_degrees.x = -50
-			position.y = -0.35
-			_leg_r.rotation_degrees.x = 70
-			_leg_l.rotation_degrees.x = -50
+		Fighter.DODGE: # low on one bent leg, the other stretched out ahead
+			_body.rotation_degrees = Vector3(-34, 14, 0)
+			_head.rotation_degrees.x = 22
+			_leg_r.rotation_degrees = Vector3(66, 0, 4)
+			_leg_l.rotation_degrees = Vector3(-28, 0, -8)
+			_reach[2] = 0.78
+			_reach[3] = 0.36
+			_arm_l.rotation_degrees = Vector3(-35, 0, -38)
 		Fighter.STUN:
 			# the recoil does most of it; only a long stun (broken guard) looks dizzy
 			var dizzy := clampf((t - 0.3) * 4.0, 0.0, 1.0)
 			_body.rotation_degrees = Vector3(6 + 12 * dizzy, sin(t * 9) * 10 * dizzy, sin(t * 7) * 6 * dizzy)
+			_brace(0.05 + 0.08 * dizzy, 1.0)
 			_arm_l.rotation_degrees.x = lerpf(20, -20, dizzy)
 			_aim_weapon(lerpf(30, -10, dizzy), lerpf(40, 5, dizzy))
-		Fighter.CLIMB:
-			_arm_l.rotation_degrees.x = 165 - t * 180
-			_aim_weapon(165 - t * 180, 120)
-			_leg_r.rotation_degrees.x = 60
-		Fighter.DEAD:
+		Fighter.CLIMB: # hang, pull up, one knee over the edge
+			var k := clampf(t / 0.45, 0.0, 1.0)
+			var pull := smoothstep(0.1, 0.65, k)
+			_arm_l.rotation_degrees = Vector3(lerpf(172, 25, pull), 0, -6)
+			_aim_weapon(lerpf(168, 30, pull), 120)
+			_reach[0] = lerpf(ARM, 0.4, sin(pull * PI))
+			_reach[1] = _reach[0]
+			_body.rotation_degrees = Vector3(lerpf(4, -38, sin(clampf(pull * 1.1, 0, 1) * PI)), 0, 0)
+			_leg_r.rotation_degrees = Vector3(lerpf(5, 88, smoothstep(0.25, 0.6, k)) * (1.0 - smoothstep(0.75, 1.0, k)), 0, 6)
+			_leg_l.rotation_degrees = Vector3(-14, 0, -4)
+			_reach[2] = lerpf(0.76, 0.42, smoothstep(0.2, 0.6, k) * (1.0 - smoothstep(0.75, 1.0, k)))
+			_reach[3] = 0.72
+		Fighter.DEAD: # the knees give in first, then everything goes limp
 			var f := ease(clampf(t * 2.2, 0, 1), 2.0)
+			var limp := clampf(t * 5.0, 0, 1)
 			rotation_degrees.x = 88 * f
-			position.y = 0.15 * f
-			_arm_l.rotation_degrees.z = -60 * f
+			_body.rotation_degrees = Vector3(lerpf(-22 * limp, 2, f), 6 * f, 0)
+			_head.rotation_degrees = Vector3(lerpf(25 * limp, -8, f), 28 * f, 0)
+			_leg_r.rotation_degrees = Vector3(lerpf(20, 10, f), 0, 9 * f)
+			_leg_l.rotation_degrees = Vector3(lerpf(12, -2, f), 0, -13 * f)
+			_reach[2] = lerpf(lerpf(0.78, 0.5, limp), 0.68, f)
+			_reach[3] = lerpf(lerpf(0.78, 0.5, limp), 0.77, f)
+			_reach[0] = 0.52
+			_reach[1] = 0.5
+			_arm_l.rotation_degrees = Vector3(10, 0, -25 - 50 * f)
+			_arm_r.rotation_degrees.z = 9 + 45 * f
 	if state != Fighter.BLOCK:
 		_grip.rotation_degrees.z = 0
 	if Gear.part(loadout, "head").has("two_hands") and loadout.offhand == 0 and not st.chain and state in [Fighter.IDLE, Fighter.ATTACK]:
 		_arm_r.rotation_degrees.z = -22 # both hands on the grip
 		_arm_l.rotation_degrees = Vector3(_arm_r.rotation_degrees.x - 6, 0, 34)
+		_reach[1] = _reach[0]
+
+
+## A foot swings forward with a bent knee, then carries the body backwards over the ground.
+## The steps go where the body moves, also sideways and backwards.
+func _legs_walk(run: float, fast: float) -> void:
+	var local := (global_basis.inverse() * _lean if is_inside_tree() else Vector3.ZERO) * Vector3(1, 0, 1)
+	var way := local.normalized() if local.length() > 0.6 else Vector3.FORWARD
+	var stride := (34.0 + 10.0 * fast) * run * lerpf(1.0, 0.8, _crouch)
+	var low := lerpf(0.785, 0.56, _crouch) - _dip
+	for i in 2:
+		var leg: Node3D = [_leg_r, _leg_l][i]
+		var out := 1.0 if i == 0 else -1.0
+		var phase := _walk + (0.0 if i == 0 else PI)
+		var a := sin(phase) * stride
+		var lift := maxf(cos(phase), 0.0) * run * (0.26 + 0.12 * fast)
+		var ready := out * -11.0 * (1.0 - run) + 5.0 * run # standing: one foot ahead of the other
+		leg.rotation_degrees = Vector3(a * -way.z + ready + 16.0 * _crouch + _dip * 45.0, 0, a * way.x * 0.7 + out * lerpf(6.0, 1.5, run))
+		_reach[2 + i] = maxf(low - lift, 0.3)
+
+
+## Feet apart and knees bent, ready to take or give a blow.
+func _brace(sink: float, weight: float) -> void:
+	var still := weight * (1.0 - minf(_gait * 1.3, 0.85))
+	for i in 2:
+		var leg: Node3D = [_leg_r, _leg_l][i]
+		var out := 1.0 if i == 0 else -1.0
+		leg.rotation_degrees = leg.rotation_degrees.lerp(Vector3(-out * 20.0 + 3.0, 0, out * 9.0), still)
+		_reach[2 + i] -= sink * weight
+
+
+## In the air: stretch from the push, draw the knees up, then reach for the ground.
+func _pose_air() -> void:
+	var off := smoothstep(0.02, 0.1, _air)
+	var up := smoothstep(1.0, 5.5, _vy)
+	var down := smoothstep(0.5, -5.5, _vy)
+	var top := clampf(1.0 - up - down, 0.0, 1.0)
+	var lead := 1.0 if sin(_walk) >= 0.0 else -1.0 # the leg that was ahead leads the jump
+	var a: Node3D = _leg_r if lead > 0.0 else _leg_l
+	var b: Node3D = _leg_l if lead > 0.0 else _leg_r
+	var ia := 2 if lead > 0.0 else 3
+	var flail := sin(_air * 11.0) * down
+	a.rotation_degrees = a.rotation_degrees.lerp(Vector3(26 * up + 62 * top + (26 + flail * 9) * down, 0, 4 * lead), off)
+	b.rotation_degrees = b.rotation_degrees.lerp(Vector3(-26 * up + 8 * top + (2 - flail * 9) * down, 0, -5 * lead), off)
+	_reach[ia] = lerpf(_reach[ia], 0.7 * up + 0.46 * top + 0.7 * down, off)
+	_reach[5 - ia] = lerpf(_reach[5 - ia], 0.8 * up + 0.5 * top + 0.75 * down, off)
+	_body.rotation_degrees.x += (-8 * up - 16 * top - 5 * down) * off
+	_head.rotation_degrees.x += (12 * up + 8 * top - 12 * down) * off
+	# arms swing up with the push and spread out for balance on the way down
+	_arm_l.rotation_degrees = _arm_l.rotation_degrees.lerp(Vector3(118 * up + 62 * top + 48 * down, 0, -12 * up - 32 * top - (62 + flail * 10) * down), off)
+	_reach[1] = lerpf(_reach[1], 0.5, off)
+	if st.ranged <= 0.0:
+		_aim_weapon(lerpf(_arm_r.rotation_degrees.x, 74 * up + 52 * top + 40 * down, off), lerpf(55, 82 * up + 62 * top + 48 * down, off))
+	_arm_r.rotation_degrees.z = lerpf(9, 12 * up + 22 * top + 42 * down, off)
 
 
 func _pose_attack(t: float, heavy: bool, pitch: float, dir: int, slide: bool) -> void:
@@ -543,6 +750,19 @@ func _pose_attack(t: float, heavy: bool, pitch: float, dir: int, slide: bool) ->
 		return
 	_arm_r.position.z = 0.0
 	var big := 1.25 if heavy else 1.0
+	# sink and load the back leg, then push off it into the blow
+	var ground := _planted
+	_brace(0.07 * ground, ground)
+	_reach[0] = lerpf(lerpf(0.5, 0.45, a), ARM, minf(b * 2.0, 1.0))
+	_reach[0] = lerpf(_reach[0], 0.5, c)
+	if st.chain: # a straight arm keeps the head flying
+		_reach[0] = ARM
+	var step := (lerpf(-0.35, 1.0, b) * a) * (1.0 - c) * big * ground
+	var front := _leg_l if dir != Fighter.FROM_LEFT else _leg_r
+	var back := _leg_r if dir != Fighter.FROM_LEFT else _leg_l
+	front.rotation_degrees.x += 17.0 * step
+	back.rotation_degrees.x -= 15.0 * step
+	_reach[3 if front == _leg_l else 2] -= 0.1 * maxf(step, 0.0)
 	match dir:
 		Fighter.THRUST:
 			var reach := lerpf(lerpf(0.0, -0.35, a), 0.75, b) * (1 - c)
@@ -563,7 +783,9 @@ func _pose_attack(t: float, heavy: bool, pitch: float, dir: int, slide: bool) ->
 			_body.rotation_degrees.y = side * lerpf(lerpf(0, -80, a), 75, b) * big * (1 - c)
 			_body.rotation_degrees.z = side * lerpf(lerpf(0, 12, a), -10, b) * (1 - c)
 			_aim_weapon(lerpf(lerpf(38, 92, a), 38, c), lerpf(lerpf(55, lerpf(28, -8, b), a), 55, c))
+	_head.rotation_degrees.y = -_body.rotation_degrees.y * 0.75 # eyes on the enemy
 	if slide and c < 0.9: # low lunge out of the dodge
-		position.y = -0.3 * (1 - c)
 		_leg_r.rotation_degrees.x = 65 * (1 - c)
-		_leg_l.rotation_degrees.x = -55 * (1 - c)
+		_leg_l.rotation_degrees.x = -35 * (1 - c)
+		_reach[2] = lerpf(0.78, _reach[2], c)
+		_reach[3] = lerpf(0.4, _reach[3], c)

@@ -114,6 +114,8 @@ Good to know:
 - [x] Side weapons: throwing knives, bow, crossbow
 - [x] Three or more players: healing flasks (Davide), stamina back for the winner, watching the others once dead
 - [x] Chains of hits you can escape from
+- [x] Bodies with knees and elbows: running, jumping, landing, sliding, climbing
+- [ ] Make your own fighter: skin tone, clothes, body, hair, funny hats
 - [x] Controllers (tried on the Mac), striking where you push the stick
 - [x] iPad version with keyboard
 - [ ] Mouse on iPad (new, waiting for a first try)
