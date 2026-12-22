@@ -13,7 +13,8 @@ You need [Godot 4.8](https://godotengine.org/download) (free).
 Choose **Play here** for split screen. Each player presses their join button (or its picture), then Enter (or
 **Start**) begins. If you are alone, a computer fighter joins you.
 
-**Teams:** choose *Each alone* or *Teams* next to Start. In teams, press the team's name under a fighter
+**Teams:** choose *Each alone* or *Teams* next to Start. People start on the same side and computer
+fighters fill up both. Press the team's name under a fighter
 to change it (up to four teams). Weapons, shots, shoves and crates do not hurt your own team, arrows on
 the screen show where your friends are, and the last team standing wins the round, including those who fell.
 
