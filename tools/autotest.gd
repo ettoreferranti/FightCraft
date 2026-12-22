@@ -2006,6 +2006,7 @@ func _archer() -> void:
 		for v in m.views:
 			v.dev = ""
 		m.bots = [Bot.new(fs[0])]
+		fs[0].info.bot = true # aims like one, not through a camera
 		var most := 0.0
 		for i in 600:
 			if i % 60 == 0:
@@ -2017,6 +2018,7 @@ func _archer() -> void:
 		var left: int = fs[0].ammo
 		_check(left < Gear.PARTS.ranged[side].ammo and most > 8.0, "a computer fighter shoots: %s (%d left, up to %.0f damage)" % [Gear.PARTS.ranged[side].name, left, most])
 		m.bots.clear()
+		fs[0].info.bot = false
 		if side == 3:
 			fs[0].ammo = 3
 			fs[0].equip(true)
@@ -2028,7 +2030,13 @@ func _archer() -> void:
 			_press(fs[0], Dev.LIGHT, Vector2.ZERO, 1 << Dev.LIGHT)
 			await _steps(90)
 			_check(fs[0].ammo == 3 and fs[0].drawing(), "the crossbow waits while you hold")
-			_press(fs[0], -1)
+			# put the crosshair on the enemy's chest, wherever the camera sits
+			var seat := PlayerView.seat_of()
+			var way := Vector3.FORWARD
+			for i in 5:
+				var eye: Vector3 = fs[0].global_position + Vector3.UP * seat.y + way.cross(Vector3.UP).normalized() * seat.x
+				way = (fs[1].global_position + Vector3.UP * 1.1 - eye).normalized()
+			fs[0].set_input(Vector2.ZERO, atan2(-way.x, -way.z), asin(way.y), 0, fs[0]._presses.duplicate())
 			await _steps(30)
 			_check(fs[0].ammo == 2 and fs[1].hp < 80, "and shoots when you let go (%.0f damage)" % (100 - fs[1].hp))
 		Game.leave()
@@ -2347,15 +2355,36 @@ func _twists() -> void:
 	var seen := {}
 	var last := ""
 	var again := 0
+	var plain := 0
 	for i in 3000:
-		var t := Twists.pick("surprise", last)
+		var t := Twists.pick("surprise", last, plain)
+		plain = 0 if t else plain + 1
 		seen[t] = seen.get(t, 0) + 1
 		if t and t == last:
 			again += 1
 		if t:
 			last = t
-	_check(seen.size() == 6 and absf(1.0 - seen[""] / 3000.0 - 0.34) < 0.04 and again == 0, "about one round in three, never the same twist in a row %s" % seen)
+	_check(seen.size() == 6 and absf(1.0 - seen[""] / 3000.0 - 0.38) < 0.04 and again == 0, "a bit more than one round in three, never the same twist twice in a row %s" % seen)
 	_check(Twists.pick("never", "") == "" and Twists.pick("always", "moon") not in ["", "moon"] and Twists.pick("glass", "glass") == "glass", "never, always, and a chosen one")
+	# whole matches, one round after the other
+	for choice in ["always", "surprise"]:
+		Game.fixed_twist = choice
+		await _round(sword, sword)
+		var came := []
+		for i in 24:
+			came.append(Game.twist)
+			Game.finish_round(Game.slots[i % 2].id)
+			await _steps(2)
+			for s in Game.slots.duplicate():
+				Game._req_loadout(s.id, s.loadout, true)
+			await _steps(2)
+		var gap := 0
+		var longest := 0
+		for t in came:
+			gap = 0 if t else gap + 1
+			longest = maxi(longest, gap)
+		_check(longest == 0 if choice == "always" else longest <= 3, "24 rounds with %s: at most %d in a row without a twist %s" % [choice, longest, came])
+	Game.fixed_twist = "never"
 	var fs := await _round(sword, sword)
 	var usual := await _flight(fs, "")
 	var jumps := []

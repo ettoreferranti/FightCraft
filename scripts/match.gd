@@ -640,7 +640,7 @@ func _fall_decks() -> void:
 func shoot(a: Fighter) -> void:
 	# Aim where the player's crosshair points, not where the body stands.
 	var look := Basis.from_euler(Vector3(a.in_pitch, a.in_yaw, 0))
-	var pivot := a.global_position + PlayerView.PIVOT_UP * Vector3.UP + look.x * PlayerView.SHOULDER
+	var pivot := a.global_position + PlayerView.seat_of().y * Vector3.UP + look.x * PlayerView.seat_of().x
 	var from := a.global_position + Vector3.UP * 1.4 - look.z * 0.6
 	var goal := pivot - look.z * 40.0
 	if not a.info.bot:

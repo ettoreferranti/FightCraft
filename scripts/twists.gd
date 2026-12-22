@@ -10,7 +10,8 @@ const INFO := {
 }
 ## What the host can choose: a rule for all rounds, or always the same twist.
 const CHOICES := {"surprise": "Surprise", "always": "Always", "never": "Never"}
-const CHANCE := 0.34 # of a twist in a round, with "surprise"
+## Chance of a twist with "surprise" after 0, 1, 2... rounds without one: never more than three in a row.
+const CHANCES := [0.15, 0.35, 0.6, 1.0]
 
 
 static func all_choices() -> Array:
@@ -22,10 +23,10 @@ static func choice_name(choice: String) -> String:
 
 
 ## This round's twist. Never the same one twice in a row, unless it was chosen.
-static func pick(choice: String, last: String) -> String:
+static func pick(choice: String, last: String, plain := 0) -> String:
 	if INFO.has(choice):
 		return choice
-	if choice == "never" or choice == "surprise" and randf() > CHANCE:
+	if choice == "never" or choice == "surprise" and randf() > CHANCES[mini(plain, CHANCES.size() - 1)]:
 		return ""
 	return INFO.keys().filter(func(t): return t != last).pick_random()
 

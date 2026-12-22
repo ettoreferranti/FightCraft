@@ -39,6 +39,7 @@ var fixed_look := "" # host's choice; empty = random every round
 var twist := "" # this round's silly rule, see Twists
 var fixed_twist := "surprise" # host's choice, one of Twists.all_choices()
 var _last_twist := ""
+var _plain_rounds := 1 # since the last twist
 var fixed_seed := -1 # host's choice; -1 = a new arena every round
 var info := ""
 var match_node: Node = null
@@ -508,7 +509,8 @@ func start_fight() -> void:
 			s.loadout = Gear.SANTA.duplicate()
 		elif costume(s) == "elf": # elves are dressed by Rig
 			s.loadout.erase("look")
-	twist = Twists.pick(fixed_twist, _last_twist)
+	twist = Twists.pick(fixed_twist, _last_twist, _plain_rounds)
+	_plain_rounds = 0 if twist else _plain_rounds + 1
 	if twist:
 		_last_twist = twist
 	if twist == "hammers":

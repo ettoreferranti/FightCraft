@@ -161,6 +161,11 @@ func _spectate(pressed: int) -> void:
 	pitch = subject.in_pitch
 
 
+## Where the camera sits: to the right of the fighter, above the feet, behind. A big head needs more room.
+static func seat_of() -> Vector3:
+	return Vector3(1.0, 2.3, 4.6) if Game.twist == "heads" else Vector3(SHOULDER, PIVOT_UP, DISTANCE)
+
+
 ## Forward twice quickly starts a sprint, which lasts until you let go.
 func _watch_double_tap(move: Vector2) -> void:
 	if not _forward and move.y < -0.6:
@@ -187,9 +192,10 @@ func _process(dt: float) -> void:
 	_pos = _pos.lerp(subject.shown_position(), 1.0 - exp(-dt * 25.0))
 	var look_basis := Basis.from_euler(Vector3(pitch, yaw, 0))
 	# Sweep a small ball head -> shoulder -> camera, so the camera never enters a wall.
-	var head := _pos + Vector3.UP * PIVOT_UP
-	var pivot := head + look_basis.x * SHOULDER * _clear(head, look_basis.x * SHOULDER)
-	var want := DISTANCE * _clear(pivot, look_basis.z * DISTANCE)
+	var seat := seat_of()
+	var head := _pos + Vector3.UP * seat.y
+	var pivot := head + look_basis.x * seat.x * _clear(head, look_basis.x * seat.x)
+	var want := seat.z * _clear(pivot, look_basis.z * seat.z)
 	_dist = want if want < _dist else lerpf(_dist, want, 1.0 - exp(-dt * 6.0))
 	_shake = maxf(0.0, _shake - dt * 1.2)
 	var jolt := Vector3(randf_range(-1, 1), randf_range(-1, 1), 0) * _shake * 0.25

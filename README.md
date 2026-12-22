@@ -85,7 +85,8 @@ From a terminal: `godot --path . -- seed=1234 weather=garden`
 
 ## Twists
 
-About one round in three has a silly rule, announced during the countdown:
+A bit more than one round in three has a silly rule, announced during the countdown. After three rounds
+without one, the next always has a twist:
 
 - **Moon:** hardly any gravity.
 - **Big heads:** blows from above and chops hurt more. BONK!
