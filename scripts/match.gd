@@ -23,6 +23,16 @@ var flasks := {} # id -> node: healing flasks dropped by the defeated
 var _flask_id := 0
 
 const FLASK_HEAL := 50.0
+const FUSE := 1.5
+const BLAST := 4.0 # how far a powder barrel reaches
+const OMEN := 1.3 # seconds between the ring on the ground and the lightning
+const BOLT := 1.8
+const SCORCH := 3.0 # every half second on fire
+
+var fuses := {} # index of a lit powder barrel -> [seconds left, who lit it]
+var omens: Array = [] # [place, seconds left] of lightning about to strike
+var _next_bolt := 9.0
+var _rings: Array = []
 
 
 func _ready() -> void:
@@ -92,6 +102,8 @@ func _physics_process(dt: float) -> void:
 			_collapse(b[0])
 	_fall_decks()
 	_drink_flasks()
+	if live and not over: # the winner is safe
+		_dangers(dt)
 	var alive := fighters.values().filter(func(f): return f.state != Fighter.DEAD)
 	if not over and _one_side(alive):
 		over = true
@@ -169,6 +181,7 @@ func _hit_thing(a: Fighter, body: Node3D, power: float) -> bool:
 	if body is Prop:
 		var up := 0.9 if a.dir == Fighter.RISE else 0.25
 		body.shove(a.id, (a.forward() + Vector3.UP * up) * body.mass * 2.5 * a.st.knock * power)
+		light(body, a.id)
 		Game.event.rpc("thud", [body.global_position])
 	elif body.has_meta("block"):
 		return not _damage_block(body.get_meta("block"), a.st.structure * power * (1.75 if a.heavy else 1.0), a.id)
@@ -213,7 +226,8 @@ func _pierce(a: Fighter, f: Fighter) -> float:
 	return a.st.pierce - f.st.def * (a.st.armor_weak - 1.0)
 
 
-func strike(a: Fighter, f: Fighter, dmg: float, from: Vector3, knock: float, pierce := 0.0, guard := 0.0) -> void:
+## Returns what happened, like Fighter.take_hit.
+func strike(a: Fighter, f: Fighter, dmg: float, from: Vector3, knock: float, pierce := 0.0, guard := 0.0) -> String:
 	if a and a.info.bot:
 		dmg *= Bot.LEVELS[a.info.get("level", Game.bot_level)].damage
 	var note := ""
@@ -223,7 +237,23 @@ func strike(a: Fighter, f: Fighter, dmg: float, from: Vector3, knock: float, pie
 	if a and a.st.ranged <= 0.0 and a.is_falling_attack():
 		dmg *= 1.5
 		note = "DEATH FROM ABOVE!"
-	if _hurt(f, dmg, from, knock, pierce, guard, note, true, a if a and a.st.ranged <= 0.0 else null) == "kill" and a:
+	var r := _hurt(f, dmg, from, knock, pierce, guard, note, true, a if a and a.st.ranged <= 0.0 else null)
+	if a and r == "kill":
+		_credit(a.id, f)
+	elif a and r in ["hit", "guardbreak"]:
+		_pushed(f, a)
+	return r
+
+
+## Whoever sends somebody into a danger gets the credit for what it does.
+func _pushed(f: Fighter, by: Fighter) -> void:
+	f.pushed_by = by.id
+	f.pushed_age = 0.0
+
+
+func _credit(by: int, f: Fighter) -> void:
+	var a: Fighter = fighters.get(by)
+	if a and not a.is_friend(f):
 		beaten.get_or_add(a.id, []).append(f.id)
 		a.stamina = 100.0 # the winner of a fight gets a second wind, so a third player cannot just pick them off
 
@@ -235,7 +265,11 @@ func _hurt(f: Fighter, dmg: float, from: Vector3, knock: float, pierce: float, g
 		return r
 	if r == "kill":
 		_drop_flask(f)
-	if r == "guardbreak":
+	if r == "parry":
+		note = "PARRY!"
+		if a:
+			a.parried()
+	elif r == "guardbreak":
 		note = "GUARD BROKEN!"
 	elif r == "block" and a and a.st.tangle and f.tangle():
 		note = "TANGLED!"
@@ -278,11 +312,16 @@ func shove(a: Fighter) -> void:
 		if not a.is_friend(f) and f.state != Fighter.DEAD and to.length() < 1.9 and fwd.dot(to.normalized()) > 0.4:
 			var r := f.take_hit(3.0, a.global_position, 2.6, 0.0, 0.0, false)
 			if r != "miss":
+				_pushed(f, a)
+				if r == "kill":
+					_drop_flask(f)
+					_credit(a.id, f)
 				Game.event.rpc("hit", [f.id, 3.0, r, "", a.id])
 	for p in arena.props:
 		var to := p.global_position - a.center()
 		if to.length() < 2.0 and fwd.dot(to.slide(Vector3.UP).normalized()) > 0.3:
 			p.shove(a.id, (fwd + Vector3.UP * 0.2) * p.mass * 5.0)
+			light(p, a.id)
 			Game.event.rpc("thud", [p.global_position])
 
 
@@ -290,6 +329,150 @@ func _on_crushed(f: Fighter, p: Prop, speed: float) -> void:
 	if fighters.has(p.shover) and f.is_friend(fighters[p.shover]):
 		return
 	_hurt(f, speed * 4.5, p.global_position, 1.6, 0.2, 0.0, "CRUSHED!", false)
+
+
+# --- dangers of the arena ---------------------------------------------------------
+
+func _dangers(dt: float) -> void:
+	for f: Fighter in fighters.values():
+		if f.state == Fighter.DEAD:
+			continue
+		var by := f.pushed_by if f.pushed_age < 1.5 else -1
+		var z := arena.zone_at(f.global_position, ["spikes", "fire"], 0.1)
+		if z and z.kind == "fire":
+			if f.state != Fighter.DODGE: # you can roll through
+				if f.burning <= 0.0:
+					f.burnt_by = by
+					Game.event.rpc("sizzle", [f.id, "ON FIRE!"])
+				f.burning = maxf(f.burning, 4.0 if by >= 0 else 2.5)
+		elif z and f.spike_wait <= 0.0:
+			# wading in hurts, being sent there hurts a lot
+			var r := _hurt(f, 30.0 if by >= 0 else 8.0, z.frame.origin, 0.7, 0.2, 0.0, "SPIKED!", false)
+			if r != "miss":
+				f.spike_wait = 0.9
+			if r == "kill":
+				_credit(by, f)
+		_burn(f, dt)
+	for i in fuses.keys():
+		if fuses.has(i): # one explosion can set off the next
+			fuses[i][0] -= dt
+			if fuses[i][0] <= 0.0:
+				_explode(i)
+	for p in arena.props:
+		if p.powder and not p.gone:
+			if arena.zone_at(p.global_position + Vector3.DOWN * 0.6, ["fire"], 0.4):
+				light(p, p.shover, 0.3)
+			for f: Fighter in fighters.values():
+				if f.burning > 0.0 and f.global_position.distance_to(p.global_position) < 1.5:
+					light(p, f.burnt_by)
+	if Game.look == "rain":
+		_storm(dt)
+
+
+## Rolling smothers the flames, water puts them out.
+func _burn(f: Fighter, dt: float) -> void:
+	if f.burning <= 0.0 or f.state == Fighter.DEAD:
+		return
+	f.burning -= dt * (7.0 if f.state == Fighter.DODGE else 1.0)
+	if arena.in_water(f.global_position):
+		f.burning = 0.0
+	if f.burning <= 0.0:
+		f.burning = 0.0
+		return
+	f._scorch_t += dt
+	if f._scorch_t >= 0.5:
+		f._scorch_t = 0.0
+		f.hp -= SCORCH
+		if f.hp <= 0.0:
+			f.die()
+			_drop_flask(f)
+			_credit(f.burnt_by, f)
+			Game.event.rpc("hit", [f.id, SCORCH, "kill", "BURNT!", -1])
+		else:
+			Game.event.rpc("sizzle", [f.id, str(roundi(SCORCH))])
+
+
+## Lights a powder barrel. Does nothing to other crates.
+func light(p: Prop, by: int, time := FUSE) -> void:
+	if not p.powder or p.gone:
+		return
+	var i := arena.props.find(p)
+	if fuses.has(i):
+		fuses[i][0] = minf(fuses[i][0], time)
+		return
+	fuses[i] = [time, by]
+	Game.event.rpc("fuse", [i])
+
+
+func _explode(index: int) -> void:
+	var by: int = fuses[index][1]
+	fuses.erase(index)
+	var pos := arena.props[index].global_position
+	Game.event.rpc("boom", [index, pos])
+	var a: Fighter = fighters.get(by)
+	for f: Fighter in fighters.values():
+		var d := f.center().distance_to(pos)
+		if f.state == Fighter.DEAD or d > BLAST or a and a != f and a.is_friend(f):
+			continue
+		if f._ray(f.center(), pos + Vector3.UP * 0.3, Fighter.WORLD): # behind a wall
+			continue
+		var r := _hurt(f, lerpf(46.0, 14.0, d / BLAST), pos, 2.6, 0.1, 0.0, "BOOM!", false)
+		if r == "kill":
+			_credit(by, f)
+		elif r != "miss" and a and a != f:
+			_pushed(f, a)
+	for i in arena.blocks.size():
+		var d: float = arena.blocks[i].node.global_position.distance_to(pos)
+		if arena.blocks[i].hp > 0.0 and d < 3.0:
+			_damage_block(i, 100.0 * minf(1.0, 1.5 - d / 3.0), by)
+	for p in arena.props:
+		var to := p.global_position - pos
+		if p.gone or to.length() > BLAST:
+			continue
+		p.shove(by, (to.normalized() + Vector3.UP * 0.6) * p.mass * lerpf(8.0, 3.0, to.length() / BLAST))
+		light(p, by, 0.25)
+
+
+## Lightning goes for somebody, more often for those in metal, but it can be dodged.
+func _storm(dt: float) -> void:
+	_next_bolt -= dt
+	if _next_bolt <= 0.0:
+		_next_bolt = randf_range(7.0, 12.0)
+		var likely := []
+		for f: Fighter in fighters.values():
+			if f.state != Fighter.DEAD:
+				for i in (2 if f.info.loadout.armor >= 2 else 1):
+					likely.append(f)
+		var at: Vector3 = likely.pick_random().global_position
+		var q := PhysicsRayQueryParameters3D.create(at + Vector3.UP * 14.0, at + Vector3.DOWN * 3.0, Fighter.WORLD)
+		var hit := get_world_3d().direct_space_state.intersect_ray(q) # a roof keeps you safe
+		if hit:
+			omens.append([hit.position, OMEN])
+			Game.event.rpc("omen", [hit.position])
+	for o in omens.duplicate():
+		o[1] -= dt
+		if o[1] > 0.0:
+			continue
+		omens.erase(o)
+		Game.event.rpc("bolt", [o[0]])
+		for f: Fighter in fighters.values():
+			var to: Vector3 = f.global_position - o[0]
+			if f.state != Fighter.DEAD and Vector2(to.x, to.z).length() < BOLT and absf(to.y) < 1.8:
+				_hurt(f, 28.0, o[0], 1.5, 0.3, 0.0, "LIGHTNING!", false)
+		for p in arena.props:
+			if p.global_position.distance_to(o[0]) < BOLT + 0.5:
+				light(p, -1, 0.2)
+
+
+## Something at this spot is about to go off: where it comes from, or INF.
+func threat(at: Vector3) -> Vector3:
+	for i in fuses:
+		if arena.props[i].global_position.distance_to(at) < BLAST + 0.6:
+			return arena.props[i].global_position
+	for o in omens:
+		if o[0].distance_to(at) < BOLT + 0.6:
+			return o[0]
+	return Vector3.INF
 
 
 func _damage_block(index: int, power: float, by := -1) -> bool:
@@ -394,9 +577,11 @@ func _move_arrows(dt: float) -> void:
 				var body: Object = hit.collider
 				if body is Fighter:
 					var a: Fighter = fighters.get(w.owner)
-					strike(a, body, w.dmg, body.global_position - w.vel.normalized(), 0.7)
+					if strike(a, body, w.dmg, body.global_position - w.vel.normalized(), 0.7) == "parry" and a:
+						_send_back(w, hit.position, body, a)
 				elif body is Prop:
 					body.shove(w.owner, w.vel.normalized() * 60.0)
+					light(body, w.owner, 0.05)
 				elif body.has_meta("block"):
 					_damage_block(body.get_meta("block"), w.dmg * 0.3, w.owner)
 				Game.event.rpc("arrow_end", [id, hit.position, body is Fighter or body is Prop])
@@ -404,10 +589,19 @@ func _move_arrows(dt: float) -> void:
 		w.node.look_at_from_position(next, next + w.vel)
 
 
+## A parried shot flies back to whoever sent it, who can parry it again.
+func _send_back(w: Dictionary, at: Vector3, by: Fighter, to: Fighter) -> void:
+	var speed: float = w.vel.length()
+	var way := to.center() - at
+	var time := way.length() / speed
+	_arrow_id += 1
+	Game.event.rpc("arrow", [_arrow_id, by.id, at, way.normalized() * speed + Vector3.UP * 3.5 * time, w.dmg, w.kind])
+
+
 ## Walk over your own arrows (or knives) to get them back.
 func _pick_up(id: int, w: Dictionary) -> void:
 	var f: Fighter = fighters.get(w.owner)
-	if not f or f.state == Fighter.DEAD or f.ammo >= f.main_st.ammo:
+	if not f or f.state == Fighter.DEAD or f.ammo >= f.main_st.ammo or w.kind != Gear.part(f.info.loadout, "ranged").head:
 		return
 	var to: Vector3 = f.global_position - w.node.global_position
 	if Vector2(to.x, to.z).length() < 1.0 and absf(to.y) < 1.6:
@@ -523,6 +717,58 @@ func on_event(kind: String, d: Array) -> void:
 			Sfx.play("clink", -14.0)
 		"hit":
 			_show_hit(d)
+		"sizzle":
+			var f: Fighter = fighters.get(d[0])
+			if f:
+				Sfx.play("sizzle", -8.0)
+				f.rig.flash(Color("ff8a1f"))
+				_float_text(f, d[1], Color("ffa040"))
+		"fuse":
+			Sfx.play("hiss", -8.0)
+			var spark := CPUParticles3D.new()
+			spark.amount = 24
+			spark.lifetime = 0.3
+			spark.position.y = 0.85
+			spark.spread = 70
+			spark.direction = Vector3.UP
+			spark.initial_velocity_min = 1.5
+			spark.initial_velocity_max = 3.0
+			spark.mesh = Gear.box(0.05, 0.05, 0.05)
+			spark.mesh.material = Looks.glow(Color("ffd34d"))
+			var p := arena.props[d[0]]
+			p.add_child(spark)
+			var red := Gear.add(p, Gear.cyl(0.49, 0.49, 1.22, 16), Vector3.ZERO, Looks.glow(Color("ff5a30")))
+			var tw := red.create_tween().set_loops()
+			tw.tween_property(red, "visible", false, 0.0).set_delay(0.12)
+			tw.tween_property(red, "visible", true, 0.0).set_delay(0.12)
+		"boom":
+			arena.props[d[0]].vanish()
+			Sfx.play("boom", 4.0)
+			for c in [["ffd86b", 40, 0.1, 12.0], ["ff7a1f", 40, 0.14, 9.0], ["3a3532", 30, 0.16, 6.0]]:
+				arena.burst(d[1], Looks.glow(Color(c[0])), c[1], c[2], c[3])
+			_flash_light(d[1] + Vector3.UP, Color("ffb050"), 0.35)
+			_fireball(d[1])
+			for v in views:
+				v.shake(clampf(1.1 - v.subject.global_position.distance_to(d[1]) * 0.05, 0.2, 0.9))
+		"omen":
+			var ring := Looks.omen(BOLT)
+			ring.position = d[0] + Vector3.UP * 0.05
+			add_child(ring)
+			_rings.append(ring)
+			Sfx.play("tick", -4.0)
+		"bolt":
+			if _rings:
+				_rings.pop_front().queue_free()
+			var flash := Looks.lightning()
+			flash.position = d[0]
+			add_child(flash)
+			var tw := flash.create_tween()
+			tw.tween_interval(0.18)
+			tw.tween_callback(flash.queue_free)
+			arena.burst(d[0], Looks.glow(Color("dcebff")), 20, 0.08, 7.0)
+			Sfx.play("thunder", 2.0)
+			for v in views:
+				v.shake(0.35)
 		"arrow_gone":
 			if _arrows.has(d[0]):
 				_arrows[d[0]].node.queue_free()
@@ -562,11 +808,14 @@ func _show_hit(d: Array) -> void:
 	var f: Fighter = fighters.get(d[0])
 	if not f:
 		return
+	var by: Fighter = fighters.get(d[4])
+	if d[2] == "parry":
+		_show_parry(f, by, d[3])
+		return
 	var blocked: bool = d[2] == "block"
 	Sfx.play("clang" if blocked else "hit", -6.0 if blocked else 0.0)
 	if d[2] == "kill":
 		Sfx.play("defeat", -2.0)
-	var by: Fighter = fighters.get(d[4])
 	f.rig.hold(0.025) # a split-second freeze gives the blow weight
 	var push := (f.global_position - by.global_position).slide(Vector3.UP).normalized() if by else f.forward() * -1.0
 	var side := -1.0 if by and by.dir == Fighter.FROM_LEFT else 1.0
@@ -591,6 +840,47 @@ func _show_hit(d: Array) -> void:
 	for v in views:
 		if v.fighter == f:
 			v.shake(0.12 + d[1] * 0.008)
+
+
+## A bright ring of steel, sparks, and both stand still for a blink.
+func _show_parry(f: Fighter, by: Fighter, text: String) -> void:
+	Sfx.play("parry", 0.0)
+	f.rig.hold(0.08)
+	f.rig.flash(Color("fff6c8"))
+	arena.burst(f.center() + f.forward() * 0.7, Looks.glow(Color("fff0a0")), 26, 0.06, 7.0)
+	_flash_light(f.center() + f.forward() * 0.8, Color("fff0b0"), 0.2)
+	if by:
+		by.rig.hold(0.1)
+		by.rig.jolt(by.global_basis.inverse() * (by.global_position - f.global_position).slide(Vector3.UP).normalized(), 1.0, 1.4)
+	_float_text(f, text, Color("fff3a0"))
+	for v in views:
+		if v.fighter in [f, by]:
+			v.shake(0.2)
+
+
+func _fireball(at: Vector3) -> void:
+	for c in [["ffe9a8", 1.5, 0.95], ["ff8a24", 2.3, 0.6]]:
+		var m := Looks.glow(Color(c[0], c[2]))
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		var b := Gear.add(self, Gear.ball(c[1]), at, m)
+		b.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		b.scale = Vector3.ONE * 0.2
+		var tw := b.create_tween()
+		tw.tween_property(b, "scale", Vector3.ONE, 0.16).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
+		tw.tween_property(m, "albedo_color:a", 0.0, 0.25)
+		tw.tween_callback(b.queue_free)
+
+
+func _flash_light(at: Vector3, col: Color, time: float) -> void:
+	var l := OmniLight3D.new()
+	l.light_color = col
+	l.light_energy = 6.0
+	l.omni_range = 9.0
+	l.position = at
+	add_child(l)
+	var tw := l.create_tween()
+	tw.tween_property(l, "light_energy", 0.0, time)
+	tw.tween_callback(l.queue_free)
 
 
 func _float_text(f: Fighter, text: String, col: Color) -> void:

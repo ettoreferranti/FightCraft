@@ -5,6 +5,9 @@ extends Node3D
 
 const DECK_WARNING := 0.4 # seconds between the pole breaking and the platform falling
 const GAP := 1.7
+const FROZEN := ["snow", "christmas"] # weather with puddles of ice
+const SPIKES := Vector2(1.3, 0.7)
+const FIRE := Vector2(0.8, 0.8)
 const BULBS := [Color("ff3b30"), Color("ffd02e"), Color("35d65a"), Color("3fa2ff"), Color("ff6ad5")]
 
 var look := "snow"
@@ -16,6 +19,7 @@ var spawns := [Vector3(-16, 0.1, 0), Vector3(16, 0.1, 0), Vector3(0, 0.1, -11.5)
 var blocks: Array = [] # {node, hp, min, above, col}
 var props: Array[Prop] = []
 var decks: Array = [] # platforms held up by poles: {node, size, down}
+var zones: Array = [] # ground that does something: {kind, frame, half, round}
 var _stains: Array = []
 var _rng := RandomNumberGenerator.new()
 var _frame := Transform3D.IDENTITY # where the piece being built stands
@@ -87,6 +91,17 @@ func _classic() -> void:
 		_prop(Vector3(s * 16, 0.7, 10 * s), true)
 	_tracking = false
 	_theme()
+	for q in [0, 2]:
+		var s := 1.0 if q == 0 else -1.0
+		_frame = _turned(Vector3(19.5, 0, 11) * s, q + 1)
+		_spikes()
+		_frame = _turned(Vector3(7.6, 0, -1.2) * s, q)
+		_fire()
+		_frame = _turned(Vector3(-5, 0, 12) * s, q)
+		_powder()
+		if look in FROZEN:
+			_ice(Vector3(10, 0, -13) * s, 2.6)
+			_ice(Vector3(-2.8, 0, 14) * s, 1.8)
 
 
 # --- generated arenas ---------------------------------------------------------------
@@ -153,6 +168,15 @@ func _generate() -> void:
 		_scatter(_barrel, Vector2(0.5, 0.5), 1.0)
 	for i in (10 if big else 4):
 		_scatter(_bush.bind(Vector3.ZERO), Vector2(1.4, 1.4), 0.2)
+	# last, so that a number still gives the arena it always gave
+	for i in (2 if big else 1):
+		for d in [[_spikes, SPIKES], [_fire, FIRE], [_powder, Vector2(0.5, 0.5)], [_spikes, SPIKES], [_fire, FIRE]]:
+			if not _scatter(d[0], d[1], 1.0):
+				_scatter(d[0], d[1], 0.4)
+	if look in FROZEN:
+		_frame = Transform3D.IDENTITY
+		for r in [2.8, 2.2, 1.7, 2.8, 2.2, 2.8, 2.2, 1.7] if big else [2.8, 2.2, 1.7]:
+			_freeze(r)
 
 
 ## Pieces that belong to a special look.
@@ -168,6 +192,82 @@ func _theme() -> void:
 		for i in 2:
 			_scatter(_reindeer.bind(i == 0), Vector2(0.5, 1.0), 1.2)
 			_scatter(_snowman, Vector2(0.6, 0.6), 1.2)
+
+
+# --- dangers and ice --------------------------------------------------------------------
+
+func _zone(kind: String, size: Vector2, circle := false) -> void:
+	zones.append({"kind": kind, "frame": _frame, "half": size, "round": circle})
+
+
+func _model() -> Node3D:
+	var n := Node3D.new()
+	n.transform = _frame
+	add_child(n)
+	return n
+
+
+func _spikes() -> void:
+	Looks.spikes(_model(), SPIKES)
+	_zone("spikes", SPIKES)
+
+
+## Rain puts it out, and then it is harmless.
+func _fire() -> void:
+	Looks.fire_pit(_model(), FIRE.x, look != "rain")
+	if look != "rain":
+		_zone("fire", FIRE, true)
+
+
+func _powder() -> void:
+	_prop(Vector3(0, 0.61, 0), true)
+	props[-1].fill_with_powder()
+
+
+func _ice(at: Vector3, r: float) -> void:
+	_frame = Transform3D(Basis.IDENTITY, at)
+	Looks.ice(_model(), r)
+	_zone("ice", Vector2(r, r), true)
+
+
+## A frozen puddle and its twin. It may run underneath things, but starts in the open,
+## and nobody begins the round on it.
+func _freeze(r: float) -> void:
+	var reach := int(half - 3) * 2
+	for attempt in 80:
+		var at := Vector3(_rng.randi_range(-reach, reach) * 0.5, 0, _rng.randi_range(-reach, reach) * 0.5)
+		var flat := Vector2(at.x, at.z)
+		if flat.length() < r + 0.5 or flat.abs()[flat.abs().max_axis_index()] > half - 1.5 - r or _taken.any(func(t): return t.grow(0.8).has_point(flat)):
+			continue
+		if spawns.any(func(p): return Vector2(p.x, p.z).distance_to(flat) < r + 1.6):
+			continue
+		if zones.any(func(z): return Vector2(z.frame.origin.x, z.frame.origin.z).distance_to(flat) < r + z.half.x + 0.3):
+			continue
+		_ice(at, r)
+		_ice(-at, r)
+		return
+
+
+## The zone of one of these kinds at this spot on the ground, or {}.
+func zone_at(at: Vector3, kinds: Array, margin := 0.0) -> Dictionary:
+	if at.y > 0.6:
+		return {}
+	for z in zones:
+		if z.kind not in kinds:
+			continue
+		var to: Vector3 = z.frame.affine_inverse() * at
+		if Vector2(to.x, to.z).length() < z.half.x + margin if z.round else (absf(to.x) < z.half.x + margin and absf(to.z) < z.half.y + margin):
+			return z
+	return {}
+
+
+## `height`: how far the middle of a crate may be above it.
+func on_ice(at: Vector3, height := 0.0) -> bool:
+	return not zone_at(at + Vector3.DOWN * height, ["ice"]).is_empty()
+
+
+func in_water(at: Vector3) -> bool:
+	return not zone_at(at, ["water"]).is_empty()
 
 
 func _tree_hill() -> void:
@@ -207,6 +307,7 @@ func _pond() -> void:
 	n.transform = _frame
 	add_child(n)
 	Looks.pond(n)
+	_zone("water", Vector2(1.85, 1.85), true)
 
 
 func _lantern() -> void:
@@ -312,8 +413,8 @@ func start_of(i: int, camp := -1) -> Vector3:
 	return at + ahead.cross(Vector3.UP) * [0.0, 1.25, -1.25][i % 3] - ahead * (1.2 * (i / 3) - (0.6 if big else 0.0))
 
 
-## Finds a free spot for a piece and its mirror image. Skips it if there is none.
-func _scatter(build: Callable, half: Vector2, gap: float) -> void:
+## Finds a free spot for a piece and its mirror image. Returns false if there is none.
+func _scatter(build: Callable, half: Vector2, gap: float) -> bool:
 	var reach := int(self.half - 3) * 2 # `half` alone is the piece's size here
 	for attempt in 60:
 		var at := Vector3(_rng.randi_range(-reach, reach) * 0.5, 0, _rng.randi_range(-reach, reach) * 0.5)
@@ -330,7 +431,8 @@ func _scatter(build: Callable, half: Vector2, gap: float) -> void:
 		for f in [one, two]:
 			_frame = f
 			build.call()
-		return
+		return true
+	return false
 
 
 func _turned(at: Vector3, quarter: int) -> Transform3D:
@@ -681,6 +783,7 @@ func _prop(pos: Vector3, barrel: bool) -> void:
 	else:
 		p.setup(barrel, _material("wood"), _material("dark"))
 	p.transform = _frame * Transform3D(Basis.IDENTITY, pos)
+	p.arena = self
 	add_child(p)
 	props.append(p)
 	if _tracking:

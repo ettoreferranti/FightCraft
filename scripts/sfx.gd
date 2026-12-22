@@ -27,6 +27,11 @@ func _ready() -> void:
 	_make("arrow", 0.2, 0.3, [420.0], 22.0, 0.5)
 	_make("win", 1.2, 0.0, [392.0, 494.0, 587.0], 2.5, 1.0)
 	_make("tick", 0.12, 0.0, [660.0], 25.0, 1.0)
+	_make("parry", 0.8, 0.12, [1175.0, 1760.0, 2637.0, 3520.0], 5.5, 0.9)
+	_make("boom", 1.6, 1.4, [36.0, 52.0], 3.0, 0.1)
+	_make("hiss", 1.5, 0.5, [], 0.6, 0.95)
+	_make("sizzle", 0.4, 0.5, [], 7.0, 0.7)
+	_make("thunder", 2.2, 1.3, [41.0], 1.8, 0.16)
 	_make("rain", 3.0, 0.5, [], 0.0, 0.55)
 	_sounds.rain.loop_mode = AudioStreamWAV.LOOP_FORWARD
 	_sounds.rain.loop_end = 3 * RATE

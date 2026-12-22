@@ -1,9 +1,12 @@
 class_name Prop
 extends RigidBody3D
-## A crate or barrel. Hurts whoever it lands on.
+## A crate or barrel. Hurts whoever it lands on. Powder barrels explode (see Match).
 
 signal crushed(fighter: Fighter, prop: Prop, speed: float)
 
+var arena: Arena
+var powder := false
+var gone := false # blown up
 var shover := -1
 var _shove_t := 0.0
 var _was := Vector3.ZERO # velocity before the latest contact
@@ -42,7 +45,29 @@ func setup(barrel: bool, wood: Material, dark: Material) -> void:
 	body_entered.connect(_on_body)
 
 
+## Red, with a fuse on top.
+func fill_with_powder() -> void:
+	powder = true
+	var red := Gear.mat(Color("b8281c"))
+	for i in 2:
+		get_child(i).material_override = red
+	Gear.add(self, Gear.cyl(0.475, 0.475, 0.2, 16), Vector3.ZERO, Gear.mat(Color("e8c33a")))
+	Gear.add(self, Gear.cyl(0.03, 0.03, 0.3, 6), Vector3(0.05, 0.7, 0), Gear.mat(Color("d9cba8")), Vector3(0, 0, -15))
+
+
+## Runs everywhere. The place in the list stays, so that the others keep their numbers.
+func vanish() -> void:
+	gone = true
+	visible = false
+	collision_layer = 0
+	collision_mask = 0
+	freeze = true
+	global_position.y = -60.0
+	_net_pos = global_position
+
+
 func _ready() -> void:
+	physics_material_override = PhysicsMaterial.new()
 	_net_pos = position
 	if not Game.is_host():
 		freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
@@ -65,6 +90,7 @@ func shove(by: int, impulse: Vector3) -> void:
 func _physics_process(dt: float) -> void:
 	_was = _now
 	_now = linear_velocity
+	physics_material_override.friction = 0.04 if arena and not sleeping and arena.on_ice(global_position, 1.0) else 1.0
 	_shove_t -= dt
 	if _shove_t <= 0.0:
 		shover = -1
@@ -85,6 +111,8 @@ func _on_body(body: Node) -> void:
 
 
 func receive(pos: Vector3, rot: Quaternion) -> void:
+	if gone:
+		return
 	_net_pos = pos
 	_net_rot = rot
 
