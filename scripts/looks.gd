@@ -114,16 +114,48 @@ static func glow(col: Color) -> StandardMaterial3D:
 
 # --- dangers and ice ---------------------------------------------------------------------
 
-static func spikes(n: Node3D, size: Vector2) -> void:
-	Gear.add(n, Gear.box(size.x * 2.0, 0.06, size.y * 2.0), Vector3(0, 0.03, 0), Gear.mat(Color("3a281b")))
-	var iron := Gear.mat(Color("a9b0ba"), 0.8)
-	var tip := Gear.mat(Color("8f1d14"))
-	for i in 7:
-		for k in 4:
-			var at := Vector3((i - 3) * size.x * 0.29, 0.3, (k - 1.5) * size.y * 0.5)
-			var lean := Vector3((k - 1.5) * 6.0, 0, (3 - i) * 4.0)
-			var s := Gear.add(n, Gear.cyl(0.0, 0.055, 0.5, 6), at, iron, lean)
-			Gear.add(s, Gear.cyl(0.0, 0.022, 0.18, 6), Vector3(0, 0.165, 0), tip)
+## Many alike sharpened poles, `length` long from the place and in the direction (+Y) given.
+static func _poles(n: Node3D, places: Array, length: float) -> void:
+	for part in [[0.065, 0.075, length - 0.3, (length - 0.3) * 0.5, "8a6237"], [0.0, 0.065, 0.3, length - 0.15, "e6cf9f"]]:
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = Gear.cyl(part[0], part[1], part[2], 7)
+		mm.instance_count = places.size()
+		for i in places.size():
+			mm.set_instance_transform(i, places[i].translated_local(Vector3(0, part[3], 0)))
+		var mi := MultiMeshInstance3D.new()
+		mi.multimesh = mm
+		mi.material_override = Gear.mat(Color(part[4]))
+		n.add_child(mi)
+
+
+static func _pointing(at: Vector3, way: Vector3) -> Transform3D:
+	return Transform3D(Basis(Quaternion(Vector3.UP, way.normalized())), at)
+
+
+## Two rows leaning away from the wall at +Z, held by beams.
+static func stakes(n: Node3D, size: Vector2) -> void:
+	var long := []
+	var short := []
+	for i in int(size.x * 2.0 / 0.4):
+		var x := -size.x + 0.2 + i * 0.4
+		long.append(_pointing(Vector3(x, 0.1, size.y - 0.1), Vector3((i * 7 % 5 - 2) * 0.05, 0.85 + i % 3 * 0.08, -0.85)))
+		short.append(_pointing(Vector3(x + 0.2, 0.0, size.y - 0.55), Vector3((i * 3 % 5 - 2) * 0.05, 0.6 + i % 2 * 0.1, -0.85)))
+	_poles(n, long, 1.6)
+	_poles(n, short, 1.1)
+	var dark := Gear.mat(Color("4a3220"))
+	Gear.add(n, Gear.box(size.x * 2.0, 0.16, 0.16), Vector3(0, 0.55, size.y - 0.42), dark)
+	Gear.add(n, Gear.box(size.x * 2.0, 0.2, 0.3), Vector3(0, 0.1, size.y - 0.15), dark)
+
+
+static func barricade(n: Node3D, size: Vector2) -> void:
+	var places := []
+	for i in int(size.x * 2.0 / 0.32):
+		var lean := 0.85 if i % 2 else -0.85
+		var way := Vector3(0, 0.8, lean).normalized()
+		places.append(_pointing(Vector3(-size.x + 0.16 + i * 0.32, 0.55, 0) - way * 0.75, way))
+	_poles(n, places, 1.6)
+	Gear.add(n, Gear.cyl(0.14, 0.14, size.x * 2.0 + 0.3, 9), Vector3(0, 0.55, 0), Gear.mat(Color("4a3220")), Vector3(0, 0, 90))
 
 
 static func fire_pit(n: Node3D, r: float, lit: bool) -> void:
@@ -229,15 +261,28 @@ static func _smoke() -> CPUParticles3D:
 	return p
 
 
-static func ice(n: Node3D, r: float) -> void:
-	Gear.add(n, Gear.cyl(r, r, 0.02, 30), Vector3(0, 0.008, 0), Gear.mat(Color("e4f1fa")))
-	var m := Gear.mat(Color("86bfe0"), 0.5)
-	m.roughness = 0.06
-	Gear.add(n, Gear.cyl(r * 0.94, r * 0.94, 0.02, 30), Vector3(0, 0.014, 0), m)
+static func ice(n: Node3D, shore: PackedVector2Array) -> void:
+	var clear := Gear.mat(Color("86bfe0"), 0.5)
+	clear.roughness = 0.06
+	for layer in [[1.0, 0.008, Gear.mat(Color("e4f1fa"))], [0.96, 0.02, clear]]:
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		st.set_normal(Vector3.UP)
+		for i in shore.size():
+			var a: Vector2 = shore[i] * layer[0]
+			var b: Vector2 = shore[(i + 1) % shore.size()] * layer[0]
+			for p in [Vector2.ZERO, a, b]:
+				st.add_vertex(Vector3(p.x, layer[1], p.y))
+		var mi := Gear.add(n, st.commit(), Vector3.ZERO, layer[2])
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var crack := Gear.mat(Color("d8eefb"))
-	for i in 6:
-		var a := i * 1.13
-		Gear.add(n, Gear.box(r * (0.5 + i % 3 * 0.15), 0.004, 0.025), Vector3(cos(a * 2.0), 0, sin(a * 2.0)) * r * 0.36 + Vector3.UP * 0.026, crack, Vector3(0, rad_to_deg(a), 0))
+	for i in 26: # forks of cracks all over it
+		var out: Vector2 = shore[i * 29 % shore.size()] * (0.15 + 0.7 * (i * 5 % 13) / 13.0)
+		for k in 3:
+			var long := 0.7 + (i + k) % 4 * 0.45
+			var turn := i * 1.13 + k * 2.2
+			var c := Gear.add(n, Gear.box(long, 0.002, 0.03), Vector3(out.x, 0.022, out.y) + Vector3(cos(turn), 0, -sin(turn)) * long * 0.5, crack, Vector3(0, rad_to_deg(turn), 0))
+			c.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
 ## Where lightning is about to strike.

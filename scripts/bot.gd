@@ -164,6 +164,10 @@ func update(dt: float, fighters: Array) -> void:
 ## Walks around spikes and fire instead of into them.
 func _mind_step(move: Vector2, yaw: float, dt: float) -> Vector2:
 	_around_t -= dt
+	var inside: Dictionary = _f.arena.zone_at(_f.global_position, ["spikes", "fire"], 0.15)
+	if inside: # straight out again
+		var out := (_f.global_position - _f.arena.heart(inside, _f.global_position)).slide(Vector3.UP).rotated(Vector3.UP, -yaw)
+		return Vector2(out.x, out.z).normalized()
 	if move.length() < 0.1 or _safe(move, yaw):
 		return move
 	if _around_t <= 0.0:

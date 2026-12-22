@@ -347,9 +347,10 @@ func _dangers(dt: float) -> void:
 				f.burning = maxf(f.burning, 4.0 if by >= 0 else 2.5)
 		elif z and f.spike_wait <= 0.0:
 			# wading in hurts, being sent there hurts a lot
-			var r := _hurt(f, 30.0 if by >= 0 else 8.0, z.frame.origin, 0.7, 0.2, 0.0, "SPIKED!", false)
+			var r := _hurt(f, 30.0 if by >= 0 else 8.0, arena.heart(z, f.global_position), 1.3, 0.2, 0.0, "SPIKED!", false)
 			if r != "miss":
 				f.spike_wait = 0.9
+				f.pushed_age = 9.0 # one shove, one big wound
 			if r == "kill":
 				_credit(by, f)
 		_burn(f, dt)

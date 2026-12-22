@@ -263,7 +263,7 @@ func simulate(dt: float) -> void:
 	var accel := (30.0 if state == STUN else 45.0) if grounded else 14.0
 	var icy := grounded and arena.on_ice(global_position)
 	if icy: # hard to get going, harder to stop
-		accel = 3.0 if state == STUN else 5.5
+		accel = 3.0 if state == STUN else (6.5 if wish.length() > 0.1 else 3.0)
 	elif grounded and arena.in_water(global_position):
 		target *= 0.6
 	velocity.x = move_toward(velocity.x, target.x + _knock.x, accel * dt)

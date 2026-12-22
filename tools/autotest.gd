@@ -52,7 +52,7 @@ func _ready() -> void:
 		var kv := x.split("=")
 		_args[kv[0]] = kv[1] if kv.size() > 1 else ""
 	Game.choose_arena(_args.get("seed", "0")) # checks rely on the original courtyard; seed= (empty) is random
-	Game.choose_look(_args.get("weather", "snow"))
+	Game.choose_look(_args.get("weather", "snow" if a[0] == "padmenu" else "sun"))
 	await get_tree().process_frame
 	await call("_" + a[0])
 	print("AUTOTEST %s: %s" % [a[0], "OK" if _fails == 0 else "%d FAILED" % _fails])
@@ -2178,15 +2178,15 @@ func _dangers() -> void:
 			f.hp = 100.0
 			f.pushed_age = 9.0
 			f.spike_wait = 0.0
-		_put(fs[1], spikes + Vector3(0, 0.05, 1.9), 180)
-		_put(fs[0], spikes + Vector3(0, 0.05, 3.2), 0)
+		_put(fs[1], spikes + Vector3(1.9, 0.05, 0), -90)
+		_put(fs[0], spikes + Vector3(3.2, 0.05, 0), 90)
 		await _steps(5)
 		if shoved:
 			_press(fs[0], Dev.SHOVE)
 			await _steps(25)
 		else:
 			_press(fs[1], -1, Vector2(0, 1))
-			fs[1].in_yaw = PI
+			fs[1].in_yaw = -PI * 0.5
 			while fs[1].hp == 100.0 and fs[1].state_t < 2.0:
 				await _steps(1)
 		got.append(100.0 - fs[1].hp)
@@ -2252,7 +2252,7 @@ func _dangers() -> void:
 	# ice: hard to stop on
 	var ran := []
 	var flew := []
-	for spot in [Vector3(-16, 0.05, 2), Vector3(-9, 0.05, 13)]:
+	for spot in [Vector3(-16, 0.05, 2), Vector3(-7, 0.05, 12)]:
 		fs = await _round(sword, sword)
 		_put(fs[1], Vector3(16, 0.05, 3), 0)
 		_put(fs[0], spot, 90)
@@ -2301,8 +2301,8 @@ func _dangers() -> void:
 				n[z.kind] += 1
 			all += n.spikes + n.fire
 			n.powder = a.props.filter(func(p): return p.powder).size()
-			var safe: bool = a.spawns.all(func(p): return not a.zone_at(p, ["spikes", "fire", "ice"], 0.8))
-			if n.spikes < 2 or n.fire < 2 or n.powder < 2 or not safe or a.look in Arena.FROZEN and n.ice < 2:
+			var safe: bool = a.spawns.all(func(p): return not a.zone_at(p, ["spikes", "fire"], 0.8))
+			if n.spikes < 4 or n.fire < 2 or n.powder < 2 or not safe or a.look in Arena.FROZEN and n.ice < 1:
 				short.append([number, big, a.look, n, safe])
 			a.free()
 	print("  note  dangers per arena: %.1f" % (all / 80.0))
@@ -2368,7 +2368,8 @@ func _wits() -> void:
 ## Pictures of parrying, dangers and ice.
 func _hazards() -> void:
 	var gear: Dictionary = Gear.PRESETS[0]
-	for shot in ["parry", "spikes", "fire", "burning", "powder", "boom", "ice", "rain", "omen", "bolt"]:
+	for shot in ["parry", "spikes", "fire", "burning", "powder", "boom", "ice", "barricade", "rain", "omen", "bolt"]:
+		Game.fixed_seed = 3 if shot == "barricade" else 0
 		var fs := await _round(gear, gear, "rain" if shot in ["rain", "omen", "bolt"] else "snow")
 		var m: Match = Game.match_node
 		m.views[1].visible = false
@@ -2389,11 +2390,15 @@ func _hazards() -> void:
 				wait = 5
 			"spikes":
 				look = spikes
-				_put(fs[1], spikes + Vector3(0, 0.05, 1.6), 180)
-				_put(fs[0], spikes + Vector3(0, 0.05, 2.9), 0)
+				_put(fs[1], spikes + Vector3(-1.7, 0.05, 0), 90)
+				_put(fs[0], spikes + Vector3(-3.0, 0.05, 0), -90)
 				await _steps(5)
 				_press(fs[0], Dev.SHOVE)
 				wait = 14
+			"barricade":
+				var z: Dictionary = m.arena.zones.filter(func(o): return o.kind == "spikes" and not o.has("back"))[0]
+				look = z.frame.origin
+				_put(fs[1], z.frame * Vector3(0, 0.05, 1.7), 0)
 			"fire", "rain":
 				look = fire
 				_put(fs[1], fire + Vector3(0, 0.05, 2.2), 0)
@@ -2410,7 +2415,7 @@ func _hazards() -> void:
 				m.light(keg, fs[0].id, 9.0 if shot == "powder" else 0.1)
 				wait = 20 if shot == "powder" else 16
 			"ice":
-				look = Vector3(10, 0, -13)
+				look = Vector3(10, 0, -12)
 				_put(fs[1], look + Vector3(0, 0.05, 1), 0)
 				fs[1].stamina = 100.0
 				await _steps(3)
@@ -2424,7 +2429,7 @@ func _hazards() -> void:
 		if shot in ["fire", "rain"]:
 			from = Vector3(-1.5, 2.2, 5.5)
 		elif shot == "spikes":
-			from = Vector3(-4.2, 2.8, 3.0)
+			from = Vector3(-5.5, 3.0, -4.5)
 		cam.look_at_from_position(look + from, look + Vector3.UP * 0.4)
 		await _steps(wait)
 		await _shot("hazard_" + shot)

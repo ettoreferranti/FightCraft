@@ -68,7 +68,7 @@ menu shows the number and can keep the arena for the next round.
 **Weather** in the lobby or pause menu: sun, sunrise, rain, snow, fog, Japanese garden or
 Christmas, or a surprise each round. It changes the fight:
 
-- **Snow and Christmas:** frozen puddles. On ice it is hard to get going and harder to stop, a dodge
+- **Snow and Christmas:** frozen lakes. On ice it is hard to get going and harder to stop, a dodge
   glides, and shoves (and crates) go much further.
 - **Rain:** the fires are out, but lightning strikes. A ring on the ground shows where: get out of it,
   or under a roof. It goes for people in chainmail and plate twice as often.
@@ -112,7 +112,8 @@ Hard and legendary ones see your blows coming, and are worth 1.5 and 2 times the
 - **Parry:** raise your guard just before a blow lands (a fifth of a second) and it bounces off. It costs you
   nothing, and the attacker stands wide open, even with the heaviest hammer. A parried arrow flies back to
   the archer. Hammering the button does not work: leave half a second between tries. Shoves cannot be parried.
-- **Spikes:** wading in hurts a little, being shoved or knocked in hurts a lot.
+- **Spikes:** rows of stakes along the castle walls, and barricades in the open. Wading in hurts a little,
+  being shoved or knocked in hurts a lot, so do not stand with your back to them.
 - **Fire pits** set you alight. Roll (dodge) to put it out. You can also roll straight through.
 - **Red barrels** are full of powder. Hit or shove one and the fuse burns for a second and a half; an arrow
   sets it off at once, and so does fire. The blast breaks walls and poles, a wall in between protects you,
