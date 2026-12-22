@@ -460,14 +460,16 @@ const LUCY := Color("c98d55") # apricot
 
 ## A puppy cut: curls of one length all over, no pompoms and nothing shaved.
 static func _curls(parent: Node3D, at: Vector3, size: Vector3, count: int, fur: Material) -> void:
-	Gear.add(parent, Gear.ball(1.0), at, fur).scale = size
+	Gear.add(parent, Gear.ball(1.0), at, fur).scale = size * 1.06
+	var curl := Gear.ball(0.0125)
+	curl.radial_segments = 6
+	curl.rings = 3
+	count = int(count * 3.6)
 	for i in count:
 		var y := 1.0 - 2.0 * (i + 0.5) / count
 		var out := sqrt(1.0 - y * y)
-		var curl := Gear.ball(0.024)
-		curl.radial_segments = 8
-		curl.rings = 4
-		Gear.add(parent, curl, at + Vector3(cos(i * 2.4) * out, y, sin(i * 2.4) * out) * size * 0.97, fur)
+		var lift := 1.05 + 0.05 * sin(i * 7.3) # a little uneven, like real wool
+		Gear.add(parent, curl, at + Vector3(cos(i * 2.39996) * out, y, sin(i * 2.39996) * out) * size * lift, fur).scale = Vector3.ONE * (1.0 + 0.25 * sin(i * 3.1))
 
 
 ## Lucy's head: round like a teddy bear, looking towards -Z.
