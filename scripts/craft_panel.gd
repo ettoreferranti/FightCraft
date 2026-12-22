@@ -9,9 +9,10 @@ var slot_id := 0
 var dev := ""
 var loadout := {}
 var ready_now := false
-var _row := 1
+var _row := 0
 var _rows: Array = [] # every row of both pages: {page, kind, key, box, name, value}
 var _page := 0 # 0 gear, 1 looks
+var _tabs: Array = []
 var _cam: Camera3D
 var _grid: GridContainer
 var _face_near := 0.0
@@ -40,6 +41,29 @@ func setup(slot: Dictionary) -> void:
 	_title.add_theme_font_size_override("font_size", 24)
 	_title.add_theme_color_override("font_color", col.lightened(0.4))
 	v.add_child(_title)
+	var tabs := HBoxContainer.new()
+	tabs.add_theme_constant_override("separation", 0)
+	v.add_child(tabs)
+	for i in 2:
+		var b := Button.new()
+		b.text = ["Weapons & armour", "Your fighter"][i]
+		b.focus_mode = FOCUS_NONE
+		b.size_flags_horizontal = SIZE_EXPAND_FILL
+		b.custom_minimum_size.y = 44
+		b.add_theme_font_size_override("font_size", 21)
+		b.pressed.connect(_open.bind(i))
+		tabs.add_child(b)
+		_tabs.append(b)
+		if i == 0:
+			var hint := Label.new()
+			hint.text = "  %s  " % {"kbm": "[Q]", "keys": "[L]"}.get(dev, "[LB / RB]")
+			hint.add_theme_color_override("font_color", Color("ffd75e"))
+			tabs.add_child(hint)
+	var line := ColorRect.new()
+	line.color = Color("ffd75e")
+	line.custom_minimum_size.y = 3
+	line.mouse_filter = MOUSE_FILTER_IGNORE
+	v.add_child(line)
 
 	var box := SubViewportContainer.new()
 	box.stretch = true
@@ -73,7 +97,6 @@ func setup(slot: Dictionary) -> void:
 	vp.add_child(we)
 	vp.add_child(_rig)
 
-	_add_row(v, -1, "page", "", "Page")
 	for s in Gear.SLOTS:
 		_add_row(v, 0, "gear", s, Gear.SLOT_NAMES[s])
 	_add_row(v, 1, "random", "", "Surprise me")
@@ -129,7 +152,7 @@ func _add_row(v: Control, page: int, kind: String, key: String, title: String) -
 
 
 func _shown() -> Array:
-	return _rows.filter(func(r): return r.page == -1 or r.page == _page)
+	return _rows.filter(func(r): return r.page == _page)
 
 
 func _arrow(text: String, row: Dictionary, step: int) -> Button:
@@ -137,12 +160,11 @@ func _arrow(text: String, row: Dictionary, step: int) -> Button:
 	b.text = text
 	b.focus_mode = FOCUS_NONE
 	b.custom_minimum_size.x = 40
-	if row.page != 0: # the looks page has many rows
-		b.add_theme_font_size_override("font_size", 13)
-		for state in ["normal", "hover", "pressed"]:
-			var s: StyleBox = Ui.theme().get_stylebox(state, "Button")
-			s.set_content_margin_all(3)
-			b.add_theme_stylebox_override(state, s)
+	b.add_theme_font_size_override("font_size", 13)
+	for state in ["normal", "hover", "pressed"]: # slim, so that everything fits on the screen
+		var s: StyleBox = Ui.theme().get_stylebox(state, "Button")
+		s.set_content_margin_all(3 if row.page == 1 else 5)
+		b.add_theme_stylebox_override(state, s)
 	b.pressed.connect(func():
 		_row = _shown().find(row)
 		_change(step))
@@ -156,6 +178,7 @@ func _unhandled_input(e: InputEvent) -> void:
 	match n[1]:
 		"up": _row = posmod(_row - 1, _shown().size())
 		"down": _row = posmod(_row + 1, _shown().size())
+		"page": _open(1 - _page)
 		"left": _change(-1)
 		"right": _change(1)
 		"ok", "start": _toggle_ready()
@@ -165,13 +188,20 @@ func _unhandled_input(e: InputEvent) -> void:
 	_refresh()
 
 
+func _open(page: int) -> void:
+	if page != _page:
+		_page = page
+		_row = 0
+		Sfx.play("clink", -14.0)
+	_refresh()
+
+
 func _change(step: int) -> void:
 	if ready_now:
 		return
 	var row: Dictionary = _shown()[_row]
 	if row.kind != "gear":
 		match row.kind:
-			"page": _page = 1 - _page
 			"random": loadout.look = Wardrobe.random()
 			"look": loadout.look[row.key] = posmod(loadout.look[row.key] + step, Wardrobe.OPTIONS[row.key].size())
 		Sfx.play("clink", -14.0)
@@ -201,12 +231,20 @@ func _refresh() -> void:
 	_rig.setup(loadout, Game.COLORS[Game.slot(slot_id).color])
 	var st := Gear.stats(loadout)
 	for r in _rows:
-		r.box.visible = r.page == -1 or r.page == _page
+		r.box.visible = r.page == _page
 		match r.kind:
-			"page": r.value.text = ["Weapons and armour  (1/2)", "Your fighter  (2/2)"][_page]
 			"random": r.value.text = "?"
 			"gear": r.value.text = "%s  (%d)" % [Gear.part(loadout, r.key).name, Gear.part(loadout, r.key).cost]
 			"look": r.value.text = Wardrobe.pick(loadout.look, r.key).name
+	for i in 2: # the open tab is bright and touches the line below it
+		var open := i == _page
+		for state in ["normal", "hover", "pressed"]:
+			var s := StyleBoxFlat.new()
+			s.bg_color = Color("ffd75e") if open else (Color("4a3524") if state == "hover" else Color("2a211b"))
+			s.corner_radius_top_left = 10
+			s.corner_radius_top_right = 10
+			_tabs[i].add_theme_stylebox_override(state, s)
+			_tabs[i].add_theme_color_override("font_%scolor" % ("" if state == "normal" else state + "_"), Color("2a1c10") if open else Color("b5a48a"))
 	var shown := _shown()
 	for i in shown.size():
 		var c := Color("ffd75e") if i == _row else Color.WHITE
@@ -214,7 +252,6 @@ func _refresh() -> void:
 		shown[i].value.add_theme_color_override("font_color", c)
 	var at: Dictionary = shown[_row]
 	match at.kind:
-		"page": _desc.text = "Left or right: " + ["change how you look", "back to weapons and armour"][_page]
 		"random": _desc.text = "Left or right: a completely new you"
 		"gear": _desc.text = Gear.part(loadout, at.key).desc
 		"look": _desc.text = Wardrobe.pick(loadout.look, at.key).get("desc", "Only looks, nobody fights better or worse")
