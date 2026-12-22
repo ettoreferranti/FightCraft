@@ -67,7 +67,8 @@ You have 100 gold per round for a handle, weapon head, material, extra, shield, 
 side weapon.
 Damage, reach, speed and weight follow from the parts. First to 3 round wins is the champion.
 
-**Your fighter** is the workbench's second page: go up to "Page" and press right. Pick a skin tone,
+**Your fighter** is the workbench's second tab: press Q (arrow keys player: L,
+controller: LB or RB) or click it. Pick a skin tone,
 body, build, hair, face, beard, clothes, second colour, something for the back (wings, turtle
 shell, wind-up key) and one of 17 silly hats, or let "Surprise me" decide. It only changes
 looks, never the fight, and is remembered. Computer fighters dress themselves.

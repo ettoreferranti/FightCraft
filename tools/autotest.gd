@@ -1469,10 +1469,23 @@ func _wardrobe() -> void:
 		e.physical_keycode = code
 		e.pressed = true
 		panel._unhandled_input(e)
-	tap.call(KEY_W)
-	tap.call(KEY_D)
-	_check(panel._page == 1, "going up and right opens the fighter page")
-	tap.call(KEY_S)
+	tap.call(KEY_Q)
+	_check(panel._page == 1, "Q opens the fighter page")
+	tap.call(KEY_Q)
+	_check(panel._page == 0, "and goes back")
+	var other: CraftPanel = get_tree().root.find_children("*", "CraftPanel", true, false)[1]
+	var shoulder := InputEventJoypadButton.new()
+	shoulder.button_index = JOY_BUTTON_RIGHT_SHOULDER
+	shoulder.pressed = true
+	_check(other._page == 0 and Dev.nav(shoulder) == ["pad0", "page"], "only for that player, on controllers with the shoulder buttons")
+	for page in 2:
+		panel._open(page)
+		await _steps(3)
+		var tall := panel.get_combined_minimum_size().y
+		_check(tall <= 780.0, "tab %d fits below the title on a normal screen (%.0f of 780)" % [page + 1, tall])
+	panel._open(0)
+	panel._tabs[1].pressed.emit()
+	_check(panel._page == 1, "clicking the tab works too")
 	tap.call(KEY_S)
 	tap.call(KEY_D)
 	tap.call(KEY_D)
@@ -1556,10 +1569,10 @@ func _dressup() -> void:
 	Game.begin()
 	await _steps(3)
 	for p in get_tree().root.find_children("*", "CraftPanel", true, false):
-		p._page = 1
-		p._row = 2
+		p._open(1)
+		p._row = 1
 		p.loadout.look = Wardrobe.random()
 		p._refresh()
-	get_tree().root.find_children("*", "CraftPanel", true, false)[0]._row = 12
+	get_tree().root.find_children("*", "CraftPanel", true, false)[0]._open(0)
 	await _wait(1.0)
 	await _shot("workbench")

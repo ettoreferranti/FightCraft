@@ -116,16 +116,17 @@ static func track(e: InputEvent) -> void:
 static func nav(e: InputEvent) -> Array:
 	if e is InputEventKey and e.pressed:
 		var keys := {KEY_W: ["kbm", "up"], KEY_S: ["kbm", "down"], KEY_A: ["kbm", "left"], KEY_D: ["kbm", "right"],
-			KEY_SPACE: ["kbm", "ok"], KEY_E: ["kbm", "back"],
+			KEY_SPACE: ["kbm", "ok"], KEY_E: ["kbm", "back"], KEY_Q: ["kbm", "page"],
 			KEY_UP: ["keys", "up"], KEY_DOWN: ["keys", "down"], KEY_LEFT: ["keys", "left"], KEY_RIGHT: ["keys", "right"],
-			KEY_N: ["keys", "ok"], KEY_M: ["keys", "back"]}
+			KEY_N: ["keys", "ok"], KEY_M: ["keys", "back"], KEY_L: ["keys", "page"]}
 		var r: Array = keys.get(e.physical_keycode, [])
-		if e.echo and not r.is_empty() and r[1] in ["ok", "back"]:
+		if e.echo and not r.is_empty() and r[1] in ["ok", "back", "page"]:
 			return []
 		return r
 	if e is InputEventJoypadButton and e.pressed:
 		var btn := {JOY_BUTTON_DPAD_UP: "up", JOY_BUTTON_DPAD_DOWN: "down", JOY_BUTTON_DPAD_LEFT: "left",
-			JOY_BUTTON_DPAD_RIGHT: "right", JOY_BUTTON_A: "ok", JOY_BUTTON_B: "back", JOY_BUTTON_START: "start"}
+			JOY_BUTTON_DPAD_RIGHT: "right", JOY_BUTTON_A: "ok", JOY_BUTTON_B: "back", JOY_BUTTON_START: "start",
+			JOY_BUTTON_LEFT_SHOULDER: "page", JOY_BUTTON_RIGHT_SHOULDER: "page"}
 		if btn.has(e.button_index):
 			return ["pad%d" % e.device, btn[e.button_index]]
 	return []
