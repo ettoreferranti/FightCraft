@@ -548,7 +548,7 @@ func _call_santa() -> void:
 	slots.append(foe.merged({"id": 900, "foe": "santa", "hp": Boss.health(n), "loadout": Gear.SANTA.merged({"armor": 0}, true), "color": 0, "level": 3}))
 	for i in Boss.elves(n):
 		var l: Dictionary = Gear.PRESETS[0].merged({"offhand": 0, "ranged": 0, "armor": 0}, true)
-		slots.append(foe.merged({"id": 901 + i, "foe": "elf", "hp": 40.0, "loadout": l, "color": 2, "level": mini(bot_level, 1)}))
+		slots.append(foe.merged({"id": 901 + i, "foe": "elf", "hp": 55.0, "loadout": l, "color": 2, "level": clampi(bot_level, 1, 2)}))
 
 
 ## Everybody who plays on this computer adds to the same glory.

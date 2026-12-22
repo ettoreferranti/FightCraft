@@ -164,14 +164,14 @@ func _twist_row(parent: Control) -> Strip:
 	return _pick_row(parent, "Twist", cards, all.find(Game.fixed_twist), func(i): Game.fixed_twist = all[i])
 
 
-## In the lobby one card goes round: surprise, always, never. Single twists are chosen under Next round.
+## In the lobby one card goes round all the choices.
 func _twist_card() -> Button:
 	var b := Ui.card("", "twist:surprise", func(): pass, Vector2(122, 140))
 	var show := func():
 		b.text = "Twist:\n" + Twists.choice_name(Game.fixed_twist)
 		b.icon = Icons.of("twist:" + Game.fixed_twist)
 	b.pressed.connect(func():
-		var all := Twists.CHOICES.keys()
+		var all := Twists.all_choices()
 		Game.fixed_twist = all[(all.find(Game.fixed_twist) + 1) % all.size()]
 		Sfx.play("clink", -14.0)
 		show.call())

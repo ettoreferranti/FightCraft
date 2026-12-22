@@ -88,30 +88,31 @@ From a terminal: `godot --path . -- seed=1234 weather=garden`
 *Boss fight* in the lobby puts everybody, people and computer fighters, on one side against a **giant Santa**.
 He gets more health the more of you there are, and he can also be fought alone.
 
-- **Candy cane:** a long swing with a lot of warning. Step back, dodge or block. A parry makes him dizzy, and for
+- **Candy cane:** a long swing with a lot of warning. Step back or dodge: a shield alone will not hold for long. A parry makes him dizzy, and for
   two seconds everything hurts him half as much again.
 - **Stomp and leap:** a glowing ring runs along the ground. Jump over it! A red circle shows where he will land.
 - **Presents:** they explode. Red circles show where they come down.
 - **Walls, poles and crates** do not stop him, and powder barrels hurt him too.
-- At **half his health** he gets angry: faster, and with a few elves. Each quarter he loses drops healing flasks.
+- At **half his health** he roars, then he is faster, strikes two or three times in a row and has a few elves with him. Each quarter he loses drops healing flasks.
 - **Helping up:** whoever falls gets up again if a teammate stands next to them for three seconds. If everybody
   is down, he wins.
 
-Beat him three times to be champions.
+He is meant to be hard: keep moving, stay out of the red circles and help each other up. Hiding behind him does
+not work, he stomps. Beat him three times to be champions.
 
 ## Twists
 
 A bit more than one round in three has a silly rule, announced during the countdown. After three rounds
 without one, the next always has a twist:
 
-- **Moon:** hardly any gravity.
+- **Moon:** hardly any gravity. The giant Santa floats too.
 - **Big heads:** blows from above and chops hurt more. BONK!
 - **Hammer time:** everybody gets a warhammer for this round, whatever they crafted.
 - **Glass:** one proper hit and you are out. Blocking, parrying and dodging still work.
 - **Bouncy:** every hit sends you flying, and walls throw you back.
 
-*Twist* in the lobby switches between surprise, always and never. In the pause menu, under *Next round*, the host
-can also pick a single twist for every round.
+*Twist* in the lobby goes through surprise, always, never and every single twist. The host can change it later in
+the pause menu, under *Next round*.
 
 ## Crafting
 

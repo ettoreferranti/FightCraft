@@ -2388,6 +2388,14 @@ func _twists() -> void:
 			longest = maxi(longest, gap)
 		_check(longest == 0 if choice == "always" else longest <= 3, "24 rounds with %s: at most %d in a row without a twist %s" % [choice, longest, came])
 	Game.fixed_twist = "never"
+	var card: Button = get_parent()._twist_card()
+	var shown := []
+	for i in Twists.all_choices().size():
+		card.pressed.emit()
+		shown.append(Game.fixed_twist)
+	card.free()
+	_check(shown.has("moon") and shown.size() == 8 and Twists.all_choices().all(func(t): return t in shown), "the lobby card goes through every twist %s" % [shown])
+	Game.fixed_twist = "never"
 	var fs := await _round(sword, sword)
 	var usual := await _flight(fs, "")
 	var jumps := []
@@ -2632,8 +2640,8 @@ func _boss() -> void:
 	var b := m.boss
 	var a: Fighter = m.fighters.values()[0]
 	var c: Fighter = m.fighters.values()[1]
-	_check(b != null and Game.slots.size() == 5 and b.max_hp == Boss.health(2) and a.is_friend(c) and not a.is_friend(b), "two people, Santa and two elves (%.0f health)" % b.max_hp)
-	_check(not m.over and m.fighters.values().filter(func(f): return f.absent and not f.visible).size() == 2, "the elves are not there yet")
+	_check(b != null and Game.slots.size() == 2 + 1 + Boss.elves(2) and b.max_hp == Boss.health(2) and a.is_friend(c) and not a.is_friend(b), "two people, Santa and his elves (%.0f health)" % b.max_hp)
+	_check(not m.over and m.fighters.values().filter(func(f): return f.absent and not f.visible).size() == Boss.elves(2), "the elves are not there yet")
 	if _args.has("dir"):
 		m.clock = 1.0
 		for v in m.views:
@@ -2706,13 +2714,14 @@ func _boss() -> void:
 	# presents
 	ready.call()
 	_put(a, spot + Vector3(0, 0.05, 9.0), 0)
+	a.hp = 400.0
 	await _steps(20)
 	b._begin(Boss.THROW)
 	await _steps(95)
 	if _args.has("dir"):
 		await _shot("boss_presents")
 	await _steps(60)
-	_check(a.hp < 95.0 and b.gifts.is_empty(), "presents explode (%.0f left)" % a.hp)
+	_check(a.hp < 385.0 and b.gifts.is_empty(), "presents explode (%.0f left)" % a.hp)
 	# leaping
 	ready.call()
 	_put(a, spot + Vector3(0, 0.05, 11.0), 0)
@@ -2720,6 +2729,39 @@ func _boss() -> void:
 	_check(b._leap(), "he finds room to land")
 	await _steps(110)
 	_check(b.global_position.distance_to(spot) > 5.0 and b.global_position.y < 0.05 and a.hp < 90.0, "and lands on whoever stays (%.0f left)" % a.hp)
+	# on the moon he floats
+	var tops := []
+	var times := []
+	for t in ["", "moon"]:
+		Game.twist = t
+		ready.call()
+		_put(a, spot + Vector3(0, 0.05, 11.0), 0)
+		a.hp = 400.0
+		await _steps(5)
+		b._leap()
+		var top := 0.0
+		var time := 0
+		while b.act == Boss.LEAP and time < 400:
+			await _steps(1)
+			time += 1
+			top = maxf(top, b.global_position.y)
+		tops.append(top)
+		times.append(time / 60.0)
+	_check(tops[1] > tops[0] * 1.5 and times[1] > times[0] + 0.5, "moon: he leaps %.1f m high instead of %.1f, %.1f s instead of %.1f" % [tops[1], tops[0], times[1], times[0]])
+	ready.call()
+	_put(b, Vector3(-16, 0, -12), 180)
+	_put(a, Vector3(-16, 0.05, 14), 0)
+	var bounce := 0.0
+	for i in 90:
+		await _steps(1)
+		bounce = maxf(bounce, b.global_position.y)
+		if _args.has("dir") and i == 45:
+			await _shot("boss_moon")
+	b._wait = 99.0
+	_put(a, b.global_position * Vector3(1, 0, 1) + Vector3(0, 0.05, 2.5), 0)
+	await _steps(60)
+	_check(bounce > 0.8 and b.global_position.y < 0.05, "he bounds along (%.1f m) and comes down again (%.2f)" % [bounce, b.global_position.y])
+	Game.twist = ""
 	# helping up
 	ready.call()
 	_put(a, Vector3(-16, 0.05, 12), 0)
@@ -2832,7 +2874,7 @@ func _bossjoin() -> void:
 			seen[b.act] = true
 			if b.shown_speed > 1.0:
 				seen.walks = true
-			if b.angry and m.fighters.values().filter(func(f): return f.info.get("foe", "") == "elf" and f.visible and f.state != Fighter.DEAD).size() == 2:
+			if b.angry and m.fighters.values().filter(func(f): return f.info.get("foe", "") == "elf" and f.visible and f.state != Fighter.DEAD).size() >= 2:
 				seen.elves = true
 			if b.hp < b.max_hp * 0.6:
 				seen.hurt = true

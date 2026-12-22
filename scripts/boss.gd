@@ -14,7 +14,7 @@ const LANDS := 2.4 # how close to a landing is too close
 const WAVE := 9.0 # metres per second
 const WAVE_END := 11.0
 const POP := 2.8 # how far an exploding present reaches
-const HELPED_AT := 60.0 # health of somebody who was helped up
+const HELPED_AT := 50.0 # health of somebody who was helped up
 const HELP_TIME := 3.0
 
 var act := WALK
@@ -26,6 +26,8 @@ var _foe_t := 0.0
 var _wait := 1.2
 var _last := WALK
 var _done := false
+var _bound := 0.0 # moon walking
+var _again := 0 # moves he adds without a pause
 var _stuck := 0.0
 var _smash_t := 0.0
 var _from := Vector3.ZERO
@@ -36,7 +38,7 @@ var _glow: OmniLight3D
 
 
 static func health(players: int) -> float:
-	return 380.0 if players == 1 else 250.0 + 500.0 * players # nobody helps you up when you are alone
+	return 420.0 if players == 1 else 200.0 + 400.0 * players # nobody helps you up when you are alone
 
 
 static func elves(players: int) -> int:
@@ -65,11 +67,26 @@ func center() -> Vector3:
 
 ## Everything goes faster when he is angry.
 func _pace() -> float:
-	return 1.3 if angry else 1.0
+	return 1.4 if angry else 1.0
 
 
 func _wind(a: int) -> float:
 	return WIND[a] / _pace()
+
+
+## On the moon he floats: longer and higher.
+func _air() -> float:
+	return AIR * (1.8 if Game.twist == "moon" else 1.0)
+
+
+func _high(usual: float) -> float:
+	return usual * (1.7 if Game.twist == "moon" else 1.0)
+
+
+## Back to the ground, slowly on the moon.
+func _sink(dt: float) -> void:
+	global_position.y = move_toward(global_position.y, 0.0, dt * (3.0 if Game.twist == "moon" else 20.0))
+	grounded = global_position.y < 0.1
 
 
 func simulate(dt: float) -> void:
@@ -78,8 +95,7 @@ func simulate(dt: float) -> void:
 	state_t += dt
 	shown_speed = 0.0
 	if not active or match_ref.over:
-		if act in [STOMP, LEAP] and state != DEAD: # come down again
-			global_position.y = maxf(0.0, global_position.y - dt * 12.0)
+		_sink(dt)
 		return
 	_roll_waves(dt)
 	_drop_gifts(dt)
@@ -89,6 +105,8 @@ func simulate(dt: float) -> void:
 		_choose_foe()
 	if not _foe:
 		return
+	if act in [SWING, THROW, DIZZY]:
+		_sink(dt)
 	match act:
 		WALK:
 			_walk(dt)
@@ -98,16 +116,17 @@ func simulate(dt: float) -> void:
 			elif state_t > _wind(SWING):
 				_sweep()
 				if state_t > _wind(SWING) + 0.25:
-					_rest(0.7)
+					_follow_up(0.4)
 		STOMP:
-			var k := clampf((state_t - _wind(STOMP) * CROUCH) / (_wind(STOMP) * (1.0 - CROUCH)), 0.0, 1.0)
-			global_position.y = 4.0 * 1.5 * k * (1.0 - k)
+			var hop := _wind(STOMP) * (1.0 - CROUCH) * _air() / AIR
+			var k := clampf((state_t - _wind(STOMP) * CROUCH) / hop, 0.0, 1.0)
+			global_position.y = _from.y * (1.0 - k) + 4.0 * _high(1.5) * k * (1.0 - k)
 			grounded = k <= 0.0 or k >= 1.0
 			if k >= 1.0:
 				_land()
 		LEAP:
-			var k := clampf((state_t - _wind(LEAP)) / AIR, 0.0, 1.0)
-			global_position = _from.lerp(_to, k) + Vector3.UP * 4.0 * 5.0 * k * (1.0 - k)
+			var k := clampf((state_t - _wind(LEAP)) / _air(), 0.0, 1.0)
+			global_position = _from.lerp(_to, k) + Vector3.UP * 4.0 * _high(5.0) * k * (1.0 - k)
 			grounded = k <= 0.0 or k >= 1.0
 			if k >= 1.0:
 				_land()
@@ -117,7 +136,7 @@ func simulate(dt: float) -> void:
 				_done = true
 				_throw()
 			elif state_t > _wind(THROW) + 0.6:
-				_rest(0.2)
+				_follow_up(0.1)
 		DIZZY:
 			if state_t > _stun_len:
 				_rest(0.0)
@@ -140,21 +159,27 @@ func _enemies() -> Array:
 
 
 func _walk(dt: float) -> void:
-	grounded = true
+	var y := global_position.y
 	var to := (_foe.global_position - global_position).slide(Vector3.UP)
 	var far := to.length()
 	_turn(_yaw_of(to), dt * 4.0)
 	if far > REACH * 0.65:
-		velocity = forward() * (4.4 if angry else 3.2)
+		velocity = forward() * (6.0 if angry else 4.2)
 		_smash_t -= dt
 		if _smash_t <= 0.0:
 			_smash_t = 0.15
 			_smash(global_position + forward() * 0.8, 1.9)
 		move_and_slide()
-		global_position.y = 0.0
-		var moved := (global_position - _was_pos).length() / dt
+		if Game.twist == "moon": # in big slow bounds
+			_bound += dt * 2.6
+			y = maxf(y - dt * 3.0, absf(sin(_bound)) * 1.1)
+		var moved := (global_position - _was_pos).slide(Vector3.UP).length() / dt
 		shown_speed = moved
 		_stuck = _stuck + dt if moved < 1.2 else maxf(0.0, _stuck - dt)
+	global_position.y = y
+	if y > 0.0 and (Game.twist != "moon" or far <= REACH * 0.65):
+		_sink(dt)
+	grounded = global_position.y < 0.1
 	if _stuck > 0.8:
 		_stuck = 0.0
 		if _leap():
@@ -173,6 +198,9 @@ func _walk(dt: float) -> void:
 		likely = [SWING, THROW]
 	likely = likely.filter(func(a): return a == SWING or a != _last)
 	var next: int = likely.pick_random() if likely else SWING
+	if far < REACH and forward().dot(to.normalized()) < 0.2: # hiding behind him does not help
+		next = STOMP
+	_again = randi_range(0, 2) if angry else (1 if randf() < 0.25 else 0)
 	if next == WALK:
 		_wait = 1.0
 	elif next != LEAP or not _leap():
@@ -180,6 +208,7 @@ func _walk(dt: float) -> void:
 
 
 func _begin(next: int) -> void:
+	_from = global_position
 	act = next
 	_last = next
 	_done = false
@@ -194,8 +223,18 @@ func _begin(next: int) -> void:
 func _rest(more: float) -> void:
 	act = WALK
 	grounded = true
-	_wait = (randf_range(0.8, 1.6) + more) / _pace()
+	_wait = (randf_range(0.5, 1.1) + more) / _pace()
 	_go(IDLE)
+
+
+## Angry, he often strikes again at once: two or three moves in a row.
+func _follow_up(more: float) -> void:
+	if _again <= 0 or not is_instance_valid(_foe) or _foe.state == DEAD:
+		_rest(more)
+		return
+	_again -= 1
+	var near := (_foe.global_position - global_position).slide(Vector3.UP).length() < REACH + 1.0
+	_begin([SWING, SWING, STOMP].pick_random() if near else [THROW, STOMP].pick_random())
 
 
 func _sweep() -> void:
@@ -209,7 +248,7 @@ func _sweep() -> void:
 		if f in _hit_already or flat.length() > REACH + 0.3 or to.y > 4.5 or flat.length() > 0.8 and rad_to_deg(forward().angle_to(flat)) > 80.0:
 			continue
 		_hit_already.append(f)
-		if match_ref._hurt(f, 18.0, global_position, 2.6, 0.1, 0.15, "", true, self) == "parry":
+		if match_ref._hurt(f, 30.0, global_position, 2.6, 0.2, 0.35, "", true, self) == "parry":
 			return
 
 
@@ -222,10 +261,9 @@ func _leap() -> bool:
 			at = Vector3(clampf(at.x, -edge, edge), 0, clampf(at.z, -edge, edge))
 			if at.distance_to(global_position) > 2.0 and _room(at):
 				_begin(LEAP)
-				_from = global_position * Vector3(1, 0, 1)
 				_to = at
 				rotation.y = _yaw_of(_to - _from)
-				Game.event.rpc("boss_mark", [_to, LANDS, _wind(LEAP) + AIR])
+				Game.event.rpc("boss_mark", [_to, LANDS, _wind(LEAP) + _air()])
 				return true
 	return false
 
@@ -252,9 +290,9 @@ func _land() -> void:
 		var to := f.global_position - global_position
 		if to.slide(Vector3.UP).length() < LANDS and to.y < 2.0:
 			done.append(f.id)
-			match_ref._hurt(f, 15.0, global_position, 2.4, 0.1, 0.0, "STOMPED!", false)
+			match_ref._hurt(f, 30.0, global_position, 2.4, 0.2, 0.0, "STOMPED!", false)
 	waves.append([global_position, LANDS - 0.6, done])
-	_rest(0.5)
+	_follow_up(0.3)
 
 
 ## The ring on the ground hurts whoever stands on it when it passes. Jump!
@@ -268,7 +306,7 @@ func _roll_waves(dt: float) -> void:
 			if f.id in w[2] or not f.grounded or f.global_position.y > 0.6:
 				continue
 			if absf((f.global_position - w[0]).slide(Vector3.UP).length() - w[1]) < 0.4:
-				if match_ref._hurt(f, 8.0, w[0], 1.6, 0.1, 0.0, "", false) != "miss":
+				if match_ref._hurt(f, 15.0, w[0], 1.6, 0.2, 0.0, "", false) != "miss":
 					w[2].append(f.id)
 
 
@@ -285,7 +323,7 @@ func _throw() -> void:
 	var those := _enemies()
 	those.shuffle()
 	var from := global_position + Vector3.UP * 4.0 + forward()
-	for i in 1 + ceili(those.size() * 0.5) + (1 if angry else 0):
+	for i in 1 + ceili(those.size() * 0.6) + (2 if angry else 0):
 		var f: Fighter = those[i % those.size()]
 		var at := f.global_position
 		if i % 2 == 1: # some land where you are going
@@ -312,7 +350,7 @@ func _drop_gifts(dt: float) -> void:
 		for f: Fighter in _enemies():
 			var d := f.global_position.distance_to(at)
 			if d < POP and not f._ray(f.center(), at + Vector3.UP * 0.5, WORLD):
-				match_ref._hurt(f, lerpf(18.0, 7.0, d / POP), at, 1.8, 0.1, 0.0, "MERRY CHRISTMAS!", false)
+				match_ref._hurt(f, lerpf(28.0, 12.0, d / POP), at, 1.8, 0.2, 0.0, "MERRY CHRISTMAS!", false)
 		for i in arena.blocks.size():
 			if arena.blocks[i].hp > 0.0 and arena.blocks[i].node.global_position.distance_to(at) < 2.0:
 				match_ref._damage_block(i, 70.0, id)
@@ -371,6 +409,9 @@ func take_hit(amount: float, _from_where: Vector3, _knock_by: float, _pierce := 
 	if not angry and hp < max_hp * 0.5:
 		angry = true
 		match_ref.call_elves(self)
+		if act != DIZZY: # he roars: a moment to get ready
+			_rest(0.0)
+			_wait = 2.0
 	return "hit"
 
 
@@ -378,7 +419,6 @@ func parried() -> void:
 	if state == DEAD:
 		return
 	act = DIZZY
-	grounded = true
 	_stun_len = 2.2
 	_go(STUN)
 
