@@ -67,6 +67,11 @@ You have 100 gold per round for a handle, weapon head, material, extra, shield, 
 side weapon.
 Damage, reach, speed and weight follow from the parts. First to 3 round wins is the champion.
 
+**Your fighter** is the workbench's second page: go up to "Page" and press right. Pick a skin tone,
+body, build, hair, face, beard, clothes, second colour, something for the back (wings, turtle
+shell, wind-up key) and one of 17 silly hats, or let "Surprise me" decide. It only changes
+looks, never the fight, and is remembered. Computer fighters dress themselves.
+
 Good to know:
 
 - Warhammers break stone walls quickly. Swords cannot. Anything breaks wood.
@@ -115,7 +120,8 @@ Good to know:
 - [x] Three or more players: healing flasks (Davide), stamina back for the winner, watching the others once dead
 - [x] Chains of hits you can escape from
 - [x] Bodies with knees and elbows: running, jumping, landing, sliding, climbing
-- [ ] Make your own fighter: skin tone, clothes, body, hair, funny hats
+- [x] Make your own fighter: skin tone, clothes, body, hair, funny hats
+- [x] Real running with both feet off the ground (Davide)
 - [x] Controllers (tried on the Mac), striking where you push the stick
 - [x] iPad version with keyboard
 - [ ] Mouse on iPad (new, waiting for a first try)
@@ -135,6 +141,7 @@ play uses the same path.
 | `match.gd` | One round: rules, hits, arrows, effects |
 | `fighter.gd`, `rig.gd` | Movement and combat; model and animation |
 | `gear.gd` | Parts, stats, weapon models |
+| `wardrobe.gd` | Looks: hair, faces, clothes, hats, wings |
 | `arena.gd`, `prop.gd` | Arena generator, breakable walls, platforms, crates |
 | `looks.gd` | Weather, garden and Christmas pieces |
 | `player_view.gd`, `dev.gd` | Camera and HUD; input devices |

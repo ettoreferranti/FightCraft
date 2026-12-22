@@ -275,6 +275,8 @@ func _req_add(dev: String, loadout: Dictionary) -> void:
 		return
 	if not Gear.is_valid(loadout):
 		loadout = Gear.PRESETS[0].duplicate()
+	loadout = loadout.duplicate()
+	loadout.look = Wardrobe.clean(loadout.get("look"))
 	_add_slot(who, dev, loadout, false)
 
 
@@ -291,6 +293,8 @@ func _req_loadout(id: int, loadout: Dictionary, ready: bool) -> void:
 	var s := slot(id)
 	if phase != "craft" or s.is_empty() or s.peer != _sender() or not Gear.is_valid(loadout):
 		return
+	loadout = loadout.duplicate()
+	loadout.look = Wardrobe.clean(loadout.get("look"))
 	s.loadout = loadout
 	s.ready = ready
 	_push()
@@ -320,7 +324,13 @@ func toggle_bot() -> void:
 
 
 func add_bot() -> void:
-	_add_slot(1, "bot", Gear.PRESETS.pick_random().duplicate(), true)
+	_add_slot(1, "bot", _bot_gear(), true)
+
+
+func _bot_gear() -> Dictionary:
+	var l: Dictionary = Gear.PRESETS.pick_random().duplicate()
+	l.look = Wardrobe.random()
+	return l
 
 
 func begin() -> void:
@@ -335,7 +345,7 @@ func to_craft(message: String) -> void:
 	for s in slots:
 		s.ready = s.bot
 		if s.bot:
-			s.loadout = Gear.PRESETS.pick_random().duplicate()
+			s.loadout = _bot_gear()
 	info = message
 	phase = "craft"
 	_push()
@@ -374,6 +384,8 @@ func start_fight() -> void:
 	for s in slots:
 		if costume(s) == "santa":
 			s.loadout = Gear.SANTA.duplicate()
+		elif costume(s) == "elf": # elves are dressed by Rig
+			s.loadout.erase("look")
 	info = ""
 	phase = "fight"
 	_push()

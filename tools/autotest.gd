@@ -9,6 +9,8 @@ extends Node
 ##   smooth         is running smooth on this screen? (needs a window)
 ##   maps dir=...   pictures of generated arenas from above (needs a window)
 ##   body dir=...   pictures of running, jumping, sliding, climbing, falling (needs a window)
+##   wardrobe       every look can be worn, saved and chosen on the workbench
+##   dressup dir=.. pictures of all hats, hair, clothes and wings (needs a window)
 ##   feel [dir=]    striking where you push, climbing limits, bloody bodies, watching others
 ##   davide         sprinting, sneaking, blood and falling platforms
 ##   looks dir=...  pictures of sneaking, blood and a falling platform (needs a window)
@@ -464,6 +466,7 @@ func _host() -> void:
 	_check(remote.global_position.distance_to(start) > 1.0, "client's input moves their fighter on the host")
 	print("  note  arena ", Game.arena_seed, " ", Game.look, " ", hash(_stamp(Game.match_node.arena)))
 	_check(remote.info.loadout.head == 3, "client's crafted gear arrived")
+	_check(remote.info.loadout.look.hat == 6 and remote.info.loadout.look.skin == 2, "and their panettone, with the broken skin repaired")
 	Game.match_node.fighters.values()[0].die()
 	await _wait(5.0)
 	print("  note  host phase after round: ", Game.phase)
@@ -483,7 +486,7 @@ func _join() -> void:
 	Game.add_player("join_dev")
 	while Game.phase != "craft":
 		await get_tree().process_frame
-	Game.send_loadout(Game.my_slots()[0].id, Gear.PRESETS[1], true)
+	Game.send_loadout(Game.my_slots()[0].id, Gear.PRESETS[1].merged({"look": {"hat": 6, "skin": 99}}), true)
 	while Game.phase != "fight":
 		await get_tree().process_frame
 	var v: PlayerView = Game.match_node.views[0]
@@ -641,7 +644,7 @@ func _keys() -> void:
 	if Game.phase != "craft":
 		return
 	for p in get_tree().root.find_children("*", "CraftPanel", true, false):
-		p.loadout = Gear.PRESETS[0].duplicate()
+		p.loadout = Gear.PRESETS[0].merged({"look": Wardrobe.random()})
 	var panel: CraftPanel = get_tree().root.find_children("*", "CraftPanel", true, false)[1]
 	var before: int = panel.loadout.handle
 	await _tap(KEY_RIGHT)
@@ -1389,9 +1392,13 @@ func _body() -> void:
 	var f: Fighter = fs[0]
 	if _args.has("costume"):
 		f.rig.dress_up(_args.costume)
+	if _args.has("outfit"):
+		var l: Dictionary = f.info.loadout.duplicate()
+		l.look = Wardrobe.clean(Wardrobe.DEFAULT.merged({"hat": 2, "hair": 4, "outfit": int(_args.outfit), "color": 3, "back": 2}, true))
+		f.rig.setup(l, Color.RED)
 	_put(fs[1], Vector3(16, 0.05, 12), 0)
 	# [name, button, stick, held, steps before the first picture, steps between, start]
-	var rows := [["stand", -1, Vector2.ZERO, 0, 30, 14], ["run", -1, Vector2(0, -1), 0, 30, 4], ["sprint", -1, Vector2(0, -1), 1 << Dev.SPRINT, 30, 3],
+	var rows := [["stand", -1, Vector2.ZERO, 0, 30, 14], ["run", -1, Vector2(0, -1), 0, 30, 4], ["sprint", -1, Vector2(0, -1), 1 << Dev.SPRINT, 40, 4],
 		["jump", Dev.JUMP, Vector2.ZERO, 0, 1, 6], ["run and jump", Dev.JUMP, Vector2(0, -1), 0, 1, 6], ["sneak", -1, Vector2(0, -1), 1 << Dev.SNEAK, 30, 9],
 		["slide", Dev.DODGE, Vector2(0, -1), 0, 2, 4], ["climb", Dev.JUMP, Vector2(0, -1), 0, 4, 5], ["block", -1, Vector2(1, 0), 1 << Dev.BLOCK, 20, 5], ["die", -2, Vector2.ZERO, 0, 2, 5]]
 	var sheet := Image.create(8 * 240, rows.size() * 260, false, Image.FORMAT_RGBA8)
@@ -1423,3 +1430,136 @@ func _body() -> void:
 			await _steps(row[5])
 	for part in 2:
 		sheet.get_region(Rect2i(0, part * 1300, 1920, 1300)).save_png(String(_args.dir).path_join("body%d.png" % part))
+
+
+## Every look can be built and worn, broken ones are repaired, and the workbench page works.
+func _wardrobe() -> void:
+	_check(Wardrobe.clean(null) == Wardrobe.DEFAULT and Wardrobe.clean({"hat": 999, "skin": "x", "evil": 1}) == Wardrobe.DEFAULT, "broken looks are repaired")
+	var rig := Rig.new()
+	add_child(rig)
+	var worst := 0
+	for row in Wardrobe.ROWS:
+		for i in Wardrobe.OPTIONS[row].size():
+			for armor in [0, 3]:
+				var l: Dictionary = Gear.PRESETS[0].duplicate()
+				l.armor = armor
+				l.look = Wardrobe.DEFAULT.merged({row: i}, true)
+				rig.setup(l, Color.RED)
+				for k in 3:
+					rig.pose(Fighter.IDLE, 0, false, 5.0, k != 1, 0, 0.016)
+				worst = maxi(worst, rig._meshes.size())
+	print("  note  at most %d shapes in one fighter" % worst)
+	for costume in ["hat", "santa", "elf"]:
+		for i in 20:
+			var l: Dictionary = Gear.PRESETS[0].duplicate()
+			l.look = Wardrobe.random()
+			rig.setup(l, Color.RED)
+			rig.dress_up(costume)
+			rig.pose(Fighter.IDLE, 0, false, 5.0, true, 0, 0.016)
+	rig.queue_free()
+	_check(true, "all looks, with and without Christmas costumes, can be worn")
+	Game.start_local()
+	Game._req_add("kbm", Gear.PRESETS[0].duplicate())
+	Game._req_add("keys", Gear.PRESETS[1].duplicate())
+	Game.begin()
+	await _steps(3)
+	var panel: CraftPanel = get_tree().root.find_children("*", "CraftPanel", true, false)[0]
+	var tap := func(code: Key):
+		var e := InputEventKey.new()
+		e.physical_keycode = code
+		e.pressed = true
+		panel._unhandled_input(e)
+	tap.call(KEY_W)
+	tap.call(KEY_D)
+	_check(panel._page == 1, "going up and right opens the fighter page")
+	tap.call(KEY_S)
+	tap.call(KEY_S)
+	tap.call(KEY_D)
+	tap.call(KEY_D)
+	_check(panel.loadout.look.hat == 2, "a chicken can be chosen")
+	tap.call(KEY_SPACE)
+	_check(Game.slots[0].loadout.look.hat == 2 and Game.slots[0].ready, "and arrives in the fight")
+	_check(Game.load_gear("kbm").look.hat == 2, "and is remembered")
+	_check(Game.slots[1].loadout.look == Wardrobe.DEFAULT, "the other player keeps their own look")
+
+
+## Pictures of every look, one row at a time: "dressup dir=..." (needs a window).
+func _dressup() -> void:
+	var vp := SubViewport.new()
+	vp.size = Vector2i(1900, 1300)
+	vp.own_world_3d = true
+	vp.msaa_3d = Viewport.MSAA_4X
+	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	add_child(vp)
+	var cam := Camera3D.new()
+	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
+	vp.add_child(cam)
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-35, 150, 0)
+	vp.add_child(sun)
+	var we := WorldEnvironment.new()
+	we.environment = Environment.new()
+	we.environment.background_mode = Environment.BG_COLOR
+	we.environment.background_color = Color("5d6b80")
+	we.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	we.environment.ambient_light_color = Color("b9c4dd")
+	vp.add_child(we)
+	var sheets := {"hats": [], "heads": [], "bodies": [], "backs": [], "random": []}
+	for i in Wardrobe.OPTIONS.hat.size():
+		sheets.hats.append({"hat": i, "hair": 1 + i % 9, "face": i % 8, "color": i % 9})
+	for i in 10:
+		sheets.heads.append({"hat": 1, "hair": i, "hair_color": i, "skin": i, "face": i % 8, "color": 3})
+	for i in 10:
+		sheets.heads.append({"hat": 1, "hair": i, "hair_color": 10 - i, "skin": 9 - i, "beard": i % 5, "face": (i + 3) % 8})
+	for i in 14:
+		sheets.bodies.append({"hat": 1, "hair": 3 + i % 4, "body": i % 3, "build": (i / 3) % 4, "outfit": i % 7, "color": i % 9, "back": 1})
+	for i in 14:
+		sheets.backs.append({"hat": 1, "hair": i % 10, "back": i % 7, "outfit": i % 7, "color": (i + 1) % 9, "armor": 1})
+	for i in 20:
+		sheets.random.append(Wardrobe.random())
+	for name in sheets:
+		var rigs := []
+		var close: bool = name in ["hats", "heads"]
+		var cols := 10 if close or name == "random" else 7
+		var cell := Vector2(1.0, 1.35) if close else (Vector2(1.55, 2.4) if cols == 7 else Vector2(1.4, 2.6))
+		for i in sheets[name].size():
+			var r := Rig.new()
+			vp.add_child(r)
+			var l: Dictionary = Gear.PRESETS[0].duplicate()
+			l.armor = sheets[name][i].get("armor", i % 4)
+			l.offhand = 0
+			l.look = Wardrobe.clean(Wardrobe.DEFAULT.merged(sheets[name][i], true))
+			r.setup(l, Game.COLORS[i % Game.COLORS.size()])
+			r.position = Vector3(-(i % cols) * cell.x, -(i / cols) * cell.y, 0)
+			var turn := 3.6 if name == "backs" else 0.4
+			r.rotation.y = turn
+			for k in 30:
+				var at := r.position
+				r.pose(Fighter.IDLE, 0, false, 0, true, 0, 0.02)
+				r.position = at
+				r.rotation.y = turn
+			rigs.append(r)
+		var rows := ceili(sheets[name].size() / float(cols))
+		cam.position = Vector3(-(cols - 1) * cell.x * 0.5, (1.65 if close else 1.05) - (rows - 1) * cell.y * 0.5, -6)
+		cam.rotation_degrees.y = 180
+		vp.size = Vector2i(1900, int(1900.0 * rows * cell.y / (cols * cell.x)))
+		cam.size = rows * cell.y
+		await _wait(0.2)
+		await RenderingServer.frame_post_draw
+		vp.get_texture().get_image().save_png(String(_args.dir).path_join(name + ".png"))
+		for r in rigs:
+			r.free()
+	vp.queue_free()
+	Game.start_local()
+	Game._req_add("kbm", Gear.PRESETS[0].duplicate())
+	Game._req_add("keys", Gear.PRESETS[1].duplicate())
+	Game.begin()
+	await _steps(3)
+	for p in get_tree().root.find_children("*", "CraftPanel", true, false):
+		p._page = 1
+		p._row = 2
+		p.loadout.look = Wardrobe.random()
+		p._refresh()
+	get_tree().root.find_children("*", "CraftPanel", true, false)[0]._row = 12
+	await _wait(1.0)
+	await _shot("workbench")

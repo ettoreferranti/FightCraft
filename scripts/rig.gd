@@ -84,6 +84,16 @@ var _dip_v := 0.0
 var _planted := 1.0
 var _gait := 0.0
 var _clock := randf() * 10.0
+var _look := {}
+# Running: one leg over a whole stride as [time, angle, reach], landing at 0, pushing off at 0.3.
+# The other leg is half a stride later, so twice per stride both feet are in the air.
+const RUN := [[0.0, 24.0, 0.76], [0.3, -34.0, 0.8], [0.42, -36.0, 0.62], [0.57, -10.0, 0.4], [0.72, 22.0, 0.42], [0.86, 36.0, 0.58]]
+var _running := 0.0
+var _hips := 0.0 # height of the hips while running
+var _hips_now := 0.0
+var _swinging := [0.0, 0.0] # which foot is off the ground while running
+var _movers: Array = [] # parts of hats, hair and wings that move: [node, how, side]
+var _thick := 1.0
 # chain: points[0] is fixed to the handle, the last one is the weapon head
 var _points: Array = []
 var _before: Array = []
@@ -110,6 +120,7 @@ func setup(l: Dictionary, color: Color) -> void:
 	_smooth.clear()
 	_reach_now.clear()
 	_bones.clear()
+	_movers.clear()
 	_chain_head = null
 	_meshes.clear()
 	loadout = l
@@ -118,37 +129,58 @@ func setup(l: Dictionary, color: Color) -> void:
 	var tier: int = l.armor
 	var cloth := Gear.mat(color)
 	var armor := Gear.mat(Gear.part(l, "armor").col, 0.85 if tier >= 2 else 0.0)
-	var skin := Gear.mat(Color("d9a37c"))
+	_look = Wardrobe.clean(l.get("look"))
+	var tone := Wardrobe.pick(_look, "skin")
+	var skin := Gear.mat(tone.col, tone.get("metal", 0.0))
 	var dark := Gear.mat(Color("352a24"))
 	var bulk := 1.0 + tier * 0.06
+	var body: Vector3 = Wardrobe.pick(_look, "body").shape
+	var build: Vector3 = Wardrobe.pick(_look, "build").shape
+	var wide := Vector3(0.26 * body.x * build.x, 0.19 * body.y * build.y, 0.2 * body.z * lerpf(1.0, build.y, 0.8)) * bulk # shoulders, waist, hips
+	_thick = build.z
 	_body = _pivot(self, Vector3(0, 0.85, 0))
-	Gear.add(_body, Gear.cyl(0.26 * bulk, 0.19 * bulk, 0.46, 14), Vector3(0, 0.33, 0), armor).scale.z = 0.62
-	Gear.add(_body, Gear.ball(0.26 * bulk), Vector3(0, 0.55, 0), armor).scale = Vector3(1, 0.35, 0.62) # shoulders
-	Gear.add(_body, Gear.cyl(0.19 * bulk, 0.2 * bulk, 0.16, 14), Vector3(0, 0.02, 0), dark).scale.z = 0.72
-	Gear.add(_body, Gear.box(0.24, 0.66, 0.3 * bulk + 0.02), Vector3(0, 0.2, 0), cloth) # tabard
-	Gear.add(_body, Gear.cyl(0.205 * bulk, 0.205 * bulk, 0.08, 14), Vector3(0, 0.08, 0), dark).scale.z = 0.86
-	_cape = _pivot(_body, Vector3(0, 0.55, 0.17 * bulk))
+	Gear.add(_body, Gear.cyl(wide.x, wide.y, 0.46, 14), Vector3(0, 0.33, 0), armor).scale.z = 0.62
+	Gear.add(_body, Gear.ball(wide.x), Vector3(0, 0.55, 0), armor).scale = Vector3(1, 0.35, 0.62) # shoulders
+	Gear.add(_body, Gear.cyl(wide.y, wide.z, 0.16, 14), Vector3(0, 0.02, 0), dark).scale.z = 0.72
+	Gear.add(_body, Gear.cyl(wide.y + 0.015 * bulk, wide.y + 0.015 * bulk, 0.08, 14), Vector3(0, 0.08, 0), dark).scale.z = 0.86
+	var front := cloth if _look.outfit in [2, 3, 4] else armor
+	if _look.body == 1:
+		Gear.add(_body, Gear.ball(wide.x * 0.72), Vector3(0, 0.42, -wide.x * 0.3), front).scale = Vector3(1, 0.62, 0.62)
+	if _look.build == 3: # a proud belly
+		Gear.add(_body, Gear.ball(wide.y * 1.12), Vector3(0, 0.2, -0.03), front).scale = Vector3(1, 0.9, 0.86)
+	Wardrobe.add_outfit(_body, _look, color, wide, 0.72 if _look.build != 3 else 0.88, _movers)
+	_cape = _pivot(_body, Vector3(0, 0.55, wide.x * 0.65))
 	Gear.add(_cape, Gear.box(0.4, 0.4, 0.03), Vector3(0, -0.19, 0), cloth)
 	_cape_low = _pivot(_cape, Vector3(0, -0.38, 0))
 	Gear.add(_cape_low, Gear.box(0.44, 0.4, 0.028), Vector3(0, -0.19, 0), cloth)
+	_cape.visible = _look.back == 0
+	Wardrobe.add_back(_body, _look, color, wide.x * 0.62, _movers)
 	_head = _pivot(_body, Vector3(0, 0.6, 0))
 	Gear.add(_head, Gear.ball(0.17), Vector3(0, 0.17, 0), skin)
-	for x in [-0.06, 0.06]:
-		Gear.add(_head, Gear.ball(0.025), Vector3(x, 0.19, -0.155), dark)
-	if tier == 0:
+	Gear.add(_head, Gear.cyl(0.075, 0.085, 0.12), Vector3(0, -0.01, 0), skin) # neck
+	var hat := Wardrobe.pick(_look, "hat")
+	if not hat.has("face"):
+		Wardrobe.add_face(_head, _look)
+		Wardrobe.add_beard(_head, _look, _movers)
+		Wardrobe.add_hair(_head, _look, hat.has("covers"), _movers)
+	if _look.hat > 0:
+		Wardrobe.add_hat(_head, _look, color, _movers)
+	elif tier == 0:
 		Gear.add(_head, Gear.cyl(0.0, 0.19, 0.3), Vector3(0, 0.36, 0.03), cloth, Vector3(-12, 0, 0))
 	elif tier == 1:
 		Gear.add(_head, Gear.cyl(0.12, 0.19, 0.16), Vector3(0, 0.3, 0), armor)
 	else:
 		Gear.add(_head, Gear.cyl(0.08 if tier == 2 else 0.17, 0.2, 0.2), Vector3(0, 0.32, 0), armor)
 		Gear.add(_head, Gear.box(0.04, 0.2, 0.04), Vector3(0, 0.2, -0.18), armor)
-	if tier == 3:
+	if tier == 3 and _look.hat == 0:
 		Gear.add(_head, Gear.cyl(0.2, 0.2, 0.16), Vector3(0, 0.07, 0), armor)
 		Gear.add(_head, Gear.box(0.05, 0.22, 0.34), Vector3(0, 0.48, 0.04), cloth) # plume
-	_arm_r = _limb(_body, Vector3(0.31 * bulk, 0.52, 0), armor, skin, ARM, tier)
-	_arm_l = _limb(_body, Vector3(-0.31 * bulk, 0.52, 0), armor, skin, ARM, tier)
-	_leg_r = _limb(self, Vector3(0.13, 0.85, 0), armor, dark, LEG, 0)
-	_leg_l = _limb(self, Vector3(-0.13, 0.85, 0), armor, dark, LEG, 0)
+	_arm_r = _limb(_body, Vector3(wide.x + 0.05 * bulk, 0.52, 0), armor, skin, ARM, tier)
+	_arm_l = _limb(_body, Vector3(-wide.x - 0.05 * bulk, 0.52, 0), armor, skin, ARM, tier)
+	var boots := Gear.mat(Wardrobe.pick(_look, "color").col)
+	var apart := 0.13 * lerpf(1.0, wide.z / (0.2 * bulk), 0.6)
+	_leg_r = _limb(self, Vector3(apart, 0.85, 0), armor, boots, LEG, 0)
+	_leg_l = _limb(self, Vector3(-apart, 0.85, 0), armor, boots, LEG, 0)
 	_grip = _pivot(_arm_r, Vector3(0, -0.56, 0))
 	var weapon := Gear.build_weapon(l)
 	_grip.add_child(weapon)
@@ -186,6 +218,7 @@ func setup(l: Dictionary, color: Color) -> void:
 		_skin_shader = Shader.new()
 		_skin_shader.code = SKIN
 	_skin.shader = _skin_shader
+	_merge(self)
 	_find_meshes()
 
 
@@ -223,6 +256,9 @@ func dress_up(costume: String) -> void:
 		for c in _head.get_children() + _body.get_children():
 			if c is MeshInstance3D or c == _cape:
 				c.visible = false
+		for m in _movers:
+			m[0].visible = false
+		_movers.clear()
 		Gear.add(_head, Gear.ball(0.18), Vector3(0, 0.17, 0), Gear.mat(Color("e8b08c")))
 		for x in [-1.0, 1.0]:
 			Gear.add(_head, Gear.ball(0.027), Vector3(x * 0.06, 0.2, -0.165), Gear.mat(Color.BLACK))
@@ -244,12 +280,15 @@ func dress_up(costume: String) -> void:
 		beard.scale = Vector3(1.0, 1.25, 0.6)
 		Gear.add(_head, Gear.box(0.2, 0.04, 0.06), Vector3(0, 0.1, -0.18), white)
 		_candy_cane()
+	if costume == "hat" and _look.hat > 0: # their own hat is festive enough
+		return
 	var up := 0.3 if costume in ["santa", "elf"] else 0.33
 	Gear.add(_head, Gear.cyl(0.215, 0.215, 0.08, 16), Vector3(0, up - 0.02, 0), white)
 	Gear.add(_head, Gear.cyl(0.07, 0.205, 0.26, 14), Vector3(0, up + 0.13, 0.02), cloth, Vector3(8, 0, 0))
 	Gear.add(_head, Gear.cyl(0.02, 0.075, 0.24, 10), Vector3(0.07, up + 0.28, 0.08), cloth, Vector3(30, 0, -50))
 	Gear.add(_head, Gear.ball(0.06), Vector3(0.17, up + 0.31, 0.14), white)
 	scale = Vector3.ONE * {"santa": 1.12, "elf": 0.85}.get(costume, 1.0)
+	_merge(self)
 	_find_meshes()
 
 
@@ -279,7 +318,7 @@ func _limb(parent: Node3D, pos: Vector3, upper: Material, lower: Material, lengt
 	var n := _pivot(parent, pos)
 	var half := length * 0.5
 	var leg := length > 0.7
-	var thick := 1.2 if leg else 1.0
+	var thick := (1.2 if leg else 1.0) * _thick
 	var up := _pivot(n, Vector3.ZERO)
 	Gear.add(up, Gear.ball(0.08 * thick), Vector3.ZERO, upper)
 	Gear.add(up, Gear.cyl(0.078 * thick, 0.06 * thick, half, 10), Vector3(0, -half * 0.5, 0), upper)
@@ -307,11 +346,67 @@ func _bend(limb: Node3D, reach: float) -> void:
 	bone.lower.rotation.x = -2.0 * a
 	if bone.foot: # soles stay flat on the ground, toes hang down in the air
 		var flat := clampf(-(limb.rotation.x - a) + _body_tilt(), -1.1, 1.1)
-		bone.foot.rotation.x = lerpf(-0.5, flat, _planted)
+		bone.foot.rotation.x = lerpf(-0.5, flat, _planted * (1.0 - float(_swinging[0 if limb == _leg_r else 1]) * _running))
 
 
 func _body_tilt() -> float:
 	return -rotation.x
+
+
+## Joins all small shapes that move together into one, so that there is far less to draw.
+func _merge(parent: Node3D) -> void:
+	var groups := {} # how shiny it is -> shapes
+	for c in parent.get_children():
+		if c == _trail:
+			continue
+		if c is MeshInstance3D:
+			if not c.visible:
+				c.free()
+				continue
+			var m: StandardMaterial3D = c.material_override
+			var key := [m.metallic, m.roughness, m.emission if m.emission_enabled else Color.BLACK]
+			groups.get_or_add(key, []).append(c)
+		elif c is Node3D:
+			_merge(c)
+	for key in groups:
+		var shapes: Array = groups[key]
+		if shapes.size() < 2:
+			continue
+		var points := PackedVector3Array()
+		var normals := PackedVector3Array()
+		var colors := PackedColorArray()
+		var order := PackedInt32Array()
+		for s: MeshInstance3D in shapes:
+			var first := points.size()
+			for k in s.mesh.get_surface_count():
+				var a := s.mesh.surface_get_arrays(k)
+				first = points.size()
+				points.append_array(s.transform * (a[Mesh.ARRAY_VERTEX] as PackedVector3Array))
+				normals.append_array(Transform3D(s.basis.inverse().transposed(), Vector3.ZERO) * (a[Mesh.ARRAY_NORMAL] as PackedVector3Array))
+				var c := PackedColorArray()
+				c.resize(a[Mesh.ARRAY_VERTEX].size())
+				var m: StandardMaterial3D = s.material_override
+				c.fill(m.albedo_color)
+				if m.vertex_color_use_as_albedo: # merged once already
+					c = a[Mesh.ARRAY_COLOR]
+				colors.append_array(c)
+				for i in (a[Mesh.ARRAY_INDEX] as PackedInt32Array):
+					order.append(first + i)
+		var arrays := []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = points
+		arrays[Mesh.ARRAY_NORMAL] = normals
+		arrays[Mesh.ARRAY_COLOR] = colors
+		arrays[Mesh.ARRAY_INDEX] = order
+		var mesh := ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		var mat: StandardMaterial3D = shapes[0].material_override.duplicate()
+		mat.albedo_color = Color.WHITE
+		mat.vertex_color_use_as_albedo = true
+		mat.vertex_color_is_srgb = true
+		Gear.add(parent, mesh, Vector3.ZERO, mat)
+		for s in shapes:
+			s.free()
 
 
 func _find_meshes() -> void:
@@ -347,7 +442,7 @@ func _aim_weapon(arm_deg: float, weapon_angle: float) -> void:
 
 
 func strides() -> int:
-	return int(_walk / PI)
+	return int(_walk / PI + 0.5) # a foot lands when it is furthest ahead
 
 
 ## Recoil away from a blow. `away` is in the fighter's own space.
@@ -380,7 +475,7 @@ func pose(state: int, t: float, heavy: bool, speed: float, grounded: bool, pitch
 		_set_pose(state, t, heavy, speed, grounded, pitch, dt, dir, slide)
 		if state != Fighter.DEAD:
 			_recoil()
-		var quick := 45.0 if state == Fighter.ATTACK else 20.0
+		var quick := 45.0 if state == Fighter.ATTACK else lerpf(20.0, 40.0, _running)
 		var w := 1.0 - exp(-dt * quick)
 		var eased := []
 		for i in _joints.size():
@@ -392,6 +487,7 @@ func pose(state: int, t: float, heavy: bool, speed: float, grounded: bool, pitch
 			_reach_now = _reach.duplicate()
 		for i in 4:
 			_reach_now[i] = lerpf(_reach_now[i], _reach[i], w)
+		_hips_now = lerpf(_hips_now, _hips, w)
 		_stand(state, t)
 		_sway(dt, state)
 		var limbs := [_arm_r, _arm_l, _leg_r, _leg_l]
@@ -409,6 +505,8 @@ func _stand(state: int, t: float) -> void:
 	for i in 2:
 		var leg: Node3D = [_leg_r, _leg_l][i]
 		hips = maxf(hips, -(leg.quaternion * Vector3.DOWN).y * _reach_now[2 + i])
+	if state == Fighter.IDLE:
+		hips = lerpf(hips, _hips_now, _running)
 	var y := lerpf(-0.24 * _kick, hips + ANKLE - HIP, _planted)
 	if state == Fighter.DEAD:
 		y = lerpf(y, 0.15, ease(clampf(t * 2.2, 0, 1), 2.0))
@@ -454,6 +552,47 @@ func _momentum(dt: float, grounded: bool, state: int) -> void:
 	_cape_b = lerpf(_cape_b, _cape_a, 1.0 - exp(-dt * 6.0))
 	_cape.rotation.x = minf(_cape_a - _body.rotation.x * 0.7, -0.08)
 	_cape_low.rotation.x = clampf((_cape_b - _cape_a) * 1.6 + sin(_clock * 9.0 - 1.2) * 0.07 * clampf(_lean.length() / 4.0, 0.0, 1.0), -0.9, 0.9)
+
+	_move_parts(dt)
+
+
+## Hair and beards swing, wings flap, propellers spin.
+func _move_parts(dt: float) -> void:
+	var going := clampf(_lean.length() / 6.0, 0.0, 1.3)
+	var flying := clampf(_air * 6.0, 0.0, 1.0)
+	for m in _movers:
+		var n: Node3D = m[0]
+		var side: float = m[2]
+		match m[1]:
+			"dangle":
+				n.rotation.x = clampf(_cape_b - _cape_a * 0.4 + 0.05, -1.4, 0.3) * side + sin(_clock * 8.0) * 0.06 * going
+			"sway":
+				n.rotation.x = sin(_clock * 9.0 + side) * 0.16 * going + _vy * -0.03
+			"flap":
+				n.rotation.z = side * (0.1 + flying * (0.9 + 0.7 * sin(_clock * 42.0)))
+			"wing":
+				n.rotation.y = -side * (0.35 + 0.1 * sin(_clock * 2.2) + going * 0.25 + flying * 0.55 * sin(_clock * 24.0))
+			"skirt": # as wide as the step, and tilted with it
+				var ahead := maxf(_leg_r.rotation.x + _bones[_leg_r].upper.rotation.x, _leg_l.rotation.x + _bones[_leg_l].upper.rotation.x)
+				var behind := minf(_leg_r.rotation.x, _leg_l.rotation.x)
+				n.rotation.x = clampf((ahead + behind) * 0.4, -0.7, 0.7) - _body.rotation.x
+				n.scale.z = 1.0 + clampf(ahead - behind, 0.0, 1.8) * 0.75
+			"apron":
+				var thigh := maxf(_leg_r.rotation.x + _bones[_leg_r].upper.rotation.x, _leg_l.rotation.x + _bones[_leg_l].upper.rotation.x)
+				n.rotation.x = clampf(thigh, -0.1, 1.5) - _body.rotation.x
+			"spin":
+				n.rotation.y = fmod(n.rotation.y + dt * (2.5 + going * 22.0 + flying * 14.0), TAU)
+			"wind":
+				n.rotation.z = fmod(n.rotation.z + dt * (0.7 + going * 5.0), TAU)
+			"bob":
+				n.position.y = n.get_meta("rest", n.position.y) if n.has_meta("rest") else n.position.y
+				if not n.has_meta("rest"):
+					n.set_meta("rest", n.position.y)
+				n.position.y += side * (absf(sin(_walk)) * 0.035 * minf(going, 1.0) + clampf(-_vy * 0.022, 0.0, 0.12))
+				n.rotation.z = sin(_clock * 1.7) * 0.05 + sin(_walk) * 0.09 * going
+			"flicker":
+				n.scale = Vector3(1, 1.0 + 0.18 * sin(_clock * 17.0) + 0.1 * sin(_clock * 31.0), 1)
+				n.rotation.x = -_cape_a * 0.4
 
 
 func _recoil() -> void:
@@ -588,25 +727,27 @@ func _set_pose(state: int, t: float, heavy: bool, speed: float, grounded: bool, 
 		_skin.set_shader_parameter("flash", Color(_flash_col, maxf(_flash, 0.0) * 0.7))
 		if _flash <= 0.0:
 			_cover()
-	_walk += speed * dt * 2.3
+	var sprint := smoothstep(1.06, 1.25, speed / maxf(st.speed, 1.0)) * (1.0 - _crouch)
+	_running = lerpf(_running, sprint, 1.0 - exp(-dt * 9.0))
+	_walk += speed * dt * lerpf(2.3, 1.5, _running) # runners take longer steps
 	_gait = lerpf(_gait, clampf(speed / 5.0, 0.0, 1.3), 1.0 - exp(-dt * 12.0))
 	var run := minf(_gait, 1.0)
-	var fast := clampf((speed - 6.0) / 2.5, 0.0, 1.0)
+	var fast := _running
 	position = Vector3.ZERO
 	rotation = Vector3.ZERO
 	# breathing and shifting weight, most visible when standing still
 	var calm := 1.0 - run
 	var breath := sin(_clock * 2.1)
 	var idle := sin(_clock * 0.8)
-	_body.rotation_degrees = Vector3(-3 - 7 * run - 13 * fast + breath * 1.2 * calm, sin(_walk) * -9 * run + idle * 3 * calm, cos(_walk) * 2.5 * run + idle * 1.5 * calm)
+	_body.rotation_degrees = Vector3(-3 - 7 * run - 13 * fast + breath * 1.2 * calm, sin(_walk) * -(9 + 7 * fast) * run + idle * 3 * calm, cos(_walk) * 2.5 * run + idle * 1.5 * calm)
 	_head.rotation_degrees = Vector3(3 + 5 * run + 9 * fast + 26 * _crouch, -_body.rotation_degrees.y * 0.8, 0)
 	_legs_walk(run, fast)
 	var swing := sin(_walk) * run
 	_reach[0] = lerpf(0.5, 0.45, run)
-	_reach[1] = lerpf(0.5, 0.42, run)
-	_arm_l.rotation_degrees = Vector3(lerpf(22, 28, run) + swing * (34 + 14 * fast) + breath * 1.5 * calm, 0, -9 - 3 * run)
+	_reach[1] = lerpf(lerpf(0.5, 0.42, run), 0.38, fast) # elbows bent, fists pumping
+	_arm_l.rotation_degrees = Vector3(lerpf(22, 28, run) + swing * (34 + 22 * fast) + breath * 1.5 * calm, 0, -9 - 3 * run)
 	_arm_r.rotation_degrees = Vector3(0, 0, 9)
-	_aim_weapon(36 - swing * 20 + breath * 1.5 * calm, 55 - swing * 6)
+	_aim_weapon(36 - swing * (20 + 14 * fast) + breath * 1.5 * calm, 55 - swing * 6)
 	if st.ranged > 0.0:
 		_aim_weapon(50, 60)
 	if _crouch > 0.01:
@@ -697,6 +838,35 @@ func _legs_walk(run: float, fast: float) -> void:
 		var ready := out * -11.0 * (1.0 - run) + 5.0 * run # standing: one foot ahead of the other
 		leg.rotation_degrees = Vector3(a * -way.z + ready + 16.0 * _crouch + _dip * 45.0, 0, a * way.x * 0.7 + out * lerpf(6.0, 1.5, run))
 		_reach[2 + i] = maxf(low - lift, 0.3)
+		if fast > 0.01:
+			_leg_run(i, leg, way, fast)
+
+
+func _leg_run(i: int, leg: Node3D, way: Vector3, fast: float) -> void:
+	var t := fposmod(_walk / TAU - 0.25 + 0.5 * i, 1.0)
+	var k := RUN.size() - 1
+	while RUN[k][0] > t:
+		k -= 1
+	var at := func(n: int, what: int) -> float: # keys before the first and after the last wrap around
+		return RUN[posmod(n, RUN.size())][what] + (floorf(n / float(RUN.size())) if what == 0 else 0.0)
+	var from: float = at.call(k, 0)
+	var w: float = (t - from) / (at.call(k + 1, 0) - from)
+	var out := []
+	for what in [1, 2]:
+		out.append(cubic_interpolate_in_time(at.call(k, what), at.call(k + 1, what), at.call(k - 1, what), at.call(k + 2, what), w,
+			at.call(k + 1, 0) - from, at.call(k - 1, 0) - from, at.call(k + 2, 0) - from))
+	var angle: float = out[0]
+	var reach: float = out[1]
+	# half a stride: 0 to 0.6 on one foot, sinking and pushing, then a leap
+	var half := fposmod(t * 2.0, 1.0)
+	if i == 0:
+		_hips = 0.7 - 0.05 * sin(half / 0.6 * PI) if half < 0.6 else 0.7 + 0.13 * sin((half - 0.6) / 0.4 * PI)
+		_hips -= _dip
+	_swinging[i] = 1.0 if t > 0.27 and t < 0.97 else 0.0
+	if t < 0.3: # this foot carries the body and stays on the ground
+		reach = minf(_hips / cos(deg_to_rad(angle)), LEG)
+	leg.rotation_degrees = leg.rotation_degrees.lerp(Vector3(angle * -way.z, 0, angle * way.x * 0.7), fast)
+	_reach[2 + i] = lerpf(_reach[2 + i], reach, fast)
 
 
 ## Feet apart and knees bent, ready to take or give a blow.
