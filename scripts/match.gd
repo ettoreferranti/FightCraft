@@ -237,6 +237,10 @@ func _hurt(f: Fighter, dmg: float, from: Vector3, knock: float, pierce: float, g
 		_drop_flask(f)
 	if r == "guardbreak":
 		note = "GUARD BROKEN!"
+	elif r == "block" and a and a.st.tangle and f.tangle():
+		note = "TANGLED!"
+	elif r == "hit" and f.held_on and note == "":
+		note = "UNSTOPPABLE!"
 	if a:
 		if a.dir == Fighter.RISE and r == "hit": # upward cuts lift people off their feet
 			f.velocity.y = 5.5

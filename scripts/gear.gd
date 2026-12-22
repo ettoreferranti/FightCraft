@@ -4,7 +4,7 @@ class_name Gear
 
 const BUDGET := 100
 const CHAIN_LINKS := 7
-const CHAIN_LENGTH := 0.7
+const CHAIN_LENGTH := 0.85
 const SLOTS := ["handle", "head", "material", "extra", "offhand", "armor", "ranged"]
 const SLOT_NAMES := {"handle": "Handle", "head": "Weapon head", "material": "Material",
 	"extra": "Extra", "offhand": "Shield", "armor": "Armour", "ranged": "Side weapon"}
@@ -18,21 +18,21 @@ const PARTS := {
 	"head": [
 		{"name": "Straight blade", "cost": 20, "w": 1.0, "dmg": 17.0, "reach": 0.95, "arc": 110.0, "struct": 0.5, "knock": 1.0, "desc": "Reliable all-rounder"},
 		{"name": "Scimitar", "cost": 20, "w": 0.8, "dmg": 15.0, "reach": 0.85, "arc": 160.0, "struct": 0.3, "knock": 0.8, "desc": "Fast, very wide slashes"},
-		{"name": "Axe", "cost": 20, "w": 1.5, "dmg": 21.0, "reach": 0.5, "arc": 100.0, "struct": 1.0, "knock": 1.2, "desc": "Hits hard, chops wood and stone"},
-		{"name": "Warhammer", "cost": 25, "w": 2.6, "dmg": 23.0, "reach": 0.5, "arc": 90.0, "struct": 2.6, "knock": 2.0, "desc": "Slow, but SMASHES WALLS"},
+		{"name": "Axe", "cost": 20, "w": 1.5, "dmg": 21.0, "reach": 0.5, "arc": 100.0, "struct": 1.0, "knock": 1.2, "desc": "Hits hard and is hard to stop. Chops wood and stone"},
+		{"name": "Warhammer", "cost": 25, "w": 2.6, "dmg": 23.0, "reach": 0.5, "arc": 90.0, "struct": 2.6, "knock": 2.0, "desc": "Slow, but hard to stop. SMASHES WALLS and people"},
 		{"name": "Morningstar", "cost": 22, "w": 1.9, "dmg": 22.0, "reach": 0.55, "arc": 100.0, "struct": 1.5, "knock": 1.4, "pierce": 0.2, "desc": "Spiky ball, hurts through armour"},
 		{"name": "Lance tip", "cost": 15, "w": 0.5, "dmg": 18.0, "reach": 0.6, "arc": 45.0, "struct": 0.3, "knock": 1.0, "desc": "Long narrow thrusts"},
 		# 6, 7 and 9 are side weapons (the "ranged" slot), never the main weapon
 		{"name": "Bow", "side": true, "cost": 0, "w": 0.6, "dmg": 25.0, "draw": true, "ranged": 34.0, "windup": 0.45, "recover": 0.35, "struct": 0.2, "knock": 0.5, "desc": ""},
 		{"name": "Crossbow", "side": true, "cost": 0, "w": 1.8, "dmg": 40.0, "draw": true, "ranged": 48.0, "windup": 0.7, "recover": 1.0, "struct": 0.4, "knock": 1.2, "desc": ""},
-		{"name": "Katana", "cost": 26, "w": 1.0, "armor_weak": 1.43, "dmg": 17.5, "reach": 1.0, "arc": 125.0, "struct": 0.25, "knock": 0.7, "slide": 1.5, "two_hands": true, "desc": "Razor sharp, deadly out of a slide. Weak against armour, best without a shield"},
+		{"name": "Katana", "cost": 26, "w": 1.0, "armor_weak": 1.43, "dmg": 17.0, "reach": 1.0, "arc": 125.0, "struct": 0.25, "knock": 0.7, "slide": 1.5, "two_hands": true, "desc": "Razor sharp, deadly out of a slide. Weak against armour, best without a shield"},
 		{"name": "Throwing knives", "side": true, "cost": 0, "w": 0.3, "dmg": 18.0, "ranged": 24.0, "windup": 0.12, "recover": 0.35, "struct": 0.1, "knock": 0.4, "desc": ""},
 		# saved gear and the network use these numbers: only ever add at the end. 10 is a side weapon too
 		{"name": "Throwing stars", "side": true, "cost": 0, "w": 0.2, "dmg": 12.0, "ranged": 30.0, "windup": 0.08, "recover": 0.22, "struct": 0.1, "knock": 0.3, "desc": ""},
 		{"name": "Nunchaku", "cost": 20, "w": 0.5, "dmg": 15.0, "reach": 0.55, "arc": 150.0, "struct": 0.5, "knock": 0.9, "guard": 0.25, "loose": true, "desc": "Two sticks on a cord. Whirls around shields"},
-		{"name": "Sai", "cost": 18, "w": 0.4, "dmg": 14.0, "reach": 0.55, "arc": 85.0, "struct": 0.2, "knock": 0.6, "block": 0.8, "desc": "Quick stabs. The prongs catch blades: blocks well without a shield"},
+		{"name": "Sai", "cost": 18, "w": 0.4, "dmg": 15.0, "reach": 0.6, "arc": 95.0, "struct": 0.2, "knock": 0.6, "block": 0.8, "desc": "Quick stabs. The prongs catch blades: blocks well without a shield"},
 		{"name": "Bo staff", "cost": 16, "w": 0.7, "dmg": 14.5, "reach": 0.8, "arc": 160.0, "struct": 0.7, "knock": 1.7, "two_hands": true, "desc": "Sweeps wide and knocks people back. Best without a shield"},
-		{"name": "Naginata", "cost": 24, "w": 1.0, "dmg": 17.0, "reach": 0.7, "arc": 130.0, "struct": 0.4, "knock": 0.9, "two_hands": true, "desc": "A curved blade made for the pole: wide cuts from far away"},
+		{"name": "Naginata", "cost": 24, "w": 1.3, "dmg": 19.5, "reach": 0.7, "arc": 130.0, "struct": 0.4, "knock": 0.9, "two_hands": true, "desc": "A curved blade made for the pole: wide cuts from far away"},
 	],
 	"material": [
 		{"name": "Wood", "cost": 0, "w": 0.6, "dmg": 0.7, "col": Color("8a5a33"), "metal": 0.0, "desc": "Free and light, but weak"},
@@ -43,7 +43,7 @@ const PARTS := {
 	"extra": [
 		{"name": "Nothing", "cost": 0, "w": 0.0, "desc": "Keep it simple"},
 		{"name": "Spikes", "cost": 10, "w": 0.2, "dmg": 4.0, "desc": "More damage"},
-		{"name": "Chain", "cost": 12, "w": 0.5, "reach": 0.7, "guard": 0.35, "desc": "The head swings freely! Wild, whips around shields"},
+		{"name": "Chain", "cost": 12, "w": 0.5, "dmg": 4.0, "reach": 0.85, "guard": 0.35, "knock": 1.5, "desc": "The head swings freely! Keeps people away, tangles whoever blocks it"},
 		{"name": "Lead weight", "cost": 8, "w": 1.2, "dmg": 2.0, "struct": 1.5, "knock": 1.4, "desc": "Slower, better smashing and knockback"},
 		{"name": "Leather grip", "cost": 8, "w": 0.0, "speed": 0.86, "desc": "Faster swings"},
 	],
@@ -155,7 +155,16 @@ static func stats(l: Dictionary) -> Dictionary:
 	if l.offhand > 0 and (l.handle == 2 or ranged > 0.0 or he.has("two_hands")):
 		slow *= 1.25
 	var dmg: float = he.dmg * ma.dmg + ex.get("dmg", 0.0)
+	# how much weight is behind a blow, 0 to 1: heavy ones hit much harder and are hard to stop
+	var heft := clampf((weapon_w - 1.5) / 1.6, 0.0, 1.0)
+	if l.extra == 2:
+		heft = maxf(heft, 0.65)
+	if ranged > 0.0:
+		heft = 0.0
+	dmg *= 1.0 + 0.2 * heft
 	var s := {}
+	s.heft = heft
+	s.tangle = l.extra == 2 and ranged <= 0.0 # wraps around whatever blocks it
 	s.damage = dmg
 	s.ranged = ranged * (1.0 + 0.1 * l.handle)
 	s.draw = he.has("draw") # held back and let go
@@ -170,11 +179,12 @@ static func stats(l: Dictionary) -> Dictionary:
 	if s.chain: # a slower, rounder swing that the loose head can follow
 		s.active *= 2.4
 		s.recover *= 0.9
+		s.windup *= 0.8
 	s.structure = dmg * he.struct * ex.get("struct", 1.0)
 	s.knock = he.knock * ex.get("knock", 1.0)
 	s.pierce = he.get("pierce", 0.0)
 	s.slide = he.get("slide", 1.2) # damage of attacks out of a dodge
-	s.guard = maxf(ex.get("guard", 0.0), he.get("guard", 0.0))
+	s.guard = maxf(maxf(ex.get("guard", 0.0), he.get("guard", 0.0)), 0.4 * heft)
 	s.armor_weak = he.get("armor_weak", 1.0) # armour stops this much more
 	s.block = maxf(of.block, he.get("block", 0.0))
 	s.def = ar.def

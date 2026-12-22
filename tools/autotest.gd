@@ -19,6 +19,7 @@ extends Node
 ##   asia           nunchaku, sai, bo, naginata and throwing stars (dir=DIR saves pictures)
 ##   archer         computer fighters draw and shoot; the crossbow
 ##   fair           computer fighters attack each other as well as people
+##   heft           heavy swings are hard to stop, chains tangle
 ##   balance        bots duel: heavy and chain weapons (which=0..5) against fast ones
 ##   padmenu        every menu with nothing but a controller
 ##   menus dir=...  pictures of every menu and of all icons (needs a window)
@@ -2053,6 +2054,38 @@ func _fair() -> void:
 		var share := 100.0 * on_people / maxf(on_people + on_bots, 1.0)
 		var chased: float = 100.0 * after[1] / maxf(after[0] + after[1], 1.0)
 		_check(chased < 45.0 and on_bots > 100.0, "%s: bots are after one of the two people %.0f%% of the time; they take %.0f%% of the damage (standing still)" % [kind, chased, share])
+
+
+func _heft() -> void:
+	var base := {"handle": 0, "head": 0, "material": 2, "extra": 0, "offhand": 0, "armor": 1, "ranged": 0}
+	var hammer: Dictionary = base.merged({"handle": 1, "head": 3}, true)
+	for c in [["hammer", hammer, 0.8, 16.0, true], ["hammer, hit early", hammer, 0.1, 16.0, false], ["hammer, heavy blow", hammer, 0.8, 32.0, false], ["short sword", base, 0.8, 16.0, false]]:
+		var fs := await _start(c[1], base)
+		_put(fs[0], Vector3(-16, 0.05, 6), 0)
+		_put(fs[1], Vector3(-16, 0.05, 1), 180)
+		_press(fs[0], Dev.LIGHT)
+		await _steps(2)
+		while fs[0].state == Fighter.ATTACK and fs[0].state_t < fs[0].st.windup * c[2]:
+			await _steps(1)
+		Game.match_node.strike(fs[1], fs[0], c[3], fs[1].global_position, 1.0)
+		_check((fs[0].state == Fighter.ATTACK) == c[4] and fs[0].hp < 95.0, "%s: %s" % [c[0], "keeps swinging, but it hurts" if c[4] else "is stopped"])
+		Game.leave()
+		await _steps(3)
+	for extra in [2, 0]:
+		var fs := await _start(base.merged({"extra": extra}, true), base)
+		_put(fs[0], Vector3(-16, 0.05, 2), 0)
+		_put(fs[1], Vector3(-16, 0.05, 0), 180)
+		for i in 2:
+			_press(fs[1], -1, Vector2.ZERO, 1 << Dev.BLOCK)
+			fs[1]._go(Fighter.BLOCK)
+			fs[1].stamina = 100.0
+			Game.match_node.strike(fs[0], fs[1], 15.0, fs[0].global_position, 1.0)
+			if i == 0:
+				_check((fs[1].state == Fighter.STUN) == (extra == 2), "blocking a sword with%s" % (" a chain: tangled" if extra == 2 else "out a chain: nothing special"))
+			else:
+				_check(fs[1].state == Fighter.BLOCK, "not twice in a row")
+		Game.leave()
+		await _steps(3)
 
 
 func _balance() -> void:
