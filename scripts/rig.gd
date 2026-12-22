@@ -518,6 +518,8 @@ func pose(state: int, t: float, heavy: bool, speed: float, grounded: bool, pitch
 		_grip.position.y = -_reach_now[0]
 	_swing_chain(dt)
 	_draw_trail(state, t, heavy)
+	if holding_side and loadout.head == 6 and state != Fighter.ATTACK:
+		Gear.pull_bow(_side_w, 0.0)
 
 
 ## The hips sit as high as the straighter leg allows, so a foot is always on the ground
@@ -936,6 +938,9 @@ func _pose_attack(t: float, heavy: bool, pitch: float, dir: int, slide: bool) ->
 	var c := smoothstep(0.35, 1.0, clampf((t - wind - act) / rec, 0, 1)) # 0..1 returning
 	if st.ranged > 0.0:
 		var aim := 90.0 + rad_to_deg(pitch)
+		if st.draw and loadout.head == 6:
+			Gear.pull_bow(_side_w, a if b <= 0.0 else 0.0)
+			_reach[1] = lerpf(ARM, 0.34, a * (1.0 - b)) # the elbow goes back with the string
 		_body.rotation_degrees.y = 0
 		_aim_weapon(lerpf(50, aim, a * (1 - c)), lerpf(60, 90 + rad_to_deg(pitch), a * (1 - c)))
 		_arm_l.rotation_degrees = Vector3(aim - 10, 0, lerpf(10, 45, a) * (1 - b))

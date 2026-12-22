@@ -23,8 +23,8 @@ const PARTS := {
 		{"name": "Morningstar", "cost": 22, "w": 1.9, "dmg": 22.0, "reach": 0.55, "arc": 100.0, "struct": 1.5, "knock": 1.4, "pierce": 0.2, "desc": "Spiky ball, hurts through armour"},
 		{"name": "Lance tip", "cost": 15, "w": 0.5, "dmg": 18.0, "reach": 0.6, "arc": 45.0, "struct": 0.3, "knock": 1.0, "desc": "Long narrow thrusts"},
 		# 6, 7 and 9 are side weapons (the "ranged" slot), never the main weapon
-		{"name": "Bow", "side": true, "cost": 0, "w": 0.6, "dmg": 25.0, "ranged": 34.0, "windup": 0.45, "recover": 0.35, "struct": 0.2, "knock": 0.5, "desc": ""},
-		{"name": "Crossbow", "side": true, "cost": 0, "w": 1.8, "dmg": 40.0, "ranged": 48.0, "windup": 0.2, "recover": 1.5, "struct": 0.4, "knock": 1.2, "desc": ""},
+		{"name": "Bow", "side": true, "cost": 0, "w": 0.6, "dmg": 25.0, "draw": true, "ranged": 34.0, "windup": 0.45, "recover": 0.35, "struct": 0.2, "knock": 0.5, "desc": ""},
+		{"name": "Crossbow", "side": true, "cost": 0, "w": 1.8, "dmg": 40.0, "draw": true, "ranged": 48.0, "windup": 0.7, "recover": 1.0, "struct": 0.4, "knock": 1.2, "desc": ""},
 		{"name": "Katana", "cost": 26, "w": 1.0, "armor_weak": 1.43, "dmg": 17.5, "reach": 1.0, "arc": 125.0, "struct": 0.25, "knock": 0.7, "slide": 1.5, "two_hands": true, "desc": "Razor sharp, deadly out of a slide. Weak against armour, best without a shield"},
 		{"name": "Throwing knives", "side": true, "cost": 0, "w": 0.3, "dmg": 18.0, "ranged": 24.0, "windup": 0.12, "recover": 0.35, "struct": 0.1, "knock": 0.4, "desc": ""},
 		# saved gear and the network use these numbers: only ever add at the end. 10 is a side weapon too
@@ -61,8 +61,8 @@ const PARTS := {
 	"ranged": [
 		{"name": "None", "cost": 0, "w": 0.0, "head": -1, "ammo": 0, "desc": "Melee only"},
 		{"name": "Throwing knives", "cost": 10, "w": 0.3, "head": 9, "ammo": 4, "desc": "4 quick knives, 18 damage each"},
-		{"name": "Bow", "cost": 18, "w": 0.6, "head": 6, "ammo": 6, "desc": "6 arrows, 25 damage each"},
-		{"name": "Crossbow", "cost": 24, "w": 1.8, "head": 7, "ammo": 3, "desc": "3 bolts, 40 damage each, slow reload"},
+		{"name": "Bow", "cost": 18, "w": 0.6, "head": 6, "ammo": 6, "desc": "6 arrows, 25 damage. Hold to draw, let go to shoot"},
+		{"name": "Crossbow", "cost": 24, "w": 1.8, "head": 7, "ammo": 3, "desc": "3 bolts, 40 damage, slow. Hold to draw, let go to shoot"},
 		{"name": "Throwing stars", "cost": 14, "w": 0.2, "head": 10, "ammo": 8, "desc": "8 very quick stars, 12 damage each"},
 	],
 }
@@ -158,6 +158,7 @@ static func stats(l: Dictionary) -> Dictionary:
 	var s := {}
 	s.damage = dmg
 	s.ranged = ranged * (1.0 + 0.1 * l.handle)
+	s.draw = he.has("draw") # held back and let go
 	s.reach = 0.75 + ha.len + he.get("reach", 0.0) + ex.get("reach", 0.0)
 	s.arc = he.get("arc", 60.0)
 	s.chain = is_loose(l) and ranged <= 0.0
@@ -256,7 +257,21 @@ static func build_weapon(l: Dictionary) -> Node3D:
 		for side in [-1.0, 1.0]:
 			add(root, box(0.05, 0.4, 0.06), Vector3(0, side * 0.2, -0.04), metal, Vector3(side * 12, 0, 0))
 			add(root, box(0.04, 0.4, 0.05), Vector3(0, side * 0.55, 0.06), metal, Vector3(side * 30, 0, 0))
-		add(root, box(0.01, 1.42, 0.01), Vector3(0, 0, 0.16), mat(Color.WHITE))
+		var cord := Node3D.new() # Rig pulls it back: see pull_bow
+		cord.name = "Cord"
+		root.add_child(cord)
+		for side in [-1.0, 1.0]:
+			var half := Node3D.new()
+			half.name = "Up" if side > 0.0 else "Down"
+			half.position = Vector3(0, side * 0.71, 0.16)
+			cord.add_child(half)
+			add(half, box(0.01, 0.71, 0.01), Vector3(0, side * -0.355, 0), mat(Color.WHITE))
+		var arrow := Node3D.new()
+		arrow.name = "Arrow"
+		arrow.visible = false
+		cord.add_child(arrow)
+		add(arrow, cyl(0.012, 0.012, 0.8, 6), Vector3(0, 0, -0.4), wood, Vector3(90, 0, 0))
+		add(arrow, cyl(0.0, 0.03, 0.08, 4), Vector3(0, 0, -0.82), dark, Vector3(-90, 0, 0))
 		add(root, cyl(0.035, 0.035, 0.2), Vector3.ZERO, dark)
 		_add_extra(root, l, Vector3(0, 0.3, -0.06))
 		return root
@@ -374,6 +389,18 @@ static func build_weapon(l: Dictionary) -> Node3D:
 			add(root, cyl(0.0, 0.045, 0.14, 4), Vector3(0, y + 0.68, 0.19), sharp, Vector3(20, 0, 0)).scale = Vector3(0.3, 1, 1)
 	_add_extra(root, l, tip)
 	return whole
+
+
+## Draws the string of a bow back, 0 to 1, with an arrow on it.
+static func pull_bow(w: Node3D, pull: float) -> void:
+	var back := pull * 0.42
+	for side in [-1.0, 1.0]:
+		var half: Node3D = w.get_node("Cord/Up" if side > 0.0 else "Cord/Down")
+		half.rotation.x = -side * atan2(back, 0.71)
+		half.scale.y = sqrt(back * back + 0.71 * 0.71) / 0.71
+	var arrow: Node3D = w.get_node("Cord/Arrow")
+	arrow.visible = pull > 0.02
+	arrow.position.z = 0.16 + back
 
 
 static func _add_extra(root: Node3D, l: Dictionary, at: Vector3) -> void:

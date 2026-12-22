@@ -58,6 +58,8 @@ var _combo := 0
 var _combo_t := 0.0
 var _ball_was := Vector3.ZERO
 var _struck := false
+var draw_power := 1.0 # how far a bow was drawn when it was let go
+const LEAST_DRAW := 0.3
 var _plunge_speed := 0.0 # how fast you fell during an attack from the air
 var _let_go := false # the weapon held high during a fall comes down
 var _net_t := 0.0
@@ -428,6 +430,7 @@ func _start_attack(wish: Vector3, from_slide: bool) -> void:
 	_combo_t = 1.2
 	_hit_already.clear()
 	_struck = false
+	draw_power = 1.0
 	rotation.y = _aim_yaw
 	_go(ATTACK)
 	_ball_was = rig.ball_position()
@@ -510,6 +513,16 @@ func _attack(dt: float) -> void:
 			_let_go = _plunge_lands()
 			if not _let_go: # keep it raised until there is something to hit
 				state_t = wind - 0.001
+	if st.draw and not _struck and state_t - dt < wind:
+		if _queued in [Dev.BLOCK, Dev.DODGE, Dev.SWITCH]: # think better of it: the arrow stays yours
+			_go(IDLE)
+			_free_actions(Basis(Vector3.UP, in_yaw) * Vector3(in_move.x, 0, in_move.y))
+			return
+		if in_held & (1 << (Dev.HEAVY if heavy else Dev.LIGHT)):
+			state_t = minf(state_t, wind - 0.001) # shoots only when you let go
+		elif state_t >= wind * LEAST_DRAW:
+			draw_power = clampf(state_t / wind + 0.01, 0.0, 1.0)
+			state_t = wind
 	# flow into the next move instead of standing still until the swing is over
 	if state_t > wind + (st.active + st.recover * 0.35) * k and st.ranged <= 0.0:
 		var wish := Basis(Vector3.UP, in_yaw) * Vector3(in_move.x, 0, in_move.y)
@@ -554,6 +567,15 @@ func _attack(dt: float) -> void:
 func damage_out() -> float:
 	var d: float = st.damage * ((1.5 if st.ranged > 0.0 else 1.75) if heavy else 1.0)
 	return d if st.ranged > 0.0 else d * strike_mods()[0]
+
+
+## Holding a bow or crossbow back?
+func drawing() -> bool:
+	return state == ATTACK and st.draw and state_t < st.windup * heavy_time(st, heavy)
+
+
+func drawn() -> float:
+	return clampf(state_t / (st.windup * heavy_time(st, heavy)) + 0.01, 0.0, 1.0)
 
 
 func is_falling_attack() -> bool:
@@ -707,10 +729,10 @@ func unpack(d: Array) -> void:
 func _process(dt: float) -> void:
 	if not Game.is_host():
 		state_t += dt
-		if dir == PLUNGE and state == ATTACK:
+		if (dir == PLUNGE or st.draw) and state == ATTACK:
 			var wind: float = st.windup * heavy_time(st, heavy)
-			if _net_t < wind: # the host is still waiting for the landing
-				state_t = minf(state_t, wind)
+			if _net_t < wind: # the host is still waiting for the landing, or for the bow to be let go
+				state_t = minf(state_t, wind - 0.001)
 		if global_position.distance_to(_net_pos) > 4.0:
 			global_position = _net_pos
 		_net_age += dt # keep moving between two messages instead of stopping and starting

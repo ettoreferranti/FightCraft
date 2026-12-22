@@ -17,6 +17,7 @@ extends Node
 ##   feel [dir=]    striking where you push, climbing limits, bloody bodies, watching others
 ##   teams          teams: who can hurt whom, who wins, eight fighters in the big arena
 ##   asia           nunchaku, sai, bo, naginata and throwing stars (dir=DIR saves pictures)
+##   archer         computer fighters draw and shoot; the crossbow
 ##   padmenu        every menu with nothing but a controller
 ##   menus dir=...  pictures of every menu and of all icons (needs a window)
 ##   plunge [dir=]  attacks from the air: they wait for the landing and hit below (pictures need a window)
@@ -408,14 +409,36 @@ func _rules() -> void:
 	var arrow_hits := []
 	for i in 5:
 		fs[1].hp = 100
-		_press(fs[0], Dev.LIGHT)
-		await _steps(60)
+		_press(fs[0], Dev.LIGHT, Vector2.ZERO, 1 << Dev.LIGHT)
+		await _steps(35)
+		if i == 0:
+			await _steps(60)
+			_check(fs[0].drawing() and fs[0].drawn() == 1.0 and mt._arrows.is_empty(), "holding the button keeps the bow drawn")
+			if _args.has("dir"):
+				await _shot("bow_drawn")
+		_press(fs[0], -1)
+		await _steps(40)
 		arrow_hits.append(roundi(100 - fs[1].hp))
 	_check(arrow_hits.min() >= 15 and fs[0].ammo == 1, "arrows hit hard at range %s, 1 arrow left" % str(arrow_hits))
 	# switching back right after a shot, while the bow is still reloading
 	fs[0].stamina = 100.0
+	_press(fs[0], Dev.LIGHT, Vector2.ZERO, 1 << Dev.LIGHT)
+	await _steps(20)
+	_press(fs[0], Dev.BLOCK, Vector2.ZERO, 1 << Dev.BLOCK)
+	await _steps(3)
+	_check(fs[0].state == Fighter.BLOCK and fs[0].ammo == 1, "blocking lowers the bow and keeps the arrow")
+	_press(fs[0], -1)
+	await _steps(5)
+	fs[1].hp = 100
 	_press(fs[0], Dev.LIGHT)
+	await _steps(60)
+	_check(fs[0].ammo == 0 and 100 - fs[1].hp < arrow_hits.min() * 0.7, "a quick tap is a weak shot (%.0f damage)" % (100 - fs[1].hp))
+	fs[0].ammo = 1
+	fs[0].equip(true)
+	_press(fs[0], Dev.LIGHT, Vector2.ZERO, 1 << Dev.LIGHT)
 	await _steps(32)
+	_press(fs[0], -1)
+	await _steps(3)
 	_press(fs[0], Dev.SWITCH)
 	await _steps(3)
 	_check(not fs[0].aiming and fs[0].state == Fighter.IDLE, "switch back right after a shot, without waiting for the reload")
@@ -706,6 +729,18 @@ func _keys() -> void:
 	_key(KEY_PERIOD, false)
 	await _steps(60)
 	_check(a.hp < 100.0, ". (heavy) hits player 1 (distance %.2f, reach %.2f, facing %.0f, aim %.0f)" % [a.global_position.distance_to(b.global_position), b.st.reach + 0.45, rad_to_deg(b.rotation.y), rad_to_deg(b.in_yaw)])
+	for i in 4: # one flick of the wheel
+		_click(MOUSE_BUTTON_WHEEL_DOWN, true)
+		_click(MOUSE_BUTTON_WHEEL_DOWN, false)
+		await _steps(2)
+	_check(a.aiming, "a flick of the mouse wheel takes the side weapon")
+	await _steps(25)
+	_click(MOUSE_BUTTON_WHEEL_UP, true)
+	_click(MOUSE_BUTTON_WHEEL_UP, false)
+	await _steps(4)
+	_check(not a.aiming, "and the next one puts it away")
+	await _tap(KEY_R)
+	_check(not a.aiming, "R does nothing any more")
 	_click(MOUSE_BUTTON_RIGHT, true)
 	await _steps(12)
 	_check(a.state == Fighter.BLOCK, "right click blocks")
@@ -740,6 +775,10 @@ func _keys() -> void:
 		pad.put_packet("0.0,0.0,0".to_utf8_buffer())
 		await _steps(8)
 		_check(a.state == Fighter.IDLE, "releasing it stops blocking")
+		pad.put_packet("0.0,0.0,0,1.0".to_utf8_buffer())
+		await _steps(8)
+		_check(a.aiming, "iPad mouse wheel takes the side weapon")
+		a.equip(false)
 	# camera must stay out of walls, whichever way it looks beside one
 	var v: PlayerView = m.views[0]
 	var inside := 0
@@ -1920,6 +1959,43 @@ func _asia() -> void:
 				_press(fs[0], Dev.LIGHT)
 				await _steps(25)
 			_check(fs[0].ammo == 5 and fs[1].hp < 85, "three throwing stars in a row (%d left, %.0f damage)" % [fs[0].ammo, 100 - fs[1].hp])
+		Game.leave()
+		await _steps(3)
+
+
+func _archer() -> void:
+	for side in [2, 3, 1, 4]:
+		var l := {"handle": 0, "head": 0, "material": 2, "extra": 0, "offhand": 0, "armor": 1, "ranged": side}
+		var fs := await _start(l, Gear.PRESETS[0])
+		var m: Match = Game.match_node
+		for v in m.views:
+			v.dev = ""
+		m.bots = [Bot.new(fs[0])]
+		var most := 0.0
+		for i in 600:
+			if i % 60 == 0:
+				_put(fs[0], Vector3(-16, 0.05, 4), 0)
+				_put(fs[1], Vector3(-16, 0.05, -8), 180)
+			await get_tree().physics_frame
+			most = maxf(most, 100 - fs[1].hp)
+			fs[1].hp = 100
+		var left: int = fs[0].ammo
+		_check(left < Gear.PARTS.ranged[side].ammo and most > 8.0, "a computer fighter shoots: %s (%d left, up to %.0f damage)" % [Gear.PARTS.ranged[side].name, left, most])
+		m.bots.clear()
+		if side == 3:
+			fs[0].ammo = 3
+			fs[0].equip(true)
+			fs[0]._go(Fighter.IDLE)
+			fs[0].stamina = 100
+			_put(fs[0], Vector3(-16, 0.05, 2.5), 0)
+			_put(fs[1], Vector3(-16, 0.05, -6), 180)
+			await _steps(5)
+			_press(fs[0], Dev.LIGHT, Vector2.ZERO, 1 << Dev.LIGHT)
+			await _steps(90)
+			_check(fs[0].ammo == 3 and fs[0].drawing(), "the crossbow waits while you hold")
+			_press(fs[0], -1)
+			await _steps(30)
+			_check(fs[0].ammo == 2 and fs[1].hp < 80, "and shoots when you let go (%.0f damage)" % (100 - fs[1].hp))
 		Game.leave()
 		await _steps(3)
 

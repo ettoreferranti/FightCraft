@@ -46,6 +46,10 @@ private final class MouseBridge {
 		guard let m = mouse.mouseInput else { return }
 		m.mouseMovedHandler = { [weak self] _, dx, dy in self?.send(dx, -dy) }
 		m.leftButton.pressedChangedHandler = { [weak self] _, _, down in self?.press(1, down) }
+		m.scroll.valueChangedHandler = { [weak self] _, x, y in
+			let turn = y != 0 ? y : x
+			if turn != 0 { self?.send(0, 0, wheel: turn) }
+		}
 		m.rightButton?.pressedChangedHandler = { [weak self] _, _, down in self?.press(2, down) }
 	}
 
@@ -54,8 +58,8 @@ private final class MouseBridge {
 		send(0, 0)
 	}
 
-	private func send(_ dx: Float, _ dy: Float) {
-		let data = Array("\(dx),\(dy),\(buttons)".utf8)
+	private func send(_ dx: Float, _ dy: Float, wheel: Float? = nil) {
+		let data = Array(("\(dx),\(dy),\(buttons)" + (wheel.map { ",\($0)" } ?? "")).utf8)
 		var a = address(gamePort)
 		_ = withUnsafePointer(to: &a) {
 			$0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
