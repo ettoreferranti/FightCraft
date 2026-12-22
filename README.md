@@ -73,7 +73,17 @@ body, build, hair, face, beard, clothes, second colour, something for the back (
 shell, wind-up key) and one of 17 silly hats, or let "Surprise me" decide. It only changes
 looks, never the fight, and is remembered. Computer fighters dress themselves.
 
-Good to know:
+## Road to Glory
+
+Every round earns glory: 10 for fighting, 15 for each enemy you defeat, 20 for winning and 50 more
+for becoming champion. It never goes down, and unlocks 56 weapons, hats, skins, clothes and wings along
+the road (see "Road to Glory" in the menu). Locked things can be tried on at the workbench, but not
+taken into a fight. Each computer has its own glory, shared by everybody who plays on it.
+
+**Computer fighters** can be easy, normal, hard or legendary: choose in the lobby or the pause menu.
+Hard and legendary ones see your blows coming, and are worth 1.5 and 2 times the glory (easy: 0.7).
+
+## Good to know
 
 - Warhammers break stone walls quickly. Swords cannot. Anything breaks wood.
 - Breaking the bottom of a wall brings the top down on whoever is there.
@@ -122,6 +132,8 @@ Good to know:
 - [x] Chains of hits you can escape from
 - [x] Bodies with knees and elbows: running, jumping, landing, sliding, climbing
 - [x] Make your own fighter: skin tone, clothes, body, hair, funny hats
+- [x] Road to Glory: unlock gear and looks by fighting (Davide)
+- [x] Difficulty of the computer fighters
 - [x] Real running with both feet off the ground (Davide)
 - [x] Controllers (tried on the Mac), striking where you push the stick
 - [x] iPad version with keyboard
@@ -142,6 +154,7 @@ play uses the same path.
 | `match.gd` | One round: rules, hits, arrows, effects |
 | `fighter.gd`, `rig.gd` | Movement and combat; model and animation |
 | `gear.gd` | Parts, stats, weapon models |
+| `glory.gd`, `road.gd` | What glory unlocks; the walk past the rewards |
 | `wardrobe.gd` | Looks: hair, faces, clothes, hats, wings |
 | `arena.gd`, `prop.gd` | Arena generator, breakable walls, platforms, crates |
 | `looks.gd` | Weather, garden and Christmas pieces |

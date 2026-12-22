@@ -9,6 +9,9 @@ extends Node
 ##   smooth         is running smooth on this screen? (needs a window)
 ##   maps dir=...   pictures of generated arenas from above (needs a window)
 ##   body dir=...   pictures of running, jumping, sliding, climbing, falling (needs a window)
+##   glory          earning glory, what it unlocks, and what stays locked
+##   road dir=...   pictures of the Road to Glory and an unlocked reward (needs a window)
+##   levels         do harder computer fighters win more? (n= duels per pair)
 ##   wardrobe       every look can be worn, saved and chosen on the workbench
 ##   dressup dir=.. pictures of all hats, hair, clothes and wings (needs a window)
 ##   feel [dir=]    striking where you push, climbing limits, bloody bodies, watching others
@@ -27,6 +30,10 @@ func _ready() -> void:
 	DirAccess.remove_absolute(Game.save_path)
 	Game.settings_path = "user://test_settings.cfg"
 	DirAccess.remove_absolute(Game.settings_path)
+	Glory.path = "user://test_glory.cfg"
+	DirAccess.remove_absolute(Glory.path)
+	Glory.total = 0 if OS.get_cmdline_user_args()[0] in ["glory", "road"] else 99999 # other checks have everything unlocked
+	Game.bot_level = 1
 	Game.blood = true
 	var a := OS.get_cmdline_user_args()
 	for x in a:
@@ -514,6 +521,7 @@ func _join() -> void:
 	while Game.phase == "fight":
 		await get_tree().process_frame
 	_check(Game.phase == "craft" and Game.slots[1].wins == 1, "client sees the round result")
+	_check(Glory.now() == 99999 + 30, "and earns glory on their own computer (+%d)" % (Glory.now() - 99999))
 
 
 func _shot(file: String) -> void:
@@ -1482,7 +1490,7 @@ func _wardrobe() -> void:
 		panel._open(page)
 		await _steps(3)
 		var tall := panel.get_combined_minimum_size().y
-		_check(tall <= 780.0, "tab %d fits below the title on a normal screen (%.0f of 780)" % [page + 1, tall])
+		_check(tall <= 730.0, "tab %d fits below the title on a normal screen (%.0f of 730)" % [page + 1, tall])
 	panel._open(0)
 	panel._tabs[1].pressed.emit()
 	_check(panel._page == 1, "clicking the tab works too")
@@ -1576,3 +1584,129 @@ func _dressup() -> void:
 	get_tree().root.find_children("*", "CraftPanel", true, false)[0]._open(0)
 	await _wait(1.0)
 	await _shot("workbench")
+
+
+func _glory() -> void:
+	var seen := {}
+	for i in Glory.ROAD.size():
+		var r: Array = Glory.ROAD[i]
+		var known: Array = Gear.PARTS.get(r[0], Wardrobe.OPTIONS.get(r[0], []))
+		_check(r[1] < known.size() and not seen.has(r), "step %d: %s at %d" % [i + 1, Glory.title(i), Glory.needed(i)]) if r[1] >= known.size() or seen.has(r) else null
+		seen[r] = true
+		if i > 0 and Glory.needed(i) <= Glory.needed(i - 1):
+			_check(false, "steps get further and further")
+	print("  note  %d steps, first at %d, last at %d glory" % [Glory.ROAD.size(), Glory.needed(0), Glory.needed(Glory.ROAD.size() - 1)])
+	for dev in ["kbm", "keys"]:
+		var l := Game.load_gear(dev)
+		_check(Gear.is_valid(l) and Glory.locked_in(l) < 0, "%s starts with gear everybody has: %s" % [dev, Gear.weapon_name(l)])
+	Game.save_gear("kbm", Gear.PRESETS[5].merged({"look": Wardrobe.DEFAULT.merged({"hat": 7}, true)}))
+	var old := Game.load_gear("kbm")
+	_check(Gear.is_valid(old) and Glory.locked_in(old) < 0 and old.head == 0 and old.look.hat == 0, "a saved katana and crown wait until they are earned")
+	for i in 50:
+		if Glory.locked_in(Gear.PRESETS[0].merged({"look": Wardrobe.random(true)})) >= 0:
+			_check(false, "surprises only use unlocked looks")
+	# a round against a bot, on a harder level
+	Game.start_local()
+	Game.bot_level = 2
+	Game._req_add("kbm", Gear.PRESETS[0])
+	Game.add_bot()
+	Game.begin()
+	await _steps(3)
+	var panel: CraftPanel = get_tree().root.find_children("*", "CraftPanel", true, false)[0]
+	panel.loadout.look.hat = 2
+	panel._refresh()
+	panel._toggle_ready()
+	_check(not panel.ready_now and "locked" in panel._ready_btn.text, "no fighting with a locked chicken: " + panel._ready_btn.text)
+	panel.loadout.look.hat = 0
+	panel._toggle_ready()
+	await _steps(3)
+	_check(Game.phase == "fight", "the fight starts without it")
+	var m: Match = Game.match_node
+	m.bots.clear()
+	m.clock = 10.0
+	var fs: Array = m.fighters.values()
+	fs[1].hp = 1.0
+	m.strike(fs[0], fs[1], 50.0, fs[0].global_position, 1.0)
+	while Game.phase == "fight":
+		await get_tree().physics_frame
+	await _steps(3)
+	_check(Glory.now() == 10 + 23 + 30, "a won round against a hard bot earns %d (%s)" % [Glory.now(), Glory.last_why])
+	_check(Glory.is_open("hat", 3) and Glory.is_open("head", 1) and not Glory.is_open("hat", 2), "which unlocks the first steps, not the third")
+	Glory.total = -1
+	_check(Glory.now() == 63, "glory is remembered")
+	Game.start_fight()
+	await _steps(3)
+	m = Game.match_node
+	m.bots.clear()
+	m.clock = 10.0
+	m.fighters.values()[0].die()
+	while Game.phase == "fight":
+		await get_tree().physics_frame
+	_check(Glory.now() == 73, "losing still earns 10")
+	Game.next_bot_level()
+	Game.bot_level = 0
+	Game.load_settings()
+	_check(Game.bot_level == 3, "the level of the computer fighters is remembered")
+
+
+## Every level against the next one, with the same gear.
+func _levels() -> void:
+	var n := int(_args.get("n", "24"))
+	for low in 3:
+		var won := [0, 0]
+		for i in n:
+			var gear: Dictionary = Gear.PRESETS[i / 2 % Gear.PRESETS.size()]
+			var fs := await _start(gear, gear)
+			var m: Match = Game.match_node
+			for v in m.views:
+				v.dev = ""
+				v.set_physics_process(false)
+			_put(fs[0], Vector3(-16, 0.05, 6), 0)
+			_put(fs[1], Vector3(-16, 0.05, -2), 180)
+			for k in 2:
+				var b := Bot.new(fs[k])
+				b.level = low + (k + i) % 2 # takes turns, so that sides do not matter
+				m.bots.append(b)
+			var t := 0.0
+			while not m.over and t < 60.0:
+				await get_tree().physics_frame
+				t += 1.0 / 60.0
+			for k in 2:
+				if m.over and fs[k].state != Fighter.DEAD:
+					won[(k + i) % 2] += 1
+			Game.leave()
+			await _steps(2)
+		_check(won[1] > won[0], "%s beats %s: %d to %d" % [Bot.LEVELS[low + 1].name, Bot.LEVELS[low].name, won[1], won[0]])
+
+
+func _road() -> void:
+	var main := get_parent()
+	Glory.total = 330
+	main._back_to_menu()
+	await _wait(0.3)
+	await _shot("menu")
+	main._road_page()
+	await _wait(1.2)
+	await _shot("road")
+	var road: Road = get_tree().root.find_children("*", "Road", true, false)[0]
+	road.step(9)
+	await _wait(1.5)
+	await _shot("road_far")
+	main._back_to_menu()
+	Game.start_local()
+	Game._req_add("kbm", Gear.PRESETS[0])
+	Game._req_add("keys", Gear.PRESETS[1])
+	Game.add_bot()
+	await _wait(0.3)
+	await _shot("lobby")
+	Glory.earn(120, "test")
+	Game.begin()
+	await _wait(0.5)
+	get_tree().root.find_children("*", "CraftPanel", true, false)[1].loadout.head = 8
+	get_tree().root.find_children("*", "CraftPanel", true, false)[1]._row = 1
+	get_tree().root.find_children("*", "CraftPanel", true, false)[1]._refresh()
+	await _wait(0.3)
+	await _shot("unlocked")
+	await _wait(5.0)
+	await _shot("craft")
+	print("  note  workbench needs %.0f" % get_tree().root.find_children("*", "CraftPanel", true, false)[0].get_combined_minimum_size().y)

@@ -8,6 +8,7 @@ const COUNTDOWN := 3.2
 var arena: Arena
 var fighters := {} # id -> Fighter
 var bots: Array = []
+var beaten := {} # fighter id -> ids of those they defeated
 var views: Array = []
 var clock := 0.0
 var over := false
@@ -189,6 +190,8 @@ func _pierce(a: Fighter, f: Fighter) -> float:
 
 
 func strike(a: Fighter, f: Fighter, dmg: float, from: Vector3, knock: float, pierce := 0.0, guard := 0.0) -> void:
+	if a and a.info.bot:
+		dmg *= Bot.LEVELS[Game.bot_level].damage
 	var note := ""
 	if f.state != Fighter.BLOCK and f.forward().dot((f.global_position - from).slide(Vector3.UP).normalized()) > 0.5:
 		dmg *= 1.6
@@ -197,6 +200,7 @@ func strike(a: Fighter, f: Fighter, dmg: float, from: Vector3, knock: float, pie
 		dmg *= 1.5
 		note = "DEATH FROM ABOVE!"
 	if _hurt(f, dmg, from, knock, pierce, guard, note, true, a if a and a.st.ranged <= 0.0 else null) == "kill" and a:
+		beaten.get_or_add(a.id, []).append(f.id)
 		a.stamina = 100.0 # the winner of a fight gets a second wind, so a third player cannot just pick them off
 
 

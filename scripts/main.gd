@@ -6,6 +6,7 @@ var _shown := ""
 var _screen: Control
 var _lobby_list: Label
 var _craft_status: Label
+var _glory_line: Label
 var _hosts_box: VBoxContainer
 var _hosts_shown := []
 var _pause: Control
@@ -94,6 +95,7 @@ func _menu() -> void:
 	v.add_child(first)
 	v.add_child(Ui.button("Host a network game", func(): _notice.text = Game.start_host()))
 	v.add_child(Ui.button("Join a network game", _join_page))
+	v.add_child(Ui.button("Road to Glory", _road_page))
 	v.add_child(Ui.button("Settings", _settings_page))
 	if not OS.has_feature("ios"): # iPad apps are closed by swiping them away
 		v.add_child(Ui.button("Quit", func(): get_tree().quit()))
@@ -117,6 +119,60 @@ func _choice(text: Callable, change: Callable) -> Button:
 		change.call()
 		b.text = text.call())
 	return b
+
+
+func _bot_button() -> Button:
+	return _choice(func(): return "Computer fighters: " + Bot.LEVELS[Game.bot_level].name, Game.next_bot_level)
+
+
+func _road_page() -> void:
+	_close_screen()
+	var v := _page("Road to Glory", 50)
+	v.add_child(Ui.label(Glory.progress_text(), 22, Color("e8d9a8")))
+	var road := Road.new()
+	var title := Ui.label("", 28)
+	var text := Ui.label("", 18, Color("c9b79a"))
+	text.custom_minimum_size.y = 54
+	v.add_child(road)
+	v.add_child(title)
+	v.add_child(text)
+	road.setup(title, text)
+	var h := HBoxContainer.new()
+	h.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_child(h)
+	for b in [["<", func(): road.step(-1)], ["Back  [Esc]", _back_to_menu], [">", func(): road.step(1)]]:
+		var button := Ui.button(b[0], b[1])
+		button.focus_mode = Control.FOCUS_NONE
+		button.custom_minimum_size.x = 260 if b[0].length() > 1 else 90
+		h.add_child(button)
+	v.add_child(Ui.label("Every round earns glory: for fighting, for each enemy you defeat and for winning. Tougher computer fighters are worth more.", 16, Color("c9b79a")))
+
+
+## Shows what the last round unlocked, for a few seconds.
+func _celebrate() -> void:
+	if Glory.news.is_empty():
+		return
+	var c := CenterContainer.new()
+	c.set_anchors_preset(Control.PRESET_FULL_RECT)
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_screen.add_child(c)
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", Ui.panel(Color("ffd75e")))
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	c.add_child(p)
+	var v := VBoxContainer.new()
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	p.add_child(v)
+	v.add_child(Ui.label("  UNLOCKED ON THE ROAD TO GLORY  ", 30, Color("ffd75e")))
+	for step in Glory.news:
+		v.add_child(Ui.label(Glory.title(step), 26))
+		v.add_child(Ui.label(Glory.item(step).get("desc", ""), 18, Color("c9b79a")))
+	Glory.news = []
+	Sfx.play("win", -4.0)
+	var t := c.create_tween()
+	t.tween_interval(4.0)
+	t.tween_property(c, "modulate:a", 0.0, 0.6)
+	t.tween_callback(c.queue_free)
 
 
 func _settings_page() -> void:
@@ -195,6 +251,7 @@ func _lobby() -> void:
 		buttons.append(Ui.button("Start  [Enter]", Game.begin))
 		buttons.append(_weather_button())
 		buttons.append(Ui.button("Add a computer fighter", Game.toggle_bot))
+		buttons.append(_bot_button())
 	buttons.append(Ui.button("Back to menu", func(): Game.leave()))
 	for b in buttons:
 		b.focus_mode = Control.FOCUS_NONE # Space and A are for joining here
@@ -217,6 +274,12 @@ func _craft() -> void:
 	var v := _page(Game.info if Game.info else "Craft your gear", 30)
 	_craft_status = Ui.label("", 18, Color("c9b79a"))
 	v.add_child(_craft_status)
+	var gained := "+%d glory!   " % Glory.last_gain if Glory.last_gain > 0 else ""
+	_glory_line = Ui.label(gained + Glory.progress_text(), 18, Color("ffd75e"))
+	_glory_line.tooltip_text = Glory.last_why
+	Glory.last_gain = 0
+	v.add_child(_glory_line)
+	_celebrate.call_deferred()
 	var h := HBoxContainer.new()
 	h.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	h.add_theme_constant_override("separation", 14)
@@ -285,6 +348,8 @@ func _unhandled_input(e: InputEvent) -> void:
 			Game.begin()
 		elif esc:
 			Game.leave()
+	elif Game.phase == "menu" and _screen and _screen.find_children("*", "Road", true, false) and (esc or (n and n[1] == "back")):
+		_back_to_menu()
 	elif Game.phase == "craft" and esc:
 		Game.leave()
 
@@ -311,6 +376,7 @@ func _show_pause() -> void:
 			show_it.call())
 		v.add_child(keep)
 		v.add_child(_weather_button())
+		v.add_child(_bot_button())
 	v.add_child(Ui.button("Settings", func():
 		for c in v.get_children():
 			c.queue_free()
