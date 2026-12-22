@@ -203,7 +203,7 @@ func _pierce(a: Fighter, f: Fighter) -> float:
 
 func strike(a: Fighter, f: Fighter, dmg: float, from: Vector3, knock: float, pierce := 0.0, guard := 0.0) -> void:
 	if a and a.info.bot:
-		dmg *= Bot.LEVELS[Game.bot_level].damage
+		dmg *= Bot.LEVELS[a.info.get("level", Game.bot_level)].damage
 	var note := ""
 	if f.state != Fighter.BLOCK and f.forward().dot((f.global_position - from).slide(Vector3.UP).normalized()) > 0.5:
 		dmg *= 1.6

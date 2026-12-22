@@ -9,7 +9,7 @@ signal notice(text: String)
 const PORT := 24545
 const DISCOVERY_PORT := 24546
 const ASK_PORT := 24549 # hosts answer here
-const DISCOVERY_TAG := "FIGHTCRAFT5" # change it when old versions can no longer join
+const DISCOVERY_TAG := "FIGHTCRAFT6" # change it when old versions can no longer join
 const MAX_PLAYERS := 4
 const WINS_NEEDED := 3
 const COLORS := [Color("c0392b"), Color("2e6fc9"), Color("2f9e54"), Color("d9a520")]
@@ -23,8 +23,8 @@ const MOUSE := [["slow", 0.6], ["normal", 1.0], ["fast", 1.6], ["very fast", 2.4
 var blood := true
 var sound := 2
 var mouse := 1
-var bot_level := 1 # see Bot.LEVELS; the host's choice counts
-var slots: Array = [] # {id, peer, dev, bot, loadout, ready, wins, color, glory, why}
+var bot_level := 1 # of the computer fighter added last, see Bot.LEVELS; each has its own in its slot
+var slots: Array = [] # {id, peer, dev, bot, loadout, ready, wins, color, level, glory, why}
 var phase := "menu" # menu, lobby, craft, fight
 var round_no := 0
 var arena_seed := 0 # this round's arena
@@ -271,6 +271,11 @@ func remove_player(dev: String) -> void:
 	_req_remove.rpc_id(1, dev)
 
 
+## Pressing a place in the lobby empties it: the host may do that to anybody, others to themselves.
+func remove_slot(id: int) -> void:
+	_req_remove_slot.rpc_id(1, id)
+
+
 func send_loadout(id: int, loadout: Dictionary, ready: bool) -> void:
 	_req_loadout.rpc_id(1, id, loadout, ready)
 
@@ -296,6 +301,14 @@ func _req_remove(dev: String) -> void:
 
 
 @rpc("any_peer", "call_local", "reliable")
+func _req_remove_slot(id: int) -> void:
+	var who := _sender()
+	if phase == "lobby":
+		slots = slots.filter(func(s): return s.id != id or (who != 1 and s.peer != who))
+		_push()
+
+
+@rpc("any_peer", "call_local", "reliable")
 func _req_loadout(id: int, loadout: Dictionary, ready: bool) -> void:
 	var s := slot(id)
 	if phase != "craft" or s.is_empty() or s.peer != _sender() or not Gear.is_valid(loadout):
@@ -315,24 +328,19 @@ func _add_slot(peer: int, dev: String, loadout: Dictionary, bot: bool) -> void:
 	while slots.any(func(s): return s.color == color):
 		color += 1
 	slots.append({"id": _next_id, "peer": peer, "dev": dev, "bot": bot, "loadout": loadout,
-		"ready": bot, "wins": 0, "color": color})
+		"ready": bot, "wins": 0, "color": color, "level": bot_level})
 	_next_id += 1
 	_push()
 
 
-func more_bots() -> void:
-	if is_host() and phase == "lobby":
-		add_bot()
-
-
-func fewer_bots() -> void:
-	if not is_host() or phase != "lobby":
-		return
-	for i in range(slots.size() - 1, -1, -1):
-		if slots[i].bot:
-			slots.remove_at(i)
-			_push()
-			return
+## A computer fighter of this level joins. The next one that joins by itself is like it.
+func add_bot_of(level: int) -> bool:
+	if not is_host() or phase != "lobby" or slots.size() >= MAX_PLAYERS:
+		return false
+	bot_level = level
+	_save_settings()
+	add_bot()
+	return true
 
 
 func add_bot() -> void:
@@ -416,7 +424,8 @@ func _collect_glory() -> void:
 
 ## What each player earned in the round that just ended (host only).
 func _share_glory(winner_id: int, beaten: Dictionary) -> void:
-	var level: float = Bot.LEVELS[bot_level].glory
+	var worth := func(x: Dictionary) -> float: # tougher computer fighters bring more
+		return Bot.LEVELS[x.level].glory if x.get("bot", false) else 1.0
 	for s in slots:
 		s.glory = 0
 		s.why = ""
@@ -426,13 +435,17 @@ func _share_glory(winner_id: int, beaten: Dictionary) -> void:
 		s.glory = Glory.TAKING_PART
 		var points := 0.0
 		for id in beaten.get(s.id, []):
-			points += Glory.DEFEAT * (level if slot(id).get("bot", false) else 1.0)
+			points += Glory.DEFEAT * worth.call(slot(id))
 		if points > 0.0:
 			parts.append("+%d for enemies" % roundi(points))
 			s.glory += roundi(points)
 		if s.id == winner_id:
 			var alone := slots.all(func(x): return x.bot or x.id == s.id)
-			var win := roundi(Glory.WIN * (level if alone else 1.0))
+			var level := 1.0
+			if alone: # on average, so that one legendary among easy ones is not worth a legendary win
+				var foes := slots.filter(func(x): return x.id != s.id)
+				level = foes.reduce(func(sum, x): return sum + worth.call(x), 0.0) / maxi(1, foes.size())
+			var win := roundi(Glory.WIN * level)
 			if s.wins + 1 >= WINS_NEEDED:
 				win += Glory.CHAMPION
 			parts.append("+%d for winning" % win)
@@ -522,8 +535,15 @@ func set_sound(level: int) -> void:
 	_save_settings()
 
 
+## All computer fighters at once, from the pause menu.
 func set_bot_level(level: int) -> void:
 	bot_level = level
+	for s in slots:
+		if s.bot:
+			s.level = level
+	for f in (match_node.fighters.values() if match_node else []):
+		if f.info.bot:
+			f.info.level = level
 	_save_settings()
 
 

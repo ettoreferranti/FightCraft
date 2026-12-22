@@ -147,8 +147,12 @@ func _weather_row(parent: Control) -> Strip:
 			_backdrop.show_look(all[i]))
 
 
+func _level_name(i: int) -> String:
+	return String(Bot.LEVELS[i].name).capitalize()
+
+
 func _level_row(parent: Control) -> Strip:
-	var cards := range(Bot.LEVELS.size()).map(func(i): return {"icon": Icons.of("bot:%d" % i), "name": String(Bot.LEVELS[i].name).capitalize()})
+	var cards := range(Bot.LEVELS.size()).map(func(i): return {"icon": Icons.of("bot:%d" % i), "name": _level_name(i)})
 	return _pick_row(parent, "Computer", cards, Game.bot_level, Game.set_bot_level)
 
 
@@ -274,7 +278,7 @@ func _lobby() -> void:
 		v.add_child(Ui.label("Hosting. Others can join at:  " + Game.lan_ip() if Game.is_host() else "Connected to the host, who starts the fight", 20, Color("9fd08a")))
 	_players = Ui.row()
 	v.add_child(_players)
-	v.add_child(Ui.label("Join:  SPACE  keyboard + mouse     N  arrow keys     A  controller          Leave:  E  /  M  /  B", 18, Color("e8d9a8")))
+	v.add_child(Ui.label("Join:  SPACE  keyboard + mouse     N  arrow keys     A  controller          Leave:  E  /  M  /  B, or press your picture", 18, Color("e8d9a8")))
 	var h := Ui.row()
 	if not Game.is_host():
 		var leave := Ui.card("Menu", "return", func(): Game.leave(), Vector2(150, 140))
@@ -282,13 +286,16 @@ func _lobby() -> void:
 		h.add_child(leave)
 		v.add_child(h)
 		return
+	var foes := Ui.row(8)
+	v.add_child(foes)
+	foes.add_child(Ui.label("Add a computer  ", 22, Color("f0dfc0")))
+	for i in Bot.LEVELS.size():
+		foes.add_child(Ui.card(_level_name(i), "bot:%d" % i, func():
+			Sfx.play("clang" if Game.add_bot_of(i) else "thud", -10.0), Vector2(118, 124)))
 	_weather_row(v)
-	_level_row(v)
 	v.add_child(h)
 	var start := Ui.card("Start", "fight", Game.begin, Vector2(190, 140))
 	h.add_child(start)
-	h.add_child(Ui.card("Add computer", "more", Game.more_bots, Vector2(150, 140)))
-	h.add_child(Ui.card("Remove one", "less", Game.fewer_bots, Vector2(150, 140)))
 	h.add_child(Ui.card("Menu", "return", func(): Game.leave(), Vector2(150, 140)))
 	var arena := VBoxContainer.new()
 	arena.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -306,20 +313,34 @@ func _lobby() -> void:
 	start.grab_focus()
 
 
-## Four places: who sits there, or how to get in.
+## Four places: who sits there (press to remove them), or how to get in.
 func _refresh_lobby() -> void:
+	var focus := get_viewport().gui_get_focus_owner()
+	var at := focus.get_index() if focus and focus.get_parent() == _players else -1
 	for c in _players.get_children():
-		c.free()
+		_players.remove_child(c) # not free(): one of them may be the button being pressed
+		c.queue_free()
 	for i in Game.MAX_PLAYERS:
 		var s: Dictionary = Game.slots[i] if i < Game.slots.size() else {}
-		var p := PanelContainer.new()
-		var look := Ui.panel(Game.COLORS[s.color] if s else Color(1, 1, 1, 0.16))
-		look.set_content_margin_all(8)
-		look.bg_color.a = 0.88 if s else 0.5
-		p.add_theme_stylebox_override("panel", look)
+		var may: bool = not s.is_empty() and (Game.is_host() or s.peer == multiplayer.get_unique_id())
+		var p := Button.new()
+		p.disabled = not may
+		p.focus_mode = Control.FOCUS_ALL if may and Game.is_host() else Control.FOCUS_NONE
+		for state in ["normal", "hover", "pressed", "disabled", "focus"]:
+			var look := Ui.panel(Game.COLORS[s.color] if s else Color(1, 1, 1, 0.16))
+			look.bg_color.a = 0.88 if s else 0.5
+			if state == "hover":
+				look.bg_color = Color(0.42, 0.13, 0.1, 0.95)
+			elif state == "focus":
+				look.draw_center = false
+				look.border_color = Color("ffd75e")
+				look.set_border_width_all(5)
+			p.add_theme_stylebox_override(state, look)
 		p.custom_minimum_size = Vector2(210, 206)
 		_players.add_child(p)
 		var v := VBoxContainer.new()
+		v.set_anchors_preset(Control.PRESET_FULL_RECT)
+		v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		v.alignment = BoxContainer.ALIGNMENT_CENTER
 		v.add_theme_constant_override("separation", 0)
 		p.add_child(v)
@@ -327,7 +348,11 @@ func _refresh_lobby() -> void:
 			v.add_child(Ui.label("Free", 22, Color("a99f93")))
 			v.add_child(Ui.label("a computer joins you" if i == 1 and Game.slots.size() == 1 else "press to join", 15, Color("a99f93")))
 			continue
+		p.pressed.connect(func():
+			Sfx.play("thud", -8.0)
+			Game.remove_slot(s.id))
 		var pic := TextureRect.new()
+		pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		pic.texture = Icons.fighter(s.loadout, s.color, Game.costume(s))
 		pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
@@ -335,7 +360,23 @@ func _refresh_lobby() -> void:
 		v.add_child(pic)
 		v.add_child(Ui.label(Game.slot_name(s), 20, Game.COLORS[s.color].lightened(0.45)))
 		var where := "" if s.bot or not Game.online or s.peer == multiplayer.get_unique_id() else "  (network)"
-		v.add_child(Ui.label(Dev.label(s.dev) + where, 14, Color("c9b79a")))
+		v.add_child(Ui.label(_level_name(s.level) if s.bot else Dev.label(s.dev) + where, 14, Color("c9b79a")))
+		if may:
+			var cross := Ui.label("x", 24, Color("ff8a70")) # says: pressing this removes them
+			cross.position = Vector2(184, 2)
+			p.add_child(cross)
+	if at >= 0: # stay in the row while somebody is left there
+		var left := mini(at, Game.slots.size() - 1)
+		if left >= 0 and _players.get_child(left).focus_mode == Control.FOCUS_ALL:
+			_players.get_child(left).grab_focus()
+		else:
+			_focus_start()
+
+
+func _focus_start() -> void:
+	for b: Button in _screen.find_children("*", "Button", true, false):
+		if b.text == "Start":
+			b.grab_focus()
 
 
 func _craft() -> void:
