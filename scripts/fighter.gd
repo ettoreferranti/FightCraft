@@ -73,6 +73,8 @@ var _aim_yaw := 0.0
 var _own_aim := false # swinging where the stick points, not where the camera looks
 var _breather := 0.0 # after a chain of hits: blows hurt but cannot stagger you, so you can get away
 var _knock := Vector3.ZERO
+var held_on := false # the last hit did not stop the swing
+var _tangle_wait := 0.0
 var _climb_from := Vector3.ZERO
 var _climb_to := Vector3.ZERO
 var _dodge_dir := Vector3.ZERO
@@ -186,6 +188,7 @@ func simulate(dt: float) -> void:
 	_regen_wait -= dt
 	_since_hit += dt
 	_breather -= dt
+	_tangle_wait -= dt
 	_gait(dt)
 	if aiming and ammo <= 0 and state != ATTACK: # out of arrows: back to the main weapon
 		equip(false)
@@ -585,6 +588,25 @@ func is_falling_attack() -> bool:
 
 
 ## Returns what happened: "hit", "block", "guardbreak", "miss" or "kill".
+## A heavy swing that is well under way cannot be stopped by a light blow.
+func _steady(amount: float) -> bool:
+	if state != ATTACK or st.heft < 0.2 or amount > 22.0 + 6.0 * st.heft:
+		return false
+	var k := heavy_time(st, heavy)
+	return state_t > st.windup * k * lerpf(0.75, 0.5, st.heft) and state_t < (st.windup + st.active) * k
+
+
+## A chain wrapped around the shield or weapon that blocked it.
+func tangle() -> bool:
+	if _tangle_wait > 0.0 or state != BLOCK:
+		return false
+	_tangle_wait = 3.0
+	_stun_len = 0.65
+	_escape_at = 0.4
+	_go(STUN)
+	return true
+
+
 func take_hit(amount: float, from: Vector3, knock: float, pierce := 0.0, guard := 0.0, blockable := true) -> String:
 	if state == DEAD or (state == DODGE and state_t < 0.28):
 		return "miss"
@@ -604,7 +626,8 @@ func take_hit(amount: float, from: Vector3, knock: float, pierce := 0.0, guard :
 			result = "guardbreak"
 	var dealt := amount * (1.0 - maxf(0.0, st.def - pierce))
 	hp -= dealt
-	_knock = away * knock * 5.0
+	held_on = result == "hit" and _steady(amount) and hp > 0.0
+	_knock = away * knock * (1.5 if held_on else 5.0)
 	velocity.x = _knock.x
 	velocity.z = _knock.z
 	if hp <= 0.0:
@@ -619,6 +642,8 @@ func take_hit(amount: float, from: Vector3, knock: float, pierce := 0.0, guard :
 		# less and can be dodged out of at once, and the third throws you clear.
 		_streak = _streak + 1 if _since_hit < 1.0 else 1
 		_since_hit = 0.0
+		if held_on:
+			return result
 		if _breather > 0.0:
 			_knock *= 0.3
 			return result
@@ -629,7 +654,7 @@ func take_hit(amount: float, from: Vector3, knock: float, pierce := 0.0, guard :
 			velocity.x = _knock.x
 			velocity.z = _knock.z
 		if state != ATTACK or dealt > 12.0:
-			_stun_len = clampf(0.1 + dealt * 0.006 + knock * 0.05, 0.14, 0.5) * (1.0 if _streak == 1 else 0.6) # a scratch barely slows you
+			_stun_len = clampf(0.1 + dealt * 0.006 + maxf(dealt - 20.0, 0.0) * 0.008 + knock * 0.05, 0.14, 0.6) * (1.0 if _streak == 1 else 0.6) # a scratch barely slows you
 			_escape_at = _stun_len * 0.55 if _streak == 1 else 0.05
 			_go(STUN)
 	return result

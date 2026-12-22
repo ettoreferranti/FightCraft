@@ -117,7 +117,11 @@ Hard and legendary ones see your blows coming, and are worth 1.5 and 2 times the
   (plate takes off about 60% of each cut). It wants both hands, so a shield slows it.
 - From Asia: nunchaku whirl around shields, sai block well without one, the bo staff sweeps wide and knocks
   people back, and the naginata is a blade made for the pole.
-- A chain makes the weapon's head swing freely. It hits where the head really is.
+- Heavy weapons (hammer, axe, morningstar, long poles) are slow but hard to stop: once the swing is well
+  under way, light blows still hurt but do not interrupt it. Dodge it first, then strike. Another
+  heavy blow, or a hit before it gets going, does stop it. They also push through part of a block.
+- A chain makes the weapon's head swing freely. It hits where the head really is, knocks people
+  back, and wraps around a shield or weapon that blocks it, which leaves that fighter open for a moment.
 - Side weapons are for softening someone up from afar: throwing knives (4), throwing stars (8,
   quick but weak), a bow (6 arrows) or a crossbow (3 bolts). Press the switch button to take it, attack to throw, and switch again to put
   it away (even while it reloads). Bow and crossbow: hold attack to draw, let go to shoot. The ring around
@@ -145,6 +149,7 @@ Hard and legendary ones see your blows coming, and are worth 1.5 and 2 times the
 - [x] Network play (Mac and iPad, either can host)
 - [ ] Smoother network play on the iPad (it sometimes lags)
 - [x] Side weapons: throwing knives, throwing stars, bow, crossbow
+- [x] Heavy and chain weapons that stand a chance against fast ones
 - [x] Nunchaku, sai, bo staff, naginata
 - [x] Teams, and a big arena for up to eight
 - [x] Three or more players: healing flasks (Davide), stamina back for the winner, watching the others once dead
@@ -158,7 +163,7 @@ Hard and legendary ones see your blows coming, and are worth 1.5 and 2 times the
 - [x] Real running with both feet off the ground (Davide)
 - [x] Controllers (tried on the Mac), striking where you push the stick
 - [x] iPad version with keyboard
-- [ ] Mouse on iPad (new, waiting for a first try)
+- [x] Mouse on iPad, with the wheel
 - [ ] Ready-made downloads for Linux, Mac and Windows
 - [ ] Crafting during the fight
 - [ ] Fantasy phase
