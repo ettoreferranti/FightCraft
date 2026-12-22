@@ -91,7 +91,7 @@ func update(dt: float, fighters: Array) -> void:
 	var pitch := atan2(to.y, flat)
 	if ranged: # at the chest, a little higher for what the shot will drop (see Match.shoot and _move_arrows)
 		var fly := flat / float(_f.st.ranged)
-		pitch = atan2(to.y - 0.3 + 3.5 * fly * fly - 0.6 * fly, flat)
+		pitch = atan2(to.y - 0.3 + 3.5 * Twists.gravity() * fly * fly - 0.6 * fly, flat)
 	# Walking into something: jump (which also climbs), then try going around it.
 	if flat > want and _f.state == Fighter.IDLE and _f.global_position.distance_to(_last_pos) < dt * 1.5:
 		_stuck += dt

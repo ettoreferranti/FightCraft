@@ -286,6 +286,14 @@ func _draw_hud() -> void:
 	if subject == fighter and fighter.state == Fighter.DEAD:
 		_hud.draw_rect(Rect2(Vector2.ZERO, s), Color(0.25, 0, 0, 0.25))
 	var n := ceili(Match.COUNTDOWN - game_match.clock)
+	if Game.twist:
+		var about: Array = Twists.INFO[Game.twist]
+		if game_match.clock < Match.COUNTDOWN + 1.5:
+			var big := int(minf(76, s.x * 0.085))
+			_text(Vector2(s.x * 0.5, s.y * 0.17), String(about[0]).to_upper() + "!", big, Color("ff9ad5"))
+			_text(Vector2(s.x * 0.5, s.y * 0.17 + big * 0.55), about[1], int(minf(24, s.x * 0.031)), Color.WHITE)
+		else:
+			_text(Vector2(24, 34), about[0], 20, Color("ff9ad5"), false)
 	if n > 0:
 		_text(Vector2(s.x * 0.5, s.y * 0.42), str(n), 110, Color("ffe08a"))
 	elif _msg_t > 0.0:

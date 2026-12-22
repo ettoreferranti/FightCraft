@@ -268,7 +268,7 @@ func simulate(dt: float) -> void:
 		target *= 0.6
 	velocity.x = move_toward(velocity.x, target.x + _knock.x, accel * dt)
 	velocity.z = move_toward(velocity.z, target.z + _knock.z, accel * dt)
-	_knock *= exp(-(4.0 if icy else 9.0) * dt)
+	_knock *= exp(-(4.0 if icy or Game.twist == "moon" else 9.0) * dt)
 	var on_ladder := false
 	if state in [IDLE, BLOCK] and wish.length() > 0.3:
 		on_ladder = _ladder(wish.normalized())
@@ -277,10 +277,12 @@ func simulate(dt: float) -> void:
 	if on_ladder:
 		velocity.y = 3.4
 	else:
-		velocity.y -= GRAVITY * dt
+		velocity.y -= GRAVITY * Twists.gravity() * dt
 	_fall_speed = -velocity.y
 	move_and_slide()
 	grounded = is_on_floor()
+	if Game.twist == "bouncy":
+		_bounce()
 	shown_speed = Vector2(velocity.x, velocity.z).length()
 	if on_ladder:
 		shown_speed = 3.0
@@ -289,6 +291,20 @@ func simulate(dt: float) -> void:
 		var body := col.get_collider()
 		if body is RigidBody3D and col.get_normal().y < 0.5:
 			body.push(id, -col.get_normal().slide(Vector3.UP) * minf(shown_speed, 5.0) * 4.0)
+
+
+## Thrown against a wall: back you come.
+func _bounce() -> void:
+	if _knock.length() < 4.0:
+		return
+	for i in get_slide_collision_count():
+		var n := get_slide_collision(i).get_normal()
+		if absf(n.y) < 0.5 and _knock.dot(n) < 0.0 and get_slide_collision(i).get_collider() is StaticBody3D:
+			_knock = _knock.bounce(n.slide(Vector3.UP).normalized()) * 0.85
+			velocity.x = _knock.x
+			velocity.z = _knock.z
+			Game.event.rpc("boing", [])
+			return
 
 
 func _wants_sneak() -> bool:
@@ -679,6 +695,10 @@ func take_hit(amount: float, from: Vector3, knock: float, pierce := 0.0, guard :
 			stamina = 0.0
 			result = "guardbreak"
 	var dealt := amount * (1.0 - maxf(0.0, st.def - pierce))
+	if Game.twist == "glass" and result != "block" and amount >= (6.0 if blockable else 20.0):
+		dealt = hp # wading into spikes, shoves and flames do not count as proper hits
+	if Game.twist == "bouncy":
+		knock *= 3.0
 	hp -= dealt
 	held_on = result == "hit" and _steady(amount) and hp > 0.0
 	_knock = away * knock * (1.5 if held_on else 5.0)
@@ -688,6 +708,9 @@ func take_hit(amount: float, from: Vector3, knock: float, pierce := 0.0, guard :
 		hp = 0.0
 		die()
 		return "kill"
+	if Game.twist in ["moon", "bouncy"] and result != "block" and not held_on: # off the ground, so nothing slows you
+		velocity.y = maxf(velocity.y, 3.0)
+		grounded = false
 	if result == "guardbreak":
 		_stun_len = 1.1
 		_go(STUN)
@@ -704,7 +727,7 @@ func take_hit(amount: float, from: Vector3, knock: float, pierce := 0.0, guard :
 		if _streak >= 3:
 			_streak = 0
 			_breather = 1.0
-			_knock = away * maxf(knock, 1.0) * 11.0
+			_knock = away * minf(maxf(knock, 1.0) * 11.0, 45.0)
 			velocity.x = _knock.x
 			velocity.z = _knock.z
 		if state != ATTACK or dealt > 12.0:
@@ -826,6 +849,7 @@ func _process(dt: float) -> void:
 	else:
 		_glide.transform = Transform3D.IDENTITY
 	rig.bloody(1.0 - hp / MAX_HP if Game.blood else 0.0)
+	rig.on_ice = grounded and arena.on_ice(global_position)
 	rig.pose(state, state_t, heavy, shown_speed, grounded, in_pitch, dt, dir, slide, sneaking)
 	if burning > 0.0 and not _flames:
 		_flames = Looks.flames(0.45)
@@ -848,4 +872,5 @@ func _footsteps() -> void:
 	for v in match_ref.views:
 		near = minf(near, v.subject.global_position.distance_to(global_position))
 	if near < 16.0:
-		Sfx.play("step", -20.0 - near * 0.9 + (5.0 if sprinting else 0.0))
+		var on_skates := rig.skating() > 0.5
+		Sfx.play("skate" if on_skates else "step", (-17.0 if on_skates else -20.0) - near * 0.9 + (5.0 if sprinting else 0.0))

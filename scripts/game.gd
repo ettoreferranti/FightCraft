@@ -9,7 +9,7 @@ signal notice(text: String)
 const PORT := 24545
 const DISCOVERY_PORT := 24546
 const ASK_PORT := 24549 # hosts answer here
-const DISCOVERY_TAG := "FIGHTCRAFT10" # change it when old versions can no longer join
+const DISCOVERY_TAG := "FIGHTCRAFT11" # change it when old versions can no longer join
 const MAX_PLAYERS := 8 # in the big arena
 const SMALL_ARENA := 4 # how many fit into the small one
 const MAX_HERE := 4 # split-screen players on one computer
@@ -36,6 +36,9 @@ var round_no := 0
 var arena_seed := 0 # this round's arena
 var look := "snow" # this round's weather or theme, see Looks
 var fixed_look := "" # host's choice; empty = random every round
+var twist := "" # this round's silly rule, see Twists
+var fixed_twist := "surprise" # host's choice, one of Twists.all_choices()
+var _last_twist := ""
 var fixed_seed := -1 # host's choice; -1 = a new arena every round
 var info := ""
 var match_node: Node = null
@@ -177,6 +180,7 @@ func _reset() -> void:
 	teams = false
 	big = false
 	round_no = 0
+	twist = ""
 	info = ""
 	_next_id = 1
 
@@ -256,7 +260,7 @@ func _process(dt: float) -> void:
 
 func _on_peer_connected(id: int) -> void:
 	if is_host():
-		_sync.rpc_id(id, slots, phase, round_no, info, arena_seed, look, teams, big)
+		_sync.rpc_id(id, slots, phase, round_no, info, arena_seed, look, teams, big, twist)
 
 
 func _on_peer_disconnected(id: int) -> void:
@@ -276,11 +280,11 @@ func _on_peer_disconnected(id: int) -> void:
 func _push() -> void:
 	if online:
 		multiplayer.multiplayer_peer.refuse_new_connections = phase != "lobby"
-	_sync.rpc(slots, phase, round_no, info, arena_seed, look, teams, big)
+	_sync.rpc(slots, phase, round_no, info, arena_seed, look, teams, big, twist)
 
 
 @rpc("authority", "call_local", "reliable")
-func _sync(s: Array, p: String, r: int, i: String, a: int, l: String, in_teams: bool, large: bool) -> void:
+func _sync(s: Array, p: String, r: int, i: String, a: int, l: String, in_teams: bool, large: bool, silly: String) -> void:
 	var ended := _last_phase == "fight" and p == "craft" # the host has changed phase already
 	_last_phase = p
 	slots = s
@@ -292,6 +296,7 @@ func _sync(s: Array, p: String, r: int, i: String, a: int, l: String, in_teams: 
 	round_no = r
 	arena_seed = a
 	look = l if l in Looks.ALL else "snow"
+	twist = silly if Twists.INFO.has(silly) else ""
 	info = i
 	changed.emit()
 
@@ -503,6 +508,13 @@ func start_fight() -> void:
 			s.loadout = Gear.SANTA.duplicate()
 		elif costume(s) == "elf": # elves are dressed by Rig
 			s.loadout.erase("look")
+	twist = Twists.pick(fixed_twist, _last_twist)
+	if twist:
+		_last_twist = twist
+	if twist == "hammers":
+		for s in slots:
+			s.crafted = s.loadout # given back after the round
+			s.loadout = Twists.hammer(s.loadout)
 	info = ""
 	phase = "fight"
 	_push()
@@ -552,6 +564,10 @@ func _share_glory(winner_id: int, beaten: Dictionary) -> void:
 
 
 func finish_round(winner_id: int) -> void:
+	for s in slots:
+		if s.has("crafted"):
+			s.loadout = s.crafted
+			s.erase("crafted")
 	if sides() < 2:
 		phase = "lobby"
 		info = "Not enough players left"

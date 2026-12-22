@@ -2,7 +2,7 @@ class_name Icons
 extends Node
 ## Small pictures for the menus, taken of the real models, one per frame.
 ## Icons.of("hat:3") returns a texture at once; the picture appears in it when it is ready.
-## Keys: "<workbench row>:<choice>", "weather:<look>", "bot:<level>", "fighter:<colour>:<n>" or a name in _thing().
+## Keys: "<workbench row>:<choice>", "weather:<look>", "twist:<choice>", "bot:<level>", "fighter:<colour>:<n>" or a name in _thing().
 
 const SIZE := 176
 static var _ready_made := {} # key -> ImageTexture
@@ -114,6 +114,8 @@ func _build(stage: Node3D, key: String) -> void:
 		_bot(stage, i)
 	elif row == "weather":
 		_weather(stage, part[1])
+	elif row == "twist":
+		_twist(stage, part[1])
 	else:
 		_thing(stage, row)
 
@@ -319,6 +321,53 @@ func _weather(stage: Node3D, look: String) -> void:
 			for k in 7:
 				Gear.add(stage, Gear.ball(0.035), Vector3([-0.2, 0.0, 0.2, -0.12, 0.13, -0.05, 0.06][k], [-0.24, -0.22, -0.24, -0.06, -0.05, 0.12, 0.16][k], -0.3 + k * 0.03), Looks.glow(Arena.BULBS[k % 5]))
 			Gear.add(stage, Gear.ball(0.065), Vector3(0, 0.38, 0), Looks.glow(Color("ffd75e")))
+		_:
+			_dice(stage)
+
+
+func _twist(stage: Node3D, what: String) -> void:
+	match what:
+		"moon":
+			Gear.add(stage, Gear.ball(0.37), Vector3.ZERO, Gear.mat(Color("d9dbe3")))
+			for c in [[0.13, 0.12, 0.1], [-0.15, 0.05, 0.075], [0.03, -0.17, 0.09], [-0.09, 0.23, 0.05], [0.21, -0.1, 0.05]]:
+				var at := Vector3(c[0], c[1], 0)
+				at.z = -sqrt(0.137 - at.length_squared())
+				var hole := Gear.add(stage, Gear.cyl(c[2], c[2], 0.02, 18), at, Gear.mat(Color("a4a8b6")))
+				hole.basis = Basis(Quaternion(Vector3.UP, at.normalized()))
+		"heads":
+			var r := _person(stage, {"handle": 0, "head": 0, "material": 2, "extra": 0, "offhand": 0, "armor": 1, "ranged": 0, "look": Wardrobe.DEFAULT.duplicate()}, 1, 0.3)
+			r.big_head()
+			_look_at(1.3, 2.3)
+		"hammers":
+			_weapon(stage, {"handle": 1, "head": 3, "material": 3, "extra": 0}, 0.5, 30.0, Vector3.ZERO)
+		"glass": # a pane with a star of cracks
+			var pane := Gear.mat(Color("a8dcea"), 0.2)
+			Gear.add(stage, Gear.box(0.66, 0.66, 0.05), Vector3.ZERO, pane, Vector3(0, 0, 8))
+			for k in 7:
+				var a := k * 0.93
+				var long := 0.2 + k % 3 * 0.06
+				Gear.add(stage, Gear.box(0.022, long, 0.02), Vector3(sin(a), cos(a), 0) * long * 0.5 + Vector3(0.05, 0.03, -0.04), Looks.glow(Color("24414c")), Vector3(0, 0, -rad_to_deg(a)))
+		"bouncy": # a spring
+			var steel := Gear.mat(Color("ff7fc4"))
+			for k in 6:
+				var ring := TorusMesh.new()
+				ring.inner_radius = 0.17
+				ring.outer_radius = 0.23
+				Gear.add(stage, ring, Vector3(0, -0.3 + k * 0.11, 0), steel, Vector3(12, 0, 12))
+			Gear.add(stage, Gear.cyl(0.27, 0.27, 0.06), Vector3(0, -0.38, 0), Gear.mat(Color("8f9399"), 0.6))
+			Gear.add(stage, Gear.cyl(0.27, 0.27, 0.06), Vector3(0, 0.35, 0), Gear.mat(Color("8f9399"), 0.6))
+		"never":
+			var grey := Looks.glow(Color("c4574a"))
+			var ring := TorusMesh.new()
+			ring.inner_radius = 0.27
+			ring.outer_radius = 0.35
+			Gear.add(stage, ring, Vector3.ZERO, grey, Vector3(90, 0, 0))
+			Gear.add(stage, Gear.box(0.07, 0.6, 0.05), Vector3.ZERO, grey, Vector3(0, 0, 45))
+		"always":
+			for k in 5:
+				var a := k * TAU / 5.0
+				Gear.add(stage, Gear.cyl(0.0, 0.13, 0.32, 4), Vector3(sin(a), cos(a), 0) * 0.23, Gear.mat(Color("ffd75e")), Vector3(0, 0, -rad_to_deg(a)))
+			Gear.add(stage, Gear.ball(0.15), Vector3.ZERO, Gear.mat(Color("ffd75e")))
 		_:
 			_dice(stage)
 

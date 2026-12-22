@@ -158,6 +158,27 @@ func _weather_row(parent: Control) -> Strip:
 			_backdrop.show_look(all[i]))
 
 
+func _twist_row(parent: Control) -> Strip:
+	var all := Twists.all_choices()
+	var cards := all.map(func(t): return {"icon": Icons.of("twist:" + t), "name": Twists.choice_name(t)})
+	return _pick_row(parent, "Twist", cards, all.find(Game.fixed_twist), func(i): Game.fixed_twist = all[i])
+
+
+## In the lobby one card goes round: surprise, always, never. Single twists are chosen under Next round.
+func _twist_card() -> Button:
+	var b := Ui.card("", "twist:surprise", func(): pass, Vector2(122, 140))
+	var show := func():
+		b.text = "Twist:\n" + Twists.choice_name(Game.fixed_twist)
+		b.icon = Icons.of("twist:" + Game.fixed_twist)
+	b.pressed.connect(func():
+		var all := Twists.CHOICES.keys()
+		Game.fixed_twist = all[(all.find(Game.fixed_twist) + 1) % all.size()]
+		Sfx.play("clink", -14.0)
+		show.call())
+	show.call()
+	return b
+
+
 func _level_name(i: int) -> String:
 	return String(Bot.LEVELS[i].name).capitalize()
 
@@ -332,6 +353,10 @@ func _lobby() -> void:
 			h.add_child(space)
 		_rules[r[0]] = Ui.card(r[1], r[2], r[3], Vector2(122, 140))
 		h.add_child(_rules[r[0]])
+	var apart := Control.new()
+	apart.custom_minimum_size.x = 6
+	h.add_child(apart)
+	h.add_child(_twist_card())
 	var arena := VBoxContainer.new()
 	arena.alignment = BoxContainer.ALIGNMENT_CENTER
 	h.add_child(arena)
@@ -725,6 +750,7 @@ func _fill_next_round(v: VBoxContainer, back: Callable) -> void:
 	_back = back
 	v.add_child(Ui.label("Next round", 34, Color("ffd75e")))
 	var first := _weather_row(v)
+	_twist_row(v)
 	_level_row(v)
 	_pick_row(v, "Arena", [{"icon": Icons.of("dice"), "name": "A new one"}, {"icon": Icons.of("same_arena"), "name": "This again", "note": "number %d" % Game.arena_seed}],
 		int(Game.fixed_seed == Game.arena_seed), func(i): Game.fixed_seed = Game.arena_seed if i == 1 else -1)

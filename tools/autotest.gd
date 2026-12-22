@@ -21,6 +21,8 @@ extends Node
 ##   fair           computer fighters attack each other as well as people
 ##   dangers        parrying, spikes, fire, powder barrels, ice and lightning
 ##   quake [dir=]   earthquakes in the Japanese garden (pictures need a window)
+##   skate [dir=]   the legs on ice (pictures need a window)
+##   twists [dir=]  silly rules for a round (pictures need a window). twist=... sets one for the other checks
 ##   wits           computer fighters keep out of spikes and fire, push others in, and parry (first= seed)
 ##   hazards dir=.. pictures of all of those (needs a window)
 ##   heft           heavy swings are hard to stop, chains tangle
@@ -54,6 +56,7 @@ func _ready() -> void:
 		_args[kv[0]] = kv[1] if kv.size() > 1 else ""
 	Game.choose_arena(_args.get("seed", "0")) # checks rely on the original courtyard; seed= (empty) is random
 	Game.choose_look(_args.get("weather", "snow" if a[0] == "padmenu" else "sun"))
+	Game.fixed_twist = _args.get("twist", "never")
 	await get_tree().process_frame
 	await call("_" + a[0])
 	print("AUTOTEST %s: %s" % [a[0], "OK" if _fails == 0 else "%d FAILED" % _fails])
@@ -567,6 +570,7 @@ func _join() -> void:
 	print("  note  arena ", Game.arena_seed, " ", Game.look, " ", hash(_stamp(Game.match_node.arena)))
 	_check(me.global_position.distance_to(start) > 1.0, "client sees their fighter move")
 	_check(alight and Game.match_node.arena.props.filter(func(p): return p.gone).size() >= 1, "client sees flames and an exploding barrel")
+	_check(Game.twist == _args.get("twist", ""), "both play the same twist (%s)" % Game.twist)
 	if Game.look == "garden":
 		var arena: Arena = Game.match_node.arena
 		_check(arena.decks.any(func(d): return d.down) and arena.lanterns.any(func(l): return l.down) and arena.blocks.any(func(b): return b.has("cracked")), "client sees what the earthquake did")
@@ -2317,6 +2321,110 @@ func _dangers() -> void:
 	_check(short.is_empty(), "80 generated arenas all have dangers, none where people start %s" % str(short))
 
 
+## How far a shove sends somebody, and how high they get.
+func _flight(fs: Array, twist: String) -> Vector2:
+	Game.twist = twist
+	for f in fs:
+		f.hp = 100.0
+	var spot := Vector3(-16, 0.05, 2)
+	_put(fs[0], spot, 90)
+	_put(fs[1], spot + Vector3(-1.2, 0, 0), -90)
+	await _steps(30)
+	fs[1]._streak = 0
+	_press(fs[0], Dev.SHOVE)
+	var far := 0.0
+	var high := 0.0
+	for i in 120:
+		await _steps(1)
+		far = maxf(far, _slid(fs[1], spot + Vector3(-1.2, 0, 0)))
+		high = maxf(high, fs[1].global_position.y)
+	return Vector2(far, high)
+
+
+func _twists() -> void:
+	var sword := {"handle": 0, "head": 0, "material": 2, "extra": 0, "offhand": 1, "armor": 1, "ranged": 1}
+	# how often
+	var seen := {}
+	var last := ""
+	var again := 0
+	for i in 3000:
+		var t := Twists.pick("surprise", last)
+		seen[t] = seen.get(t, 0) + 1
+		if t and t == last:
+			again += 1
+		if t:
+			last = t
+	_check(seen.size() == 6 and absf(1.0 - seen[""] / 3000.0 - 0.34) < 0.04 and again == 0, "about one round in three, never the same twist in a row %s" % seen)
+	_check(Twists.pick("never", "") == "" and Twists.pick("always", "moon") not in ["", "moon"] and Twists.pick("glass", "glass") == "glass", "never, always, and a chosen one")
+	var fs := await _round(sword, sword)
+	var usual := await _flight(fs, "")
+	var jumps := []
+	for t in ["", "moon"]:
+		Game.twist = t
+		_put(fs[0], Vector3(-16, 0.05, 5), 0)
+		await _steps(10)
+		_press(fs[0], Dev.JUMP)
+		var top := 0.0
+		for i in 150:
+			await _steps(1)
+			top = maxf(top, fs[0].global_position.y)
+		jumps.append(top)
+	_check(jumps[1] > jumps[0] * 2.3 and fs[0].grounded, "moon: jumps %.1f m instead of %.1f" % [jumps[1], jumps[0]])
+	# room to fly: along the open side of the courtyard
+	var moon := await _flight(fs, "moon")
+	var bounced := await _flight(fs, "bouncy")
+	_check(moon.y > 0.4 and moon.x > usual.x * 1.2, "moon: a shove sends you %.1f m far and %.1f m up, not %.1f" % [moon.x, moon.y, usual.x])
+	_check(bounced.x > usual.x * 1.2 and _slid(fs[1], Vector3(-21, 0, 2)) > 1.0, "bouncy: %.1f m, into the wall and back again" % bounced.x)
+	# glass
+	Game.twist = "glass"
+	var m: Match = Game.match_node
+	fs[1].hp = 100.0
+	_put(fs[1], Vector3(-16, 0.05, 0), 180)
+	_put(fs[0], Vector3(-16, 0.05, 1.5), 0)
+	await _steps(30)
+	fs[1].take_hit(3.0, fs[0].global_position, 1.0, 0.0, 0.0, false)
+	fs[1].take_hit(8.0, fs[0].global_position, 1.0, 0.0, 0.0, false)
+	_put(fs[1], Vector3(-16, 0.05, 0), 180)
+	fs[1].state = Fighter.BLOCK
+	m.strike(fs[0], fs[1], 17.0, fs[0].global_position, 1.0)
+	_check(fs[1].hp > 75.0, "glass: shoves, spikes you wade into and blocked blows do not break you (%.0f)" % fs[1].hp)
+	fs[1].state = Fighter.IDLE
+	m.strike(fs[0], fs[1], 12.0, fs[0].global_position, 1.0)
+	_check(fs[1].state == Fighter.DEAD, "one proper hit does")
+	# big heads
+	Game.fixed_twist = "heads"
+	fs = await _round(sword, sword)
+	var hurt := []
+	for t in ["", "heads"]:
+		Game.twist = t
+		fs[1].hp = 100.0
+		_put(fs[0], Vector3(-16, 0.05, 2), 0)
+		_put(fs[1], Vector3(-16, 0.05, 0.4), 180)
+		await _steps(10)
+		_press(fs[0], Dev.LIGHT, Vector2(0, -1))
+		await _steps(50)
+		hurt.append(100.0 - fs[1].hp)
+	_check(hurt[1] > hurt[0] * 1.25 and fs[0].rig._head.scale.x > 2.0, "big heads: a chop does %.0f instead of %.0f" % [hurt[1], hurt[0]])
+	# hammers, and your own gear afterwards
+	Game.fixed_twist = "hammers"
+	fs = await _round(sword, sword)
+	_check(fs.all(func(f): return f.info.loadout.head == 3 and f.side_st.is_empty() and f.info.loadout.offhand == 1), "hammer time: a hammer for everybody")
+	Game.finish_round(fs[0].id)
+	await _steps(3)
+	_check(Game.phase == "craft" and Game.slots.all(func(s): return s.loadout.head == 0 and s.loadout.ranged == 1 and not s.has("crafted")), "and your own weapon back afterwards")
+	Game.fixed_twist = "never"
+	if _args.has("dir"):
+		for t in Twists.INFO:
+			Game.fixed_twist = t
+			fs = await _round(Gear.PRESETS[0], Gear.PRESETS[2], "sun")
+			m = Game.match_node
+			m.clock = 1.0
+			for v in m.views:
+				v._intro = 0.0
+			await _steps(40)
+			await _shot("twist_" + t)
+
+
 func _quake() -> void:
 	var sword := {"handle": 0, "head": 0, "material": 2, "extra": 0, "offhand": 0, "armor": 0, "ranged": 0}
 	var tripped := [0, 0]
@@ -2393,6 +2501,70 @@ func _picture(m: Match, at: Vector3, from: Vector3, file: String) -> void:
 	await _steps(3)
 	await _shot(file)
 	cam.queue_free()
+
+
+func _skate() -> void:
+	var fs := await _round(Gear.PRESETS[0], Gear.PRESETS[2], "snow")
+	var m: Match = Game.match_node
+	var f: Fighter = fs[0]
+	var start := Vector3.INF # room to skate: ice for ten metres, nothing in the way
+	for x in range(-18, 19, 2):
+		for z in range(-12, 15, 2):
+			var free := range(0, 11).all(func(k): return m.arena.on_ice(Vector3(x, 0.05, z - k)))
+			var ray := PhysicsRayQueryParameters3D.create(Vector3(x, 0.6, z), Vector3(x, 0.6, z - 10))
+			if free and start == Vector3.INF and not f.get_world_3d().direct_space_state.intersect_ray(ray):
+				start = Vector3(x, 0.05, z)
+	_check(start != Vector3.INF, "there is room to skate (%s)" % start)
+	_put(fs[1], Vector3(16, 0.05, 12), 0)
+	var cam: Camera3D
+	var sheet: Image
+	if _args.has("dir"):
+		for v in m.views:
+			v.visible = v == m.views[0]
+			v.set_process(false)
+		(m.views[0].get_parent() as GridContainer).columns = 1
+		cam = Camera3D.new()
+		m.views[0]._view.add_child(cam)
+		cam.fov = 36
+		cam.make_current()
+		sheet = Image.create(8 * 240, 4 * 260, false, Image.FORMAT_RGBA8)
+	for row in 4: # from the side, from the front, letting go, sprinting
+		_put(f, start, 0)
+		await _steps(30)
+		_press(f, -1, Vector2(0, -1), 1 << Dev.SPRINT if row == 3 else 0)
+		await _steps(45)
+		if row == 2:
+			_press(f, -1)
+			await _steps(12)
+		var wide := 0.0
+		var strokes := f.rig.strides()
+		for c in 8:
+			for i in 7:
+				await _steps(1)
+				for leg in [f.rig._leg_r, f.rig._leg_l]:
+					wide = maxf(wide, absf(leg.rotation_degrees.z))
+			if cam:
+				await get_tree().process_frame
+				var at := f.shown_position() + Vector3.UP * 0.9
+				cam.look_at_from_position(at + (Vector3(0.6, 0.4, -4.6) if row == 1 else Vector3(4.3, 0.5, -1.6)), at)
+				await RenderingServer.frame_post_draw
+				var img: Image = m.views[0]._view.get_texture().get_image()
+				img.convert(Image.FORMAT_RGBA8)
+				var h := img.get_height()
+				img = img.get_region(Rect2i(int(img.get_width() * 0.5 - h * 0.46), 0, int(h * 0.92), h))
+				img.resize(240, 260)
+				sheet.blit_rect(img, Rect2i(0, 0, 240, 260), Vector2i(c * 240, row * 260))
+		if row == 2:
+			_check(f.rig.skating() > 0.6 and wide < 25.0 and f.rig.strides() - strokes <= 1, "letting go: coasting on both feet (%.0f)" % wide)
+		else:
+			_check(f.rig.skating() > 0.8 and wide > 25.0, "on ice the legs push out sideways (%.0f degrees, %d strokes)" % [wide, f.rig.strides() - strokes])
+	if sheet:
+		sheet.save_png(String(_args.dir).path_join("skate.png"))
+	fs = await _round(Gear.PRESETS[0], Gear.PRESETS[2], "sun")
+	_put(fs[0], Vector3(-16, 0.05, 5), 0)
+	_press(fs[0], -1, Vector2(0, -1))
+	await _steps(40)
+	_check(fs[0].rig.skating() < 0.01, "on grass they walk as before")
 
 
 func _wits() -> void:
@@ -2757,6 +2929,8 @@ func _menus() -> void:
 		keys.append("bot:%d" % i)
 	for l in Looks.ALL:
 		keys.append("weather:" + l)
+	for t in Twists.all_choices():
+		keys.append("twist:" + t)
 	keys.append_array(["alone", "teams", "small_arena", "big_arena", "fight", "host", "join", "road", "settings", "quit", "return", "dice", "dev_kbm", "dev_keys", "dev_pad", "sound0", "sound1", "sound2", "mouse2", "blood0", "blood1"])
 	for k in keys:
 		Icons.of(k)

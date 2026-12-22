@@ -60,6 +60,8 @@ func _ready() -> void:
 		f.setup(s, Game.color_of(s))
 		if Game.look == "christmas":
 			f.rig.dress_up(Game.costume(s))
+		if Game.twist == "heads":
+			f.rig.big_head()
 		f.arena = arena
 		f.match_ref = self
 		add_child(f)
@@ -246,8 +248,11 @@ func strike(a: Fighter, f: Fighter, dmg: float, from: Vector3, knock: float, pie
 		dmg *= 1.6
 		note = "BACKSTAB!"
 	if a and a.st.ranged <= 0.0 and a.is_falling_attack():
-		dmg *= 1.5
-		note = "DEATH FROM ABOVE!"
+		dmg *= 2.2 if Game.twist == "heads" else 1.5
+		note = "BONK!" if Game.twist == "heads" else "DEATH FROM ABOVE!"
+	elif Game.twist == "heads" and a and a.st.ranged <= 0.0 and a.dir == Fighter.CHOP:
+		dmg *= 1.35
+		note = "BONK!"
 	var r := _hurt(f, dmg, from, knock, pierce, guard, note, true, a if a and a.st.ranged <= 0.0 else null)
 	if a and r == "kill":
 		_credit(a.id, f)
@@ -669,7 +674,7 @@ func _move_arrows(dt: float) -> void:
 			w.node.get_child(0).rotate_x(-dt * 25.0) # knives tumble
 		elif w.kind == 10:
 			w.node.get_child(0).rotate_y(dt * 40.0) # stars spin
-		w.vel.y -= 7.0 * dt
+		w.vel.y -= 7.0 * Twists.gravity() * dt
 		var next: Vector3 = w.node.global_position + w.vel * dt
 		if Game.is_host():
 			var skip: Array[RID] = []
@@ -702,7 +707,7 @@ func _send_back(w: Dictionary, at: Vector3, by: Fighter, to: Fighter) -> void:
 	var way := to.center() - at
 	var time := way.length() / speed
 	_arrow_id += 1
-	Game.event.rpc("arrow", [_arrow_id, by.id, at, way.normalized() * speed + Vector3.UP * 3.5 * time, w.dmg, w.kind])
+	Game.event.rpc("arrow", [_arrow_id, by.id, at, way.normalized() * speed + Vector3.UP * 3.5 * Twists.gravity() * time, w.dmg, w.kind])
 
 
 ## Walk over your own arrows (or knives) to get them back.
@@ -828,6 +833,8 @@ func on_event(kind: String, d: Array) -> void:
 			Sfx.play("clink", -14.0)
 		"hit":
 			_show_hit(d)
+		"boing":
+			Sfx.play("boing", -4.0)
 		"sizzle":
 			var f: Fighter = fighters.get(d[0])
 			if f:
@@ -957,6 +964,8 @@ func _show_hit(d: Array) -> void:
 	Sfx.play("clang" if blocked else "hit", -6.0 if blocked else 0.0)
 	if d[2] == "kill":
 		Sfx.play("defeat", -2.0)
+	if Game.twist == "bouncy" and not blocked:
+		Sfx.play("boing", -4.0)
 	f.rig.hold(0.025) # a split-second freeze gives the blow weight
 	var push := (f.global_position - by.global_position).slide(Vector3.UP).normalized() if by else f.forward() * -1.0
 	var side := -1.0 if by and by.dir == Fighter.FROM_LEFT else 1.0

@@ -68,7 +68,7 @@ menu shows the number and can keep the arena for the next round.
 **Weather** in the lobby or pause menu: sun, sunrise, rain, snow, fog, Japanese garden or
 Christmas, or a surprise each round. It changes the fight:
 
-- **Snow and Christmas:** frozen lakes. On ice it is hard to get going and harder to stop, a dodge
+- **Snow and Christmas:** frozen lakes, where everybody skates. On ice it is hard to get going and harder to stop, a dodge
   glides, and shoves (and crates) go much further.
 - **Rain:** the fires are out, but lightning strikes. A ring on the ground shows where: get out of it,
   or under a roof. It goes for people in chainmail and plate twice as often.
@@ -82,6 +82,19 @@ Christmas never comes up
 by surprise: choose it, add a computer fighter, and you fight Santa (more of them are elves).
 
 From a terminal: `godot --path . -- seed=1234 weather=garden`
+
+## Twists
+
+About one round in three has a silly rule, announced during the countdown:
+
+- **Moon:** hardly any gravity.
+- **Big heads:** blows from above and chops hurt more. BONK!
+- **Hammer time:** everybody gets a warhammer for this round, whatever they crafted.
+- **Glass:** one proper hit and you are out. Blocking, parrying and dodging still work.
+- **Bouncy:** every hit sends you flying, and walls throw you back.
+
+*Twist* in the lobby switches between surprise, always and never. In the pause menu, under *Next round*, the host
+can also pick a single twist for every round.
 
 ## Crafting
 
@@ -185,7 +198,7 @@ Hard and legendary ones see your blows coming, and are worth 1.5 and 2 times the
 - [x] Real running with both feet off the ground (Davide)
 - [x] Parrying, spikes, fire pits, powder barrels
 - [x] Weather that matters: ice, lightning, earthquakes
-- [ ] A silly twist each round
+- [x] Silly twists: moon, big heads, hammer time, glass, bouncy
 - [ ] Boss fight
 - [x] Controllers (tried on the Mac), striking where you push the stick
 - [x] iPad version with keyboard
@@ -205,6 +218,7 @@ play uses the same path.
 | `game.gd` | Session, players, networking |
 | `match.gd` | One round: rules, hits, arrows, effects |
 | `fighter.gd`, `rig.gd` | Movement and combat; model and animation |
+| `twists.gd` | Silly rules for a single round |
 | `gear.gd` | Parts, stats, weapon models |
 | `glory.gd`, `road.gd` | What glory unlocks; the walk past the rewards |
 | `wardrobe.gd` | Looks: hair, faces, clothes, hats, wings |

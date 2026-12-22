@@ -1,0 +1,39 @@
+class_name Twists
+## Silly rules that change a single round. Game.twist is this round's ("" for none).
+
+const INFO := {
+	"moon": ["Moon", "Hardly any gravity: jump high, send people sailing"],
+	"heads": ["Big heads", "Easy to hit from above: jump on them, or chop"],
+	"hammers": ["Hammer time", "Everybody gets a warhammer"],
+	"glass": ["Glass", "One proper hit and you are out. Block, parry, dodge!"],
+	"bouncy": ["Bouncy", "Every hit sends you flying, and walls throw you back"],
+}
+## What the host can choose: a rule for all rounds, or always the same twist.
+const CHOICES := {"surprise": "Surprise", "always": "Always", "never": "Never"}
+const CHANCE := 0.34 # of a twist in a round, with "surprise"
+
+
+static func all_choices() -> Array:
+	return CHOICES.keys() + INFO.keys()
+
+
+static func choice_name(choice: String) -> String:
+	return CHOICES[choice] if CHOICES.has(choice) else INFO[choice][0]
+
+
+## This round's twist. Never the same one twice in a row, unless it was chosen.
+static func pick(choice: String, last: String) -> String:
+	if INFO.has(choice):
+		return choice
+	if choice == "never" or choice == "surprise" and randf() > CHANCE:
+		return ""
+	return INFO.keys().filter(func(t): return t != last).pick_random()
+
+
+## Compared to the usual gravity.
+static func gravity() -> float:
+	return 0.35 if Game.twist == "moon" else 1.0
+
+
+static func hammer(loadout: Dictionary) -> Dictionary:
+	return loadout.merged({"head": 3, "ranged": 0}, true)
