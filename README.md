@@ -15,6 +15,7 @@ button, then Enter starts. If you are alone, a computer fighter joins you.
 
 - **iPad:** sign in to Xcode with an Apple ID, plug in the iPad, trust the Mac and turn on
   Developer Mode, then run `tools/ipad.sh`. With a free Apple ID, repeat every 7 days.
+  After the first time it also works over Wi-Fi, without the cable.
 
 ### Controls
 
@@ -74,8 +75,8 @@ Good to know:
   or it fell from high up, never because you ran into it.
 - You strike at the enemy you push towards, even behind you, without turning the camera first.
   With a controller or the arrow keys you also swing that way when nobody is near.
-- Your movement picks the slash at an enemy in front of you: left or right cuts that way, forward chops (or thrusts with
-  a lance), back cuts upwards and lifts people. Standing still alternates.
+- Your movement picks the slash at an enemy in front of you: left or right cuts that way, forward
+  chops (or thrusts with a lance), back cuts upwards and lifts people. Standing still alternates.
 - Attack again near the end of a swing to chain blows. Attack while dodging for a sliding hit.
   Being chained? Each hit in a row staggers you less and you can dodge out at once; the third
   throws you clear and gives you a second in which blows hurt but cannot stagger you.
@@ -87,9 +88,9 @@ Good to know:
   (plate takes off about 60% of each cut). It wants both hands, so a shield slows it.
 - A chain makes the weapon's head swing freely. It hits where the head really is.
 - Side weapons are for softening someone up from afar: throwing knives (4), a bow (6 arrows) or a
-  crossbow (3 bolts). Press the switch button to take it, attack to shoot, and switch again to put it away
-  (even while it reloads). When you run out you
-  switch back by yourself. Walk over your own arrows and knives that missed to pick them up.
+  crossbow (3 bolts). Press the switch button to take it, attack to shoot, and switch again to put
+  it away (even while it reloads). When you run out you switch back by yourself. Walk over your own
+  arrows and knives that missed to pick them up.
 - Hits from behind, and hits while falling, do extra damage.
 - Beating someone gives you all your stamina back, and they drop a glowing green flask that
   heals 50. Anyone can grab it by walking over it, so with three or more players, hurry.
@@ -105,11 +106,15 @@ Good to know:
 - [x] Split screen, computer fighters, rounds
 - [x] Climbing, crates, breakable walls
 - [x] Sprinting, and sneaking without dodging (Davide)
-- [x] Blood (Davide), with a switch under Settings, next to sound and mouse speed
+- [x] Blood on the ground and on bodies (Davide), with a switch under Settings, next to sound and mouse speed
 - [x] Breakable poles that bring down platforms and the crates on them (Davide)
 - [x] Generated arenas, weather, Japanese garden and Christmas mode
-- [x] Network play (Mac and iPad)
-- [ ] Controllers (written, not yet tested with a real one)
+- [x] Network play (Mac and iPad, either can host)
+- [ ] Smoother network play on the iPad (it sometimes lags)
+- [x] Side weapons: throwing knives, bow, crossbow
+- [x] Three or more players: healing flasks (Davide), stamina back for the winner, watching the others once dead
+- [x] Chains of hits you can escape from
+- [x] Controllers (tried on the Mac), striking where you push the stick
 - [x] iPad version with keyboard
 - [ ] Mouse on iPad (new, waiting for a first try)
 - [ ] Ready-made downloads for Linux, Mac and Windows
