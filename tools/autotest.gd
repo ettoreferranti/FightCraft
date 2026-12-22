@@ -29,11 +29,11 @@ var _fails := 0
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	Game.save_path = "user://test_loadouts.cfg" # never touch the players' own gear
+	Game.save_path = "user://test_%s_loadouts.cfg" % OS.get_cmdline_user_args()[0] # never touch the players' own gear
 	DirAccess.remove_absolute(Game.save_path)
-	Game.settings_path = "user://test_settings.cfg"
+	Game.settings_path = "user://test_%s_settings.cfg" % OS.get_cmdline_user_args()[0]
 	DirAccess.remove_absolute(Game.settings_path)
-	Glory.path = "user://test_glory.cfg"
+	Glory.path = "user://test_%s_glory.cfg" % OS.get_cmdline_user_args()[0]
 	DirAccess.remove_absolute(Glory.path)
 	Glory.total = 0 if OS.get_cmdline_user_args()[0] in ["glory", "road"] else 99999 # other checks have everything unlocked
 	Game.bot_level = 1
@@ -1834,22 +1834,33 @@ func _padmenu() -> void:
 	_check(Game.slots.size() == 1 and Game.slots[0].dev == "pad7", "A joins")
 	await _pad_press(JOY_BUTTON_DPAD_UP)
 	await _pad_press(JOY_BUTTON_DPAD_RIGHT)
-	_check(Game.bot_level == 2, "up: the computer's level, right: hard")
+	_check(Game.fixed_look == "fog", "up: the weather (%s)" % Game.fixed_look)
+	await _pad_press(JOY_BUTTON_DPAD_DOWN)
+	_check(focus.call() == "Start", "down is Start again")
 	await _pad_press(JOY_BUTTON_DPAD_UP)
-	await _pad_press(JOY_BUTTON_DPAD_RIGHT)
-	_check(Game.fixed_look == "fog", "up again: the weather (%s)" % Game.fixed_look)
-	await _pad_press(JOY_BUTTON_DPAD_DOWN)
-	await _pad_press(JOY_BUTTON_DPAD_DOWN)
-	_check(focus.call() == "Start", "down twice is Start again")
-	await _pad_press(JOY_BUTTON_DPAD_RIGHT)
+	await _pad_press(JOY_BUTTON_DPAD_UP)
+	_check(focus.call() == "Easy", "up twice: the computer fighters")
+	await _pad_press(JOY_BUTTON_A)
+	for i in 2:
+		await _pad_press(JOY_BUTTON_DPAD_RIGHT)
 	await _pad_press(JOY_BUTTON_A)
 	await _pad_press(JOY_BUTTON_A)
-	_check(Game.slots.size() == 3, "Add computer, twice")
+	await _pad_press(JOY_BUTTON_A)
+	_check(Game.slots.map(func(x): return x.level if x.bot else -1) == [-1, 0, 2, 2], "each press adds one of that level, up to four fighters")
+	await _pad_press(JOY_BUTTON_DPAD_UP)
+	for i in 3:
+		await _pad_press(JOY_BUTTON_DPAD_LEFT)
 	await _pad_press(JOY_BUTTON_DPAD_RIGHT)
 	await _pad_press(JOY_BUTTON_A)
-	_check(Game.slots.size() == 2 and Game.slots[1].bot, "Remove one")
+	_check(Game.slots.map(func(x): return x.level if x.bot else -1) == [-1, 2, 2], "pressing the easy one's picture removes just that one")
+	await _pad_press(JOY_BUTTON_A)
+	await _pad_press(JOY_BUTTON_A)
+	_check(Game.slots.size() == 1 and not Game.slots[0].bot, "and the others")
+	await _pad_press(JOY_BUTTON_A)
+	_check(Game.slots.is_empty() and Game.phase == "lobby" and focus.call() == "Start", "a player's own picture removes them")
+	await _pad_press(JOY_BUTTON_A)
 	await _pad_press(JOY_BUTTON_B)
-	_check(Game.slots.size() == 1 and Game.phase == "lobby", "B leaves the fight, not the lobby")
+	_check(Game.slots.is_empty() and Game.phase == "lobby", "B leaves the fight, not the lobby")
 	await _pad_press(JOY_BUTTON_A)
 	await _pad_press(JOY_BUTTON_START)
 	_check(Game.phase == "craft", "Start begins")
@@ -1916,7 +1927,7 @@ func _menus() -> void:
 	Game.start_local()
 	Game._req_add("kbm", Gear.PRESETS[0])
 	Game._req_add("keys", Gear.PRESETS[1])
-	Game.add_bot()
+	_button("Legendary").pressed.emit()
 	await _wait(0.8)
 	await _shot("lobby")
 	Game.begin()
@@ -1952,7 +1963,7 @@ func _menus() -> void:
 		keys.append("bot:%d" % i)
 	for l in Looks.ALL:
 		keys.append("weather:" + l)
-	keys.append_array(["fight", "host", "join", "road", "settings", "quit", "return", "more", "less", "dice", "sound0", "sound1", "sound2", "mouse2", "blood0", "blood1"])
+	keys.append_array(["fight", "host", "join", "road", "settings", "quit", "return", "dice", "sound0", "sound1", "sound2", "mouse2", "blood0", "blood1"])
 	for k in keys:
 		Icons.of(k)
 	while Icons.waiting():

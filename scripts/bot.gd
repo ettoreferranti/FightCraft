@@ -42,7 +42,7 @@ func _press(b: int) -> void:
 
 
 func update(dt: float, fighters: Array) -> void:
-	var skill: Dictionary = LEVELS[level if level >= 0 else Game.bot_level]
+	var skill: Dictionary = LEVELS[level if level >= 0 else _f.info.get("level", Game.bot_level)]
 	var foe: Fighter = null
 	for f in fighters:
 		if f != _f and f.state != Fighter.DEAD:

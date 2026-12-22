@@ -394,15 +394,6 @@ func _thing(stage: Node3D, what: String) -> void:
 			var p := PrismMesh.new()
 			p.size = Vector3(0.46, 0.3, 0.1)
 			Gear.add(stage, p, Vector3(0.22, 0, 0), gold, Vector3(0, 0, -90))
-		"more", "less":
-			_bot(stage, 1)
-			var sign := Node3D.new()
-			sign.position = Vector3(-0.62, 1.75, -1)
-			stage.add_child(sign)
-			var m := Looks.glow(Color("6fdc6a") if what == "more" else Color("ff6a5a"))
-			Gear.add(sign, Gear.box(0.44, 0.13, 0.05), Vector3.ZERO, m)
-			if what == "more":
-				Gear.add(sign, Gear.box(0.13, 0.44, 0.05), Vector3.ZERO, m)
 		"sound0": _bars(stage, 0, 3, gold.albedo_color)
 		"sound1": _bars(stage, 1, 3, gold.albedo_color)
 		"sound2": _bars(stage, 3, 3, gold.albedo_color)
