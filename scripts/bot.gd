@@ -29,6 +29,8 @@ var _detour_side := 1.0
 var _known := {} # fighter id -> where it was last noticed
 var _running := false
 var _switch_wait := 0.0
+var target: Fighter = null # who it is after
+var _taste := {} # fighter id -> how little it feels like fighting them, in metres
 var _drawing := 0.0 # seconds the bow has been held
 
 
@@ -45,12 +47,16 @@ func _press(b: int) -> void:
 func update(dt: float, fighters: Array) -> void:
 	var skill: Dictionary = LEVELS[level if level >= 0 else _f.info.get("level", Game.bot_level)]
 	var foe: Fighter = null
+	var least := INF
 	for f in fighters:
 		if not _f.is_friend(f) and f.state != Fighter.DEAD:
 			if not _known.has(f.id) or _notices(f):
 				_known[f.id] = f.global_position
-			if not foe or _f.global_position.distance_to(_known[f.id]) < _f.global_position.distance_to(_known[foe.id]):
+			var cost := _cost(f)
+			if cost < least:
 				foe = f
+				least = cost
+	target = foe
 	if not foe:
 		_f.set_input(Vector2.ZERO, _f.in_yaw, 0.0, 0, _presses)
 		return
@@ -142,6 +148,19 @@ func update(dt: float, fighters: Array) -> void:
 	if _drawing > 0.0 and (_f.drawn() < 1.0 or _drawing < 2.5 and not _sees(foe)): # let go when it is worth it
 		held |= (1 << Dev.LIGHT) | (1 << Dev.HEAVY)
 	_f.set_input(move, yaw + (_off if ranged else 0.0), pitch, held, _presses)
+
+
+## Who to go for: somebody close, but not where others are already busy, and
+## not always the same person. Whoever it is after already comes a little cheaper.
+func _cost(f: Fighter) -> float:
+	var cost := _f.global_position.distance_to(_known[f.id])
+	if not _taste.has(f.id):
+		_taste[f.id] = randf_range(0.0, 5.0)
+	cost += _taste[f.id]
+	for b: Bot in _f.match_ref.bots:
+		if b != self and b.target == f and b._f.state != Fighter.DEAD:
+			cost += 5.0
+	return cost - 3.0 if f == target else cost
 
 
 ## Better fighters see a blow coming, answer it and strike back.

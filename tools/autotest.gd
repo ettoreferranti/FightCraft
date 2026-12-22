@@ -18,6 +18,7 @@ extends Node
 ##   teams          teams: who can hurt whom, who wins, eight fighters in the big arena
 ##   asia           nunchaku, sai, bo, naginata and throwing stars (dir=DIR saves pictures)
 ##   archer         computer fighters draw and shoot; the crossbow
+##   fair           computer fighters attack each other as well as people
 ##   padmenu        every menu with nothing but a controller
 ##   menus dir=...  pictures of every menu and of all icons (needs a window)
 ##   plunge [dir=]  attacks from the air: they wait for the landing and hit below (pictures need a window)
@@ -1842,7 +1843,15 @@ func _teams() -> void:
 	Game.add_bot()
 	Game.add_bot()
 	Game.set_teams(true)
-	_check(Game.slots.map(func(s): return s.team) == [0, 0, 1, 1], "people against computers to begin with")
+	_check(Game.slots.map(func(s): return s.team) == [0, 0, 1, 1], "people start together")
+	Game.add_bot()
+	Game.add_bot()
+	Game.set_teams(false)
+	Game.set_teams(true)
+	_check(Game.slots.map(func(s): return s.team) == [0, 0, 1, 1, 1, 0], "more computers fill up both sides")
+	Game.remove_slot(Game.slots[5].id)
+	Game.remove_slot(Game.slots[4].id)
+	Game.set_big(false)
 	_check(Game.slot_name(Game.slots[1]) == "Red 2" and Game.slot_name(Game.slots[2]) == "Blue 1 (bot)", "named after their team")
 	for s in Game.slots.duplicate():
 		while Game.slot(s.id).team != 0:
@@ -1998,6 +2007,49 @@ func _archer() -> void:
 			_check(fs[0].ammo == 2 and fs[1].hp < 80, "and shoots when you let go (%.0f damage)" % (100 - fs[1].hp))
 		Game.leave()
 		await _steps(3)
+
+
+func _fair() -> void:
+	for kind in ["four teams", "each alone", "two teams as they start"]:
+		if _args.has("only") and not kind.begins_with(_args.only):
+			continue
+		var on_people := 0.0
+		var on_bots := 0.0
+		var after := [0, 0] # how often a bot is after a bot, after a person
+		for round_no in 5:
+			Game.start_local()
+			for i in 2:
+				Game._req_add("pad%d" % (i + 4), Gear.PRESETS[0])
+			for i in 6:
+				Game.add_bot_of(1)
+			Game.fixed_seed = 21 + round_no
+			Game.set_teams(kind != "each alone")
+			if kind == "four teams":
+				for i in 8:
+					Game.slots[i].team = i / 2
+			Game.start_fight()
+			await _steps(3)
+			var m: Match = Game.match_node
+			for v in m.views:
+				v.dev = ""
+			m.clock = 10.0
+			for i in 60 * 14:
+				await get_tree().physics_frame
+				for b: Bot in m.bots:
+					if b.target:
+						after[0 if b.target.info.bot else 1] += 1
+				for f: Fighter in m.fighters.values(): # nobody dies, so it stays eight
+					if f.info.bot:
+						on_bots += 100 - f.hp
+					else:
+						on_people += 100 - f.hp
+					if f.state != Fighter.DEAD:
+						f.hp = 100
+			Game.leave()
+			await _steps(3)
+		var share := 100.0 * on_people / maxf(on_people + on_bots, 1.0)
+		var chased: float = 100.0 * after[1] / maxf(after[0] + after[1], 1.0)
+		_check(chased < 45.0 and on_bots > 100.0, "%s: bots are after one of the two people %.0f%% of the time; they take %.0f%% of the damage (standing still)" % [kind, chased, share])
 
 
 ## From the title to a fight and back with nothing but a controller.

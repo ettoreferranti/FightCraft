@@ -387,14 +387,21 @@ func _short_team() -> int:
 	return best
 
 
-## Teams or everybody alone. People against computers if there are both, else in turns.
+## Teams or everybody alone. People start together, computer fighters fill up both
+## sides, so that they also fight each other. Without a mix they take turns.
 func set_teams(on: bool) -> void:
 	if not is_host() or phase != "lobby" or teams == on:
 		return
 	teams = on
 	var mixed := slots.any(func(s): return s.bot) and slots.any(func(s): return not s.bot)
+	var size := [slots.filter(func(s): return not s.bot).size(), 0]
 	for i in slots.size():
-		slots[i].team = int(slots[i].bot) if mixed else i % 2
+		slots[i].team = i % 2
+		if mixed:
+			slots[i].team = 0
+			if slots[i].bot:
+				slots[i].team = 0 if size[0] < size[1] else 1
+				size[slots[i].team] += 1
 	_push()
 
 
