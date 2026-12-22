@@ -19,6 +19,7 @@ extends Node
 ##   asia           nunchaku, sai, bo, naginata and throwing stars (dir=DIR saves pictures)
 ##   archer         computer fighters draw and shoot; the crossbow
 ##   fair           computer fighters attack each other as well as people
+##   balance        bots duel: heavy and chain weapons (which=0..5) against fast ones
 ##   padmenu        every menu with nothing but a controller
 ##   menus dir=...  pictures of every menu and of all icons (needs a window)
 ##   plunge [dir=]  attacks from the air: they wait for the landing and hit below (pictures need a window)
@@ -2052,6 +2053,45 @@ func _fair() -> void:
 		var share := 100.0 * on_people / maxf(on_people + on_bots, 1.0)
 		var chased: float = 100.0 * after[1] / maxf(after[0] + after[1], 1.0)
 		_check(chased < 45.0 and on_bots > 100.0, "%s: bots are after one of the two people %.0f%% of the time; they take %.0f%% of the damage (standing still)" % [kind, chased, share])
+
+
+func _balance() -> void:
+	var slow := [
+		["warhammer", {"handle": 1, "head": 3}], ["axe", {"handle": 1, "head": 2}],
+		["morningstar on a chain", {"handle": 0, "head": 4, "extra": 2}], ["sword on a chain", {"handle": 0, "head": 0, "extra": 2}],
+		["naginata", {"handle": 2, "head": 14}], ["morningstar", {"handle": 1, "head": 4}],
+	]
+	var fast := [["sai", {"head": 12, "extra": 4}], ["katana", {"head": 8, "extra": 4}], ["short sword", {"head": 0}]]
+	var base := {"handle": 0, "head": 0, "material": 2, "extra": 0, "offhand": 0, "armor": 1, "ranged": 0}
+	var a: Array = slow[int(_args.get("which", "0"))]
+	var n := int(_args.get("n", "16"))
+	for b in fast:
+		var won := [0, 0]
+		var length := 0.0
+		for i in n:
+			var gear := [base.merged(a[1], true), base.merged(b[1], true)]
+			var fs := await _start(gear[i % 2], gear[1 - i % 2])
+			var m: Match = Game.match_node
+			for v in m.views:
+				v.dev = ""
+				v.set_physics_process(false)
+			_put(fs[0], Vector3(-16, 0.05, 6), 0)
+			_put(fs[1], Vector3(-16, 0.05, -2), 180)
+			for k in 2:
+				var bot := Bot.new(fs[k])
+				bot.level = int(_args.get("level", "2"))
+				m.bots.append(bot)
+			var t := 0.0
+			while not m.over and t < 60.0:
+				await get_tree().physics_frame
+				t += 1.0 / 60.0
+			length += t
+			for k in 2:
+				if m.over and fs[k].state != Fighter.DEAD:
+					won[(k + i) % 2] += 1
+			Game.leave()
+			await _steps(2)
+		print("  note  %s against %s: %d to %d, %.0f s each" % [a[0], b[0], won[0], won[1], length / n])
 
 
 ## From the title to a fight and back with nothing but a controller.
