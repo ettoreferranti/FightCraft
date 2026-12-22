@@ -10,7 +10,7 @@ You need [Godot 4.8](https://godotengine.org/download) (free).
 - **Mac:** double-click `play.command` (expects Godot in Applications).
 - **Linux / Windows:** open the folder in Godot and press Play, or run `godot --path .`
 
-Choose **Play here** for split screen. Each player presses their join button, then Enter (or
+Choose **Play here** for split screen. Each player presses their join button (or its picture), then Enter (or
 **Start**) begins. If you are alone, a computer fighter joins you.
 
 - **iPad:** sign in to Xcode with an Apple ID, plug in the iPad, trust the Mac and turn on
@@ -84,7 +84,7 @@ for becoming champion. It never goes down, and unlocks 56 weapons, hats, skins, 
 the road (see "Road to Glory" in the menu). Locked things can be tried on at the workbench, but not
 taken into a fight. Each computer has its own glory, shared by everybody who plays on it.
 
-**Computer fighters** can be easy, normal, hard or legendary: in the lobby, press one of the four to add it
+**Computer fighters** can be easy, normal, hard or legendary: in the lobby, press one of the four pictures to add it
 (press a fighter's picture to remove them). The pause menu changes them all at once.
 Hard and legendary ones see your blows coming, and are worth 1.5 and 2 times the glory (easy: 0.7).
 

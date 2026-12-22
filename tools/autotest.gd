@@ -1839,7 +1839,14 @@ func _padmenu() -> void:
 	_check(focus.call() == "Start", "down is Start again")
 	await _pad_press(JOY_BUTTON_DPAD_UP)
 	await _pad_press(JOY_BUTTON_DPAD_UP)
-	_check(focus.call() == "Easy", "up twice: the computer fighters")
+	_check(focus.call() == "Keyboard\n[Space]", "up twice: who can be added")
+	await _pad_press(JOY_BUTTON_A)
+	await _pad_press(JOY_BUTTON_A)
+	_check(Game.slots.map(func(x): return x.dev) == ["pad7", "kbm"], "the keyboard's picture adds that player, once")
+	Game.remove_player("kbm")
+	for i in 3:
+		await _pad_press(JOY_BUTTON_DPAD_RIGHT)
+	_check(focus.call() == "Easy\ncomputer", "further right: the computer fighters")
 	await _pad_press(JOY_BUTTON_A)
 	for i in 2:
 		await _pad_press(JOY_BUTTON_DPAD_RIGHT)
@@ -1963,7 +1970,7 @@ func _menus() -> void:
 		keys.append("bot:%d" % i)
 	for l in Looks.ALL:
 		keys.append("weather:" + l)
-	keys.append_array(["fight", "host", "join", "road", "settings", "quit", "return", "dice", "sound0", "sound1", "sound2", "mouse2", "blood0", "blood1"])
+	keys.append_array(["fight", "host", "join", "road", "settings", "quit", "return", "dice", "dev_kbm", "dev_keys", "dev_pad", "sound0", "sound1", "sound2", "mouse2", "blood0", "blood1"])
 	for k in keys:
 		Icons.of(k)
 	while Icons.waiting():
