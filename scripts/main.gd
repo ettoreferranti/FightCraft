@@ -4,16 +4,21 @@ extends Node
 var _ui := Control.new()
 var _shown := ""
 var _screen: Control
-var _lobby_list: Label
+var _players: HBoxContainer # the lobby's four places
+var _backdrop: Backdrop
+var _back := Callable() # what B, E, M and Esc do on this page
+var _road: Road
+var _sticks := {} # controller -> [direction held, seconds until it repeats]
 var _craft_status: Label
 var _glory_line: Label
-var _hosts_box: VBoxContainer
+var _hosts_box: HBoxContainer
 var _hosts_shown := []
 var _pause: Control
 var _notice: Label
 
 
 func _ready() -> void:
+	add_child(Icons.new())
 	var layer := CanvasLayer.new()
 	add_child(layer)
 	_ui.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -65,11 +70,19 @@ func _close_screen() -> void:
 		_screen.queue_free()
 		_screen = null
 	_notice = null
+	_road = null
+	_back = Callable()
+	if Game.phase == "fight" and _backdrop:
+		_backdrop.free() # at once: the fight builds its own arena in the same place
+		_backdrop = null
 
 
-func _page(title: String, size := 44) -> VBoxContainer:
+func _page(title: String, size := 44, dim := 0.34) -> VBoxContainer:
+	if not _backdrop:
+		_backdrop = Backdrop.new()
+		add_child(_backdrop)
 	var bg := ColorRect.new()
-	bg.color = Color("1b1613")
+	bg.color = Color(0.07, 0.05, 0.04, dim)
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_ui.add_child(bg)
 	_screen = bg
@@ -87,49 +100,65 @@ func _page(title: String, size := 44) -> VBoxContainer:
 
 
 func _menu() -> void:
-	var v := _page("FIGHTCRAFT", 96)
-	v.add_child(Ui.label("Forge your weapon. Smash the castle. Win.", 22, Color("c9b79a")))
+	var v := _page("FIGHTCRAFT", 110, 0.18)
+	v.add_child(Ui.label("Forge your weapon. Smash the castle. Win.", 24, Color("f0dfc0")))
 	_notice = Ui.label(Game.info, 20, Color("ff8a70"))
 	v.add_child(_notice)
-	var first := Ui.button("Play on this computer", Game.start_local)
-	v.add_child(first)
-	v.add_child(Ui.button("Host a network game", func(): _notice.text = Game.start_host()))
-	v.add_child(Ui.button("Join a network game", _join_page))
-	v.add_child(Ui.button("Road to Glory", _road_page))
-	v.add_child(Ui.button("Settings", _settings_page))
+	var h := Ui.row()
+	v.add_child(h)
+	var first := Ui.card("Play here", "fight", Game.start_local)
+	h.add_child(first)
+	h.add_child(Ui.card("Host a game", "host", func(): _notice.text = Game.start_host()))
+	h.add_child(Ui.card("Join a game", "join", _join_page))
+	h.add_child(Ui.card("Road to Glory", "road", _road_page))
+	h.add_child(Ui.card("Settings", "settings", _settings_page))
 	if not OS.has_feature("ios"): # iPad apps are closed by swiping them away
-		v.add_child(Ui.button("Quit", func(): get_tree().quit()))
+		h.add_child(Ui.card("Quit", "quit", func(): get_tree().quit()))
+	var gap := Control.new()
+	gap.custom_minimum_size.y = 40
+	v.add_child(gap)
 	first.grab_focus()
 
 
-func _weather_button() -> Button:
-	var b := Ui.button("", func(): pass)
-	var show_it := func(): b.text = ("Weather: " if Game.phase == "lobby" else "Next weather: ") + Looks.NAMES[Game.fixed_look]
-	show_it.call()
-	b.pressed.connect(func():
-		Game.choose_look(Looks.next(Game.fixed_look))
-		show_it.call())
-	return b
+## A title with pictures to choose from next to it. Left and right change the choice.
+func _pick_row(parent: Control, title: String, cards: Array, chosen: int, action: Callable, size_of := Vector2(108, 112)) -> Strip:
+	var h := Ui.row(12)
+	parent.add_child(h)
+	var l := Ui.label(title, 22, Color("f0dfc0"))
+	l.custom_minimum_size.x = 150
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	h.add_child(l)
+	var s := Strip.new().setup(cards, chosen, size_of)
+	s.custom_minimum_size.x = cards.size() * (size_of.x + Strip.GAP) + 4
+	s.focus_mode = Control.FOCUS_ALL
+	s.picked.connect(func(i):
+		Sfx.play("clink", -14.0)
+		action.call(i))
+	h.add_child(s)
+	return s
 
 
-## A button whose text shows the current choice and changes when pressed.
-func _choice(text: Callable, change: Callable) -> Button:
-	var b := Ui.button(text.call(), func(): pass)
-	b.pressed.connect(func():
-		change.call()
-		b.text = text.call())
-	return b
+func _weather_row(parent: Control) -> Strip:
+	var all := [""] + Looks.ALL
+	var cards := all.map(func(l): return {"icon": Icons.of("weather:" + (l if l else "any")), "name": Looks.NAMES[l]})
+	return _pick_row(parent, "Weather", cards, all.find(Game.fixed_look), func(i):
+		Game.choose_look(all[i])
+		if _backdrop:
+			_backdrop.show_look(all[i]))
 
 
-func _bot_button() -> Button:
-	return _choice(func(): return "Computer fighters: " + Bot.LEVELS[Game.bot_level].name, Game.next_bot_level)
+func _level_row(parent: Control) -> Strip:
+	var cards := range(Bot.LEVELS.size()).map(func(i): return {"icon": Icons.of("bot:%d" % i), "name": String(Bot.LEVELS[i].name).capitalize()})
+	return _pick_row(parent, "Computer", cards, Game.bot_level, Game.set_bot_level)
 
 
 func _road_page() -> void:
 	_close_screen()
 	var v := _page("Road to Glory", 50)
+	_back = _back_to_menu
 	v.add_child(Ui.label(Glory.progress_text(), 22, Color("e8d9a8")))
 	var road := Road.new()
+	_road = road
 	var title := Ui.label("", 28)
 	var text := Ui.label("", 18, Color("c9b79a"))
 	text.custom_minimum_size.y = 54
@@ -137,10 +166,9 @@ func _road_page() -> void:
 	v.add_child(title)
 	v.add_child(text)
 	road.setup(title, text)
-	var h := HBoxContainer.new()
-	h.alignment = BoxContainer.ALIGNMENT_CENTER
+	var h := Ui.row()
 	v.add_child(h)
-	for b in [["<", func(): road.step(-1)], ["Back  [Esc]", _back_to_menu], [">", func(): road.step(1)]]:
+	for b in [["<", func(): road.step(-1)], ["Back", _back_to_menu], [">", func(): road.step(1)]]:
 		var button := Ui.button(b[0], b[1])
 		button.focus_mode = Control.FOCUS_NONE
 		button.custom_minimum_size.x = 260 if b[0].length() > 1 else 90
@@ -186,37 +214,51 @@ func _back_to_menu() -> void:
 
 
 func _fill_settings(v: VBoxContainer, back: Callable) -> void:
-	var first := _choice(func(): return "Sound: " + Game.SOUND[Game.sound][0], func():
-		Game.next_sound()
+	_back = back
+	var names := func(list: Array, icon: String) -> Array:
+		return range(list.size()).map(func(i): return {"icon": Icons.of(icon + str(i)), "name": String(list[i]).capitalize()})
+	var first := _pick_row(v, "Sound", names.call(Game.SOUND.map(func(x): return x[0]), "sound"), Game.sound, func(i):
+		Game.set_sound(i)
 		Sfx.play("clang"))
-	v.add_child(first)
-	v.add_child(_choice(func(): return "Mouse speed: " + Game.MOUSE[Game.mouse][0], Game.next_mouse))
-	v.add_child(_choice(func(): return "Blood: " + ("on" if Game.blood else "off"), func(): Game.set_blood(not Game.blood)))
-	v.add_child(Ui.button("Back", back))
+	_pick_row(v, "Mouse speed", names.call(Game.MOUSE.map(func(x): return x[0]), "mouse"), Game.mouse, Game.set_mouse)
+	_pick_row(v, "Blood", names.call(["off", "on"], "blood"), int(Game.blood), func(i): Game.set_blood(i == 1))
+	v.add_child(_centred(Ui.card("Back", "return", back, Vector2(130, 130))))
 	first.grab_focus()
+
+
+func _centred(c: Control) -> Control:
+	c.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	return c
 
 
 func _join_page() -> void:
 	_close_screen()
 	Game.start_search()
 	var v := _page("Join a game")
-	v.add_child(Ui.label("Games on this network show up here:", 20))
-	_hosts_box = VBoxContainer.new()
+	v.add_child(Ui.label("Games on this network show up here:", 22))
+	_hosts_box = Ui.row()
+	_hosts_box.custom_minimum_size.y = 200
 	_hosts_shown = []
 	v.add_child(_hosts_box)
 	v.add_child(Ui.label("or type the address shown on the host's screen:", 20))
 	var edit := LineEdit.new()
 	edit.placeholder_text = "192.168.1.23"
-	edit.custom_minimum_size = Vector2(460, 48)
-	edit.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	v.add_child(edit)
-	_notice = Ui.label("", 20, Color("ff8a70"))
+	edit.custom_minimum_size = Vector2(300, 48)
 	edit.text_submitted.connect(_join)
-	v.add_child(Ui.button("Join", func(): _join(edit.text)))
-	v.add_child(Ui.button("Back", func():
-		_shown = ""
-		Game.leave()))
+	var line := Ui.row()
+	v.add_child(line)
+	line.add_child(edit)
+	var go := Ui.button("Join", func(): _join(edit.text))
+	go.custom_minimum_size.x = 140
+	line.add_child(go)
+	_notice = Ui.label("", 20, Color("ff8a70"))
 	v.add_child(_notice)
+	_back = func():
+		_shown = ""
+		Game.leave()
+	var back := Ui.card("Back", "return", _back, Vector2(130, 130))
+	v.add_child(_centred(back))
+	back.grab_focus()
 
 
 func _join(ip: String) -> void:
@@ -226,48 +268,74 @@ func _join(ip: String) -> void:
 
 
 func _lobby() -> void:
-	var v := _page("Who is fighting?")
+	var v := _page("Who is fighting?", 42)
+	v.add_theme_constant_override("separation", 9)
 	if Game.online:
-		v.add_child(Ui.label("Hosting. Others can join at:  " + Game.lan_ip() if Game.is_host() else "Connected to the host", 22, Color("9fd08a")))
-	v.add_child(Ui.label("Press to join (press again to leave):", 22))
-	v.add_child(Ui.label("SPACE  =  keyboard + mouse          N  =  arrow keys          A  =  controller", 22, Color("e8d9a8")))
-	_lobby_list = Ui.label("", 28)
-	_lobby_list.custom_minimum_size.y = 190
-	_lobby_list.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	v.add_child(_lobby_list)
-	var buttons := []
-	if Game.is_host():
-		v.add_child(Ui.label("Arena (type a number or a word to always get the same one):", 18, Color("c9b79a")))
-		var edit := LineEdit.new()
-		edit.placeholder_text = "new every round"
-		edit.text = str(Game.fixed_seed) if Game.fixed_seed >= 0 else ""
-		edit.custom_minimum_size = Vector2(460, 44)
-		edit.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-		edit.focus_mode = Control.FOCUS_CLICK
-		edit.select_all_on_focus = true
-		edit.text_changed.connect(Game.choose_arena)
-		edit.text_submitted.connect(func(_t): edit.release_focus())
-		v.add_child(edit)
-		buttons.append(Ui.button("Start  [Enter]", Game.begin))
-		buttons.append(_weather_button())
-		buttons.append(Ui.button("Add a computer fighter", Game.toggle_bot))
-		buttons.append(_bot_button())
-	buttons.append(Ui.button("Back to menu", func(): Game.leave()))
-	for b in buttons:
-		b.focus_mode = Control.FOCUS_NONE # Space and A are for joining here
-		v.add_child(b)
+		v.add_child(Ui.label("Hosting. Others can join at:  " + Game.lan_ip() if Game.is_host() else "Connected to the host, who starts the fight", 20, Color("9fd08a")))
+	_players = Ui.row()
+	v.add_child(_players)
+	v.add_child(Ui.label("Join:  SPACE  keyboard + mouse     N  arrow keys     A  controller          Leave:  E  /  M  /  B", 18, Color("e8d9a8")))
+	var h := Ui.row()
+	if not Game.is_host():
+		var leave := Ui.card("Menu", "return", func(): Game.leave(), Vector2(150, 140))
+		leave.focus_mode = Control.FOCUS_NONE
+		h.add_child(leave)
+		v.add_child(h)
+		return
+	_weather_row(v)
+	_level_row(v)
+	v.add_child(h)
+	var start := Ui.card("Start", "fight", Game.begin, Vector2(190, 140))
+	h.add_child(start)
+	h.add_child(Ui.card("Add computer", "more", Game.more_bots, Vector2(150, 140)))
+	h.add_child(Ui.card("Remove one", "less", Game.fewer_bots, Vector2(150, 140)))
+	h.add_child(Ui.card("Menu", "return", func(): Game.leave(), Vector2(150, 140)))
+	var arena := VBoxContainer.new()
+	arena.alignment = BoxContainer.ALIGNMENT_CENTER
+	h.add_child(arena)
+	arena.add_child(Ui.label("Arena number or word", 15, Color("c9b79a")))
+	var edit := LineEdit.new()
+	edit.placeholder_text = "new every round"
+	edit.text = str(Game.fixed_seed) if Game.fixed_seed >= 0 else ""
+	edit.custom_minimum_size = Vector2(190, 40)
+	edit.focus_mode = Control.FOCUS_CLICK
+	edit.select_all_on_focus = true
+	edit.text_changed.connect(Game.choose_arena)
+	edit.text_submitted.connect(func(_t): start.grab_focus())
+	arena.add_child(edit)
+	start.grab_focus()
 
 
+## Four places: who sits there, or how to get in.
 func _refresh_lobby() -> void:
-	var lines := []
-	for s in Game.slots:
-		var where := "" if s.bot or not Game.online else ("  on this computer" if s.peer == multiplayer.get_unique_id() else "  over the network")
-		lines.append("%s   -   %s%s" % [Game.slot_name(s) if s.bot else Game.COLOR_NAMES[s.color], Dev.label(s.dev), where])
-	if lines.is_empty():
-		lines = ["Nobody yet..."]
-	elif Game.slots.size() == 1:
-		lines.append("(a computer fighter will join you)")
-	_lobby_list.text = "\n".join(lines)
+	for c in _players.get_children():
+		c.free()
+	for i in Game.MAX_PLAYERS:
+		var s: Dictionary = Game.slots[i] if i < Game.slots.size() else {}
+		var p := PanelContainer.new()
+		var look := Ui.panel(Game.COLORS[s.color] if s else Color(1, 1, 1, 0.16))
+		look.set_content_margin_all(8)
+		look.bg_color.a = 0.88 if s else 0.5
+		p.add_theme_stylebox_override("panel", look)
+		p.custom_minimum_size = Vector2(210, 206)
+		_players.add_child(p)
+		var v := VBoxContainer.new()
+		v.alignment = BoxContainer.ALIGNMENT_CENTER
+		v.add_theme_constant_override("separation", 0)
+		p.add_child(v)
+		if s.is_empty():
+			v.add_child(Ui.label("Free", 22, Color("a99f93")))
+			v.add_child(Ui.label("a computer joins you" if i == 1 and Game.slots.size() == 1 else "press to join", 15, Color("a99f93")))
+			continue
+		var pic := TextureRect.new()
+		pic.texture = Icons.fighter(s.loadout, s.color, Game.costume(s))
+		pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		pic.custom_minimum_size.y = 138
+		v.add_child(pic)
+		v.add_child(Ui.label(Game.slot_name(s), 20, Game.COLORS[s.color].lightened(0.45)))
+		var where := "" if s.bot or not Game.online or s.peer == multiplayer.get_unique_id() else "  (network)"
+		v.add_child(Ui.label(Dev.label(s.dev) + where, 14, Color("c9b79a")))
 
 
 func _craft() -> void:
@@ -324,10 +392,130 @@ func _fight() -> void:
 
 
 ## Clicking next to a text field finishes typing, so the join keys work again.
+## Everything else here is moving through the menus with any keyboard half or controller.
 func _input(e: InputEvent) -> void:
 	var f := get_viewport().gui_get_focus_owner()
 	if e is InputEventMouseButton and e.pressed and f is LineEdit and not f.get_global_rect().has_point(e.position):
 		f.release_focus()
+	if e is InputEventJoypadMotion:
+		_sticks.get_or_add(e.device, [-1, 0.0])
+	if Game.phase == "fight" and not _pause:
+		return
+	if e is InputEventJoypadMotion: # _process turns the stick into steps
+		get_viewport().set_input_as_handled()
+		return
+	if Game.phase == "craft" or (e is InputEventKey and f is LineEdit):
+		return
+	var enter: bool = e is InputEventKey and e.pressed and not e.echo and e.keycode in [KEY_ENTER, KEY_KP_ENTER]
+	if enter and Game.phase == "lobby":
+		get_viewport().set_input_as_handled()
+		Game.begin()
+		return
+	var n := Dev.nav(e)
+	if n:
+		get_viewport().set_input_as_handled()
+		_navigate(n[0], n[1])
+
+
+func _navigate(dev: String, act: String) -> void:
+	if _pause:
+		if act == "start":
+			_resume()
+			return
+	elif Game.phase == "lobby":
+		var mine := Game.my_slots().any(func(s): return s.dev == dev)
+		if act == "start":
+			Game.begin()
+			return
+		if act == "back":
+			if mine:
+				Game.remove_player(dev)
+			else:
+				Game.leave()
+			return
+		if not mine:
+			if act == "ok":
+				Sfx.play("clang", -12.0)
+				Game.add_player(dev)
+			return
+	elif _road:
+		if act in ["left", "right"]:
+			_road.step(1 if act == "right" else -1)
+		elif act in ["back", "ok"]:
+			_back.call()
+		return
+	if act == "back":
+		if _back.is_valid():
+			_back.call()
+		return
+	var root: Control = _pause if _pause else _screen
+	var f := get_viewport().gui_get_focus_owner()
+	if not f or not root.is_ancestor_of(f):
+		f = root.find_next_valid_focus()
+		if f:
+			f.grab_focus()
+		return
+	if act in ["ok", "start"]:
+		if f is Button:
+			Sfx.play("clang", -16.0)
+			f.pressed.emit()
+			return
+		act = "down" # a choice is already made: on to the next row
+	if f is Strip and act in ["left", "right"]:
+		f.step(1 if act == "right" else -1)
+		return
+	var to := _next_to(root, f, act)
+	if to:
+		to.grab_focus()
+		Sfx.play("clink", -16.0)
+
+
+## The next thing in that direction: along the same row, or in the row above or below
+## (coming from a row of pictures, its first button).
+func _next_to(root: Control, f: Control, act: String) -> Control:
+	var way: Vector2 = {"left": Vector2.LEFT, "right": Vector2.RIGHT, "up": Vector2.UP, "down": Vector2.DOWN}.get(act, Vector2.ZERO)
+	var from := f.get_global_rect().get_center()
+	var best: Control = null
+	var best_far := INF
+	for c: Control in root.find_children("*", "Control", true, false):
+		if c == f or c.focus_mode != Control.FOCUS_ALL or not c.is_visible_in_tree() or not (c is BaseButton or c is Strip):
+			continue
+		var to := c.get_global_rect().get_center() - from
+		var ahead := to.dot(way)
+		if ahead < 30.0 or (way.y == 0.0 and absf(to.y) > 40.0):
+			continue
+		var aside := c.global_position.x if f is Strip else absf(to.x)
+		var far := ahead if way.y == 0.0 else ahead * 100.0 + aside
+		if far < best_far:
+			best_far = far
+			best = c
+	return best
+
+
+## In menus the left stick works like the D-pad: one step per push, then repeating.
+func _stick_steps(dt: float) -> void:
+	if Game.phase == "fight" and not _pause:
+		return
+	for id in _sticks:
+		var v := Dev.move("pad%d" % id)
+		var way := -1
+		if v.length() > 0.55:
+			if absf(v.x) > absf(v.y):
+				way = JOY_BUTTON_DPAD_RIGHT if v.x > 0.0 else JOY_BUTTON_DPAD_LEFT
+			else:
+				way = JOY_BUTTON_DPAD_DOWN if v.y > 0.0 else JOY_BUTTON_DPAD_UP
+		var held: Array = _sticks[id]
+		held[1] -= dt
+		if way == held[0] and (way < 0 or held[1] > 0.0):
+			continue
+		held[1] = 0.13 if way == held[0] else 0.4
+		held[0] = way
+		for down in ([true, false] if way >= 0 else []):
+			var e := InputEventJoypadButton.new()
+			e.device = id
+			e.button_index = way
+			e.pressed = down
+			Input.parse_input_event(e)
 
 
 func _unhandled_input(e: InputEvent) -> void:
@@ -338,20 +526,10 @@ func _unhandled_input(e: InputEvent) -> void:
 			_resume()
 		else:
 			_show_pause()
-	elif Game.phase == "lobby":
-		if n and n[1] == "ok":
-			if Game.my_slots().any(func(s): return s.dev == n[0]):
-				Game.remove_player(n[0])
-			else:
-				Game.add_player(n[0])
-		elif (n and n[1] == "start") or (e is InputEventKey and e.pressed and not e.echo and e.keycode in [KEY_ENTER, KEY_KP_ENTER]):
-			Game.begin()
-		elif esc:
-			Game.leave()
-	elif Game.phase == "menu" and _screen and _screen.find_children("*", "Road", true, false) and (esc or (n and n[1] == "back")):
-		_back_to_menu()
-	elif Game.phase == "craft" and esc:
+	elif esc and Game.phase in ["lobby", "craft"]:
 		Game.leave()
+	elif esc and _back.is_valid():
+		_back.call()
 
 
 func _show_pause() -> void:
@@ -363,27 +541,27 @@ func _show_pause() -> void:
 	p.add_theme_stylebox_override("panel", Ui.panel(Color("8a6a45")))
 	_pause.add_child(p)
 	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 12)
 	p.add_child(v)
-	var b := Ui.button("Keep fighting", _resume)
-	v.add_child(b)
-	v.add_child(Ui.label("This arena is number %d" % Game.arena_seed, 18, Color("c9b79a")))
+	_back = _resume
+	v.add_child(Ui.label("Pause", 34, Color("ffd75e")))
+	var h := Ui.row()
+	v.add_child(h)
+	var b := Ui.card("Keep fighting", "fight", _resume)
+	h.add_child(b)
+	var other := func(title: String, icon: String, fill: Callable):
+		h.add_child(Ui.card(title, icon, func():
+			for c in v.get_children():
+				v.remove_child(c) # not free(): one of them is the button being pressed
+				c.queue_free()
+			fill.call(v, func():
+				_pause.queue_free()
+				_pause = null
+				_show_pause())))
 	if Game.is_host():
-		var keep := Ui.button("", func(): pass)
-		var show_it := func(): keep.text = "Next round: " + ("this arena again" if Game.fixed_seed == Game.arena_seed else "a new arena")
-		show_it.call()
-		keep.pressed.connect(func():
-			Game.fixed_seed = -1 if Game.fixed_seed == Game.arena_seed else Game.arena_seed
-			show_it.call())
-		v.add_child(keep)
-		v.add_child(_weather_button())
-		v.add_child(_bot_button())
-	v.add_child(Ui.button("Settings", func():
-		for c in v.get_children():
-			c.queue_free()
-		_fill_settings(v, func():
-			_pause.queue_free()
-			_show_pause())))
-	v.add_child(Ui.button("Leave the game", func(): Game.leave()))
+		other.call("Next round", "host", _fill_next_round)
+	other.call("Settings", "settings", _fill_settings)
+	h.add_child(Ui.card("Leave", "quit", func(): Game.leave()))
 	b.grab_focus()
 	if not Game.online:
 		get_tree().paused = true
@@ -393,9 +571,22 @@ func _show_pause() -> void:
 		_screen.process_mode = Node.PROCESS_MODE_PAUSABLE
 
 
+## What the host can change during a fight, for the round after it.
+func _fill_next_round(v: VBoxContainer, back: Callable) -> void:
+	_back = back
+	v.add_child(Ui.label("Next round", 34, Color("ffd75e")))
+	var first := _weather_row(v)
+	_level_row(v)
+	_pick_row(v, "Arena", [{"icon": Icons.of("dice"), "name": "A new one"}, {"icon": Icons.of("same_arena"), "name": "This again", "note": "number %d" % Game.arena_seed}],
+		int(Game.fixed_seed == Game.arena_seed), func(i): Game.fixed_seed = Game.arena_seed if i == 1 else -1)
+	v.add_child(_centred(Ui.card("Back", "return", back, Vector2(130, 130))))
+	first.grab_focus()
+
+
 func _resume() -> void:
 	if not _pause:
 		return
+	_back = Callable()
 	_pause.queue_free()
 	_pause = null
 	get_tree().paused = false
@@ -403,7 +594,8 @@ func _resume() -> void:
 		TabletMouse.capture(true)
 
 
-func _process(_dt: float) -> void:
+func _process(dt: float) -> void:
+	_stick_steps(dt)
 	if _hosts_box and is_instance_valid(_hosts_box) and not Game.online:
 		var now := Time.get_ticks_msec()
 		var hosts := Game.found_hosts.keys().filter(func(ip): return now - Game.found_hosts[ip] < 4000)
@@ -412,4 +604,7 @@ func _process(_dt: float) -> void:
 			for c in _hosts_box.get_children():
 				c.queue_free()
 			for ip in hosts:
-				_hosts_box.add_child(Ui.button("Join game at " + ip, _join.bind(ip)))
+				var b := Ui.card(ip, "host", _join.bind(ip))
+				_hosts_box.add_child(b)
+				if ip == hosts[0] and not get_viewport().gui_get_focus_owner() is LineEdit:
+					b.grab_focus()

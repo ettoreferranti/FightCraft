@@ -823,7 +823,7 @@ func _set_pose(state: int, t: float, heavy: bool, speed: float, grounded: bool, 
 			_arm_r.rotation_degrees.z = 9 + 45 * f
 	if state != Fighter.BLOCK:
 		_grip.rotation_degrees.z = 0
-	if Gear.part(loadout, "head").has("two_hands") and loadout.offhand == 0 and not st.chain and state in [Fighter.IDLE, Fighter.ATTACK]:
+	if (Gear.part(loadout, "head").has("two_hands") or (state == Fighter.ATTACK and dir == Fighter.PLUNGE)) and loadout.offhand == 0 and not st.chain and state in [Fighter.IDLE, Fighter.ATTACK]:
 		_arm_r.rotation_degrees.z = -22 # both hands on the grip
 		_arm_l.rotation_degrees = Vector3(_arm_r.rotation_degrees.x - 6, 0, 34)
 		_reach[1] = _reach[0]
@@ -951,6 +951,16 @@ func _pose_attack(t: float, heavy: bool, pitch: float, dir: int, slide: bool) ->
 			_body.rotation_degrees.x = lerpf(lerpf(0, 16, a), -30 * big, b) * (1 - c)
 			_aim_weapon(lerpf(lerpf(lerpf(38, 175, a), 35, b), 38, c), lerpf(lerpf(lerpf(55, 150, a), -35, b), 55, c))
 			_arm_l.rotation_degrees.x = lerpf(lerpf(30, 150 if heavy else 60, a), 30, b)
+		Fighter.PLUNGE: # raised high while falling, then driven into whatever is below
+			var low := -rad_to_deg(asin(clampf(0.95 / maxf(st.tip, 0.95), 0.0, 1.0))) # do not dig into the ground
+			var down := lerpf(-88.0, low, _planted)
+			var stab: bool = loadout.head in [0, 1, 5, 8] and not st.chain # points stab, heavy heads smash
+			_body.rotation_degrees.x = lerpf(lerpf(0, 14, a), -42 * big, b) * (1 - c)
+			_reach[0] = lerpf(lerpf(0.5, 0.42, a), ARM, b)
+			_aim_weapon(lerpf(lerpf(lerpf(38, 150 if stab else 175, a), 48, b), 38, c),
+				lerpf(lerpf(lerpf(55, -80 if stab else 140, a), down, b), 55, c))
+			_arm_l.rotation_degrees = Vector3(lerpf(lerpf(30, 140, a), 30, b), 0, lerpf(-30, -12, b))
+			_head.rotation_degrees.x = -28 * a * (1 - c) # eyes on whoever is below
 		Fighter.RISE:
 			_body.rotation_degrees.x = lerpf(lerpf(0, -30, a), 18, b) * (1 - c)
 			_body.rotation_degrees.y = lerpf(lerpf(0, -40, a), 20, b) * (1 - c)

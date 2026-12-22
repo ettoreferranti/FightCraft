@@ -103,6 +103,12 @@ func _physics_process(dt: float) -> void:
 
 # --- rules (host only) ------------------------------------------------------------
 
+## Can a weapon driven straight down reach this fighter?
+func below(a: Fighter, f: Fighter) -> bool:
+	var to := f.global_position - a.global_position
+	return Vector2(to.x, to.z).length() < 1.0 + a.st.reach * 0.25 and to.y < 1.0 and to.y > -(a.st.tip + 1.1)
+
+
 func melee(a: Fighter, done: Array, first: bool) -> void:
 	var fwd := a.forward()
 	var mods := a.strike_mods()
@@ -111,9 +117,12 @@ func melee(a: Fighter, done: Array, first: bool) -> void:
 			continue
 		var to := f.global_position - a.global_position
 		var flat := Vector3(to.x, 0, to.z)
-		if flat.length() > a.st.reach + mods[2] + 0.45 or to.y > 1.9 or to.y < -2.6:
+		if a.dir == Fighter.PLUNGE:
+			if not below(a, f):
+				continue
+		elif flat.length() > a.st.reach + mods[2] + 0.45 or to.y > 1.9 or to.y < -2.6:
 			continue
-		if flat.length() > 0.5 and rad_to_deg(fwd.angle_to(flat)) > a.st.arc * mods[1] * 0.5 + 10.0:
+		if a.dir != Fighter.PLUNGE and flat.length() > 0.5 and rad_to_deg(fwd.angle_to(flat)) > a.st.arc * mods[1] * 0.5 + 10.0:
 			continue
 		if a._ray(a.center(), f.center(), Fighter.WORLD):
 			continue
@@ -130,7 +139,10 @@ func melee(a: Fighter, done: Array, first: bool) -> void:
 	q.exclude = [a.get_rid()]
 	var seen := {}
 	for d in [0.6, a.st.reach * 0.6, a.st.reach]:
-		q.transform = Transform3D(Basis(), a.center() + fwd * d)
+		var at: Vector3 = a.center() + fwd * d
+		if a.dir == Fighter.PLUNGE:
+			at = a.center() + fwd * 0.5 + Vector3.DOWN * minf(d, 1.2)
+		q.transform = Transform3D(Basis(), at)
 		for hit in get_world_3d().direct_space_state.intersect_shape(q, 12):
 			seen[hit.collider] = true
 	var clinked := false
@@ -505,10 +517,14 @@ func on_event(kind: String, d: Array) -> void:
 				_float_text(f, "+%d" % roundi(d[2]), Color("7dff9a"))
 		"over":
 			over = true
-			Sfx.play("win")
+			var s := Game.slot(d[0])
+			var champion: bool = not s.is_empty() and s.wins + 1 >= Game.WINS_NEEDED
+			var tw := create_tween() # after the sound of the last defeat
+			tw.tween_interval(0.7)
+			tw.tween_callback(Sfx.play.bind("champion" if champion else "win", -3.0))
 			for v in views:
 				if v.fighter:
-					v.message("VICTORY!" if v.fighter.id == d[0] else "DEFEATED", 4.0)
+					v.message(("CHAMPION!" if champion else "VICTORY!") if v.fighter.id == d[0] else "DEFEATED", 4.0)
 				else:
 					v.message("ROUND OVER", 4.0)
 
@@ -519,6 +535,8 @@ func _show_hit(d: Array) -> void:
 		return
 	var blocked: bool = d[2] == "block"
 	Sfx.play("clang" if blocked else "hit", -6.0 if blocked else 0.0)
+	if d[2] == "kill":
+		Sfx.play("defeat", -2.0)
 	var by: Fighter = fighters.get(d[4])
 	f.rig.hold(0.025) # a split-second freeze gives the blow weight
 	var push := (f.global_position - by.global_position).slide(Vector3.UP).normalized() if by else f.forward() * -1.0

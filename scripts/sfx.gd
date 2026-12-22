@@ -30,6 +30,11 @@ func _ready() -> void:
 	_make("rain", 3.0, 0.5, [], 0.0, 0.55)
 	_sounds.rain.loop_mode = AudioStreamWAV.LOOP_FORWARD
 	_sounds.rain.loop_end = 3 * RATE
+	# a drum, a low bell and a falling phrase for the defeated; a fanfare for the champion
+	_tune("defeat", 1.7, [[0.0, 0.5, 55.0, 1.0], [0.0, 1.6, 98.0, 0.5], [0.05, 0.28, 293.7, 0.45], [0.3, 0.28, 233.1, 0.45], [0.55, 1.1, 146.8, 0.6]])
+	_tune("champion", 3.6, [[0.0, 0.16, 392.0, 0.5], [0.18, 0.16, 392.0, 0.5], [0.36, 0.16, 392.0, 0.5],
+		[0.54, 0.5, 523.3, 0.5], [0.54, 0.5, 329.6, 0.3], [1.08, 0.24, 659.3, 0.5], [1.34, 0.24, 587.3, 0.5],
+		[1.6, 0.24, 659.3, 0.5], [1.86, 1.7, 784.0, 0.5], [1.86, 1.7, 523.3, 0.35], [1.86, 1.7, 659.3, 0.3], [1.86, 1.7, 130.8, 0.45]])
 	_make("go", 0.5, 0.0, [880.0, 1320.0], 6.0, 1.0)
 
 
@@ -53,6 +58,30 @@ func _make(id: String, length: float, noise: float, tones: Array, decay: float, 
 	_sounds[id] = s
 
 
+## A melody on something like a trumpet. Notes: [start, length, pitch, loudness]
+func _tune(id: String, length: float, notes: Array) -> void:
+	var n := int(length * RATE)
+	var mix := PackedFloat32Array()
+	mix.resize(n)
+	for note in notes:
+		var from := int(note[0] * RATE)
+		var count := mini(int(note[1] * RATE), n - from)
+		var turn: float = TAU * note[2] / RATE
+		for i in count:
+			var p := i * turn
+			var left := 1.0 - float(i) / count
+			mix[from + i] += (sin(p) + 0.5 * sin(p * 2.0) + 0.3 * sin(p * 3.0) + 0.15 * sin(p * 4.0)) * note[3] * 0.4 * minf(1.0, i / 400.0) * minf(1.0, left * 5.0) * (0.45 + 0.55 * left)
+	var data := PackedByteArray()
+	data.resize(n * 2)
+	for i in n:
+		data.encode_s16(i * 2, int(clampf(mix[i], -1.0, 1.0) * 30000.0))
+	var s := AudioStreamWAV.new()
+	s.format = AudioStreamWAV.FORMAT_16_BITS
+	s.mix_rate = RATE
+	s.data = data
+	_sounds[id] = s
+
+
 func ambience(id: String) -> void:
 	_background.stop()
 	if id:
@@ -66,5 +95,5 @@ func play(id: String, db := -6.0) -> void:
 	_next = (_next + 1) % _players.size()
 	p.stream = _sounds[id]
 	p.volume_db = db
-	p.pitch_scale = randf_range(0.92, 1.08)
+	p.pitch_scale = 1.0 if id in ["defeat", "champion"] else randf_range(0.92, 1.08)
 	p.play()

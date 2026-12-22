@@ -129,8 +129,3 @@ func _gui_input(e: InputEvent) -> void:
 		elif e.button_index == MOUSE_BUTTON_LEFT: # click on a figure to walk there
 			step(roundi((e.position.x - size.x * 0.5) / (size.y * 0.43)))
 
-
-func _unhandled_input(e: InputEvent) -> void:
-	var n := Dev.nav(e)
-	if n and n[1] in ["left", "right"]:
-		step(1 if n[1] == "right" else -1)

@@ -320,14 +320,19 @@ func _add_slot(peer: int, dev: String, loadout: Dictionary, bot: bool) -> void:
 	_push()
 
 
-func toggle_bot() -> void:
+func more_bots() -> void:
+	if is_host() and phase == "lobby":
+		add_bot()
+
+
+func fewer_bots() -> void:
 	if not is_host() or phase != "lobby":
 		return
-	if slots.size() < MAX_PLAYERS:
-		add_bot()
-	else:
-		slots = slots.filter(func(s): return not s.bot)
-		_push()
+	for i in range(slots.size() - 1, -1, -1):
+		if slots[i].bot:
+			slots.remove_at(i)
+			_push()
+			return
 
 
 func add_bot() -> void:
@@ -511,19 +516,19 @@ func set_blood(on: bool) -> void:
 	_save_settings()
 
 
-func next_sound() -> void:
-	sound = posmod(sound - 1, SOUND.size())
+func set_sound(level: int) -> void:
+	sound = level
 	_apply_sound()
 	_save_settings()
 
 
-func next_bot_level() -> void:
-	bot_level = (bot_level + 1) % Bot.LEVELS.size()
+func set_bot_level(level: int) -> void:
+	bot_level = level
 	_save_settings()
 
 
-func next_mouse() -> void:
-	mouse = (mouse + 1) % MOUSE.size()
+func set_mouse(speed: int) -> void:
+	mouse = speed
 	_save_settings()
 
 

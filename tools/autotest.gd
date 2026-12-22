@@ -15,6 +15,9 @@ extends Node
 ##   wardrobe       every look can be worn, saved and chosen on the workbench
 ##   dressup dir=.. pictures of all hats, hair, clothes and wings (needs a window)
 ##   feel [dir=]    striking where you push, climbing limits, bloody bodies, watching others
+##   padmenu        every menu with nothing but a controller
+##   menus dir=...  pictures of every menu and of all icons (needs a window)
+##   plunge [dir=]  attacks from the air: they wait for the landing and hit below (pictures need a window)
 ##   davide         sprinting, sneaking, blood and falling platforms
 ##   looks dir=...  pictures of sneaking, blood and a falling platform (needs a window)
 ##   moves dir=...  frame-by-frame sheet of each kind of strike (needs a window)
@@ -606,12 +609,12 @@ func _button(starts: String) -> Button:
 func _keys() -> void:
 	_button("Settings").pressed.emit()
 	await _steps(3)
-	for w in ["Sound: normal", "Mouse speed: normal", "Blood: on"]:
-		var b := _button(w)
-		_check(b != null, "settings show " + w)
-		if b:
-			b.pressed.emit()
-	_check(_button("Sound: quiet") and _button("Mouse speed: fast") and _button("Blood: off"), "pressing them changes them")
+	var rows := get_tree().root.find_children("*", "Strip", true, false)
+	_check(rows.size() == 3 and rows[0].at == 2 and rows[1].at == 1 and rows[2].at == 1, "settings show the current choices")
+	rows[0].step(-1)
+	rows[1].step(1)
+	rows[2].step(-1)
+	_check(Game.sound == 1 and Game.mouse == 2 and not Game.blood, "choosing changes them")
 	Game.sound = 2
 	Game.mouse = 1
 	Game.blood = true
@@ -622,7 +625,7 @@ func _keys() -> void:
 	Game.set_blood(true)
 	_button("Back").pressed.emit()
 	await _steps(3)
-	_check(_button("Play on this") != null, "Back returns to the menu")
+	_check(_button("Play here") != null, "Back returns to the menu")
 	Game.start_local()
 	await _steps(5)
 	await _tap(KEY_SPACE)
@@ -1188,6 +1191,77 @@ func _moves() -> void:
 	sheet.save_png(String(_args.dir).path_join("moves.png"))
 
 
+func _plunge() -> void:
+	var names := ["sword", "hammer", "lance", "chain", "katana"]
+	var gears := [Gear.PRESETS[0], Gear.PRESETS[1], Gear.PRESETS[3],
+		{"handle": 1, "head": 4, "material": 2, "extra": 2, "offhand": 0, "armor": 1, "ranged": 0}, Gear.PRESETS[5]]
+	var sheet := Image.create(7 * 240, 5 * 260, false, Image.FORMAT_RGBA8)
+	for g in gears.size():
+		Game.leave()
+		await _steps(2)
+		var fs := await _start(gears[g], Gear.PRESETS[2])
+		var m: Match = Game.match_node
+		for v in m.views:
+			v.dev = ""
+			v.visible = v == m.views[0]
+		var a: Fighter = fs[0]
+		var b: Fighter = fs[1]
+		# a jump at somebody, then a drop from a walkway's height
+		for c in [[Vector3(-16, 0.05, 1.9), "jumping at them"], [Vector3(-16, 4.0, 1.2), "dropping on them"], [Vector3(-16, 4.0, 6.0), "nobody below"]]:
+			_put(b, Vector3(-16, 0.05, 0), 180)
+			_put(a, c[0], 0)
+			b.hp = 100
+			b._streak = 0
+			var drop: bool = c[0].y > 1.0
+			if not drop:
+				await _steps(5)
+				_press(a, Dev.JUMP, Vector2(0, -1))
+			await _steps(4)
+			_press(a, Dev.LIGHT, Vector2(0, -1) if c[0].z < 3.0 else Vector2.ZERO)
+			await _steps(2)
+			var kind := a.dir
+			var high := -1.0
+			for i in 80:
+				await _steps(1)
+				if b.hp < 100 and high < 0.0:
+					high = a.global_position.y
+			if c[0].z > 3.0:
+				_check(kind == Fighter.PLUNGE and b.hp == 100.0 and a.state == Fighter.IDLE, "%s: %s, ends on the ground" % [names[g], c[1]])
+			else:
+				_check(kind == Fighter.PLUNGE and b.hp < 100, "%s: %s takes %.0f, from %.1f m up" % [names[g], c[1], 100 - b.hp, high])
+		_put(a, Vector3(-16, 0.05, 1.5), 0)
+		await _steps(5)
+		_press(a, Dev.LIGHT)
+		await _steps(3)
+		_check(a.dir != Fighter.PLUNGE, "%s: on the ground everything is as before" % names[g])
+		if not _args.has("dir"):
+			continue
+		var cam := Camera3D.new()
+		m.views[0]._view.add_child(cam)
+		cam.fov = 50
+		cam.make_current()
+		m.views[0].set_process(false)
+		await _steps(50)
+		_put(b, Vector3(-16, 0.05, 0), 180)
+		_put(a, Vector3(-16, 3.2, 1.2), 0)
+		await _steps(3)
+		_press(a, Dev.LIGHT, Vector2(0, -1))
+		for c in 7:
+			await _steps(5)
+			var at := Vector3(-16, 1.7, 0.4)
+			cam.look_at_from_position(at + Vector3(-5.2, 0.5, -0.5), at)
+			await get_tree().process_frame
+			await RenderingServer.frame_post_draw
+			var img: Image = m.views[0]._view.get_texture().get_image()
+			img.convert(Image.FORMAT_RGBA8)
+			var h := img.get_height()
+			img = img.get_region(Rect2i(int(img.get_width() * 0.5 - h * 0.46), 0, int(h * 0.92), h))
+			img.resize(240, 260)
+			sheet.blit_rect(img, Rect2i(0, 0, 240, 260), Vector2i(c * 240, g * 260))
+	if _args.has("dir"):
+		sheet.save_png(String(_args.dir).path_join("plunge.png"))
+
+
 ## Keep attacking someone: they must not be stuck. "combo" mode.
 func _combo() -> void:
 	var sword: Dictionary = Gear.PRESETS[0]
@@ -1643,7 +1717,7 @@ func _glory() -> void:
 	while Game.phase == "fight":
 		await get_tree().physics_frame
 	_check(Glory.now() == 73, "losing still earns 10")
-	Game.next_bot_level()
+	Game.set_bot_level(3)
 	Game.bot_level = 0
 	Game.load_settings()
 	_check(Game.bot_level == 3, "the level of the computer fighters is remembered")
@@ -1710,3 +1784,184 @@ func _road() -> void:
 	await _wait(5.0)
 	await _shot("craft")
 	print("  note  workbench needs %.0f" % get_tree().root.find_children("*", "CraftPanel", true, false)[0].get_combined_minimum_size().y)
+
+
+## From the title to a fight and back with nothing but a controller.
+func _padmenu() -> void:
+	var main := get_parent()
+	var focus := func() -> String:
+		var f := get_viewport().gui_get_focus_owner()
+		return f.text if f is Button else ("row %d" % f.at if f is Strip else "nothing")
+	await _steps(3)
+	_check(focus.call() == "Play here", "the menu starts on Play here")
+	await _pad_press(JOY_BUTTON_DPAD_RIGHT)
+	_check(focus.call() == "Host a game", "D-pad right goes on")
+	for push in [1.0, 0.0]: # the stick, held for a moment
+		var e := InputEventJoypadMotion.new()
+		e.device = 7
+		e.axis = JOY_AXIS_LEFT_X
+		e.axis_value = push
+		Input.parse_input_event(e)
+		await _steps(9)
+	_check(focus.call() == "Join a game", "one push of the stick is one step (%s)" % focus.call())
+	await _pad_press(JOY_BUTTON_A)
+	_check(_button("Join") != null and Game.phase == "menu", "A opens Join a game")
+	await _pad_press(JOY_BUTTON_B)
+	_check(_button("Play here") != null, "B goes back")
+	for i in 3:
+		await _pad_press(JOY_BUTTON_DPAD_RIGHT)
+	await _pad_press(JOY_BUTTON_A)
+	_check(main._road != null, "Road to Glory opens")
+	var was: int = main._road.at
+	await _pad_press(JOY_BUTTON_DPAD_LEFT)
+	_check(main._road.at == was - 1, "and can be walked")
+	await _pad_press(JOY_BUTTON_B)
+	for i in 4:
+		await _pad_press(JOY_BUTTON_DPAD_RIGHT)
+	await _pad_press(JOY_BUTTON_A)
+	await _pad_press(JOY_BUTTON_DPAD_DOWN)
+	await _pad_press(JOY_BUTTON_DPAD_RIGHT)
+	_check(Game.mouse == 2, "Settings: down to the mouse speed, right makes it faster")
+	await _pad_press(JOY_BUTTON_DPAD_DOWN)
+	await _pad_press(JOY_BUTTON_DPAD_DOWN)
+	_check(focus.call() == "Back", "down again twice is Back")
+	await _pad_press(JOY_BUTTON_A)
+	await _pad_press(JOY_BUTTON_A)
+	_check(Game.phase == "lobby" and Game.slots.is_empty(), "A on Play here opens the lobby")
+	await _pad_press(JOY_BUTTON_DPAD_UP)
+	_check(focus.call() == "Start", "who has not joined cannot change anything")
+	await _pad_press(JOY_BUTTON_A)
+	_check(Game.slots.size() == 1 and Game.slots[0].dev == "pad7", "A joins")
+	await _pad_press(JOY_BUTTON_DPAD_UP)
+	await _pad_press(JOY_BUTTON_DPAD_RIGHT)
+	_check(Game.bot_level == 2, "up: the computer's level, right: hard")
+	await _pad_press(JOY_BUTTON_DPAD_UP)
+	await _pad_press(JOY_BUTTON_DPAD_RIGHT)
+	_check(Game.fixed_look == "fog", "up again: the weather (%s)" % Game.fixed_look)
+	await _pad_press(JOY_BUTTON_DPAD_DOWN)
+	await _pad_press(JOY_BUTTON_DPAD_DOWN)
+	_check(focus.call() == "Start", "down twice is Start again")
+	await _pad_press(JOY_BUTTON_DPAD_RIGHT)
+	await _pad_press(JOY_BUTTON_A)
+	await _pad_press(JOY_BUTTON_A)
+	_check(Game.slots.size() == 3, "Add computer, twice")
+	await _pad_press(JOY_BUTTON_DPAD_RIGHT)
+	await _pad_press(JOY_BUTTON_A)
+	_check(Game.slots.size() == 2 and Game.slots[1].bot, "Remove one")
+	await _pad_press(JOY_BUTTON_B)
+	_check(Game.slots.size() == 1 and Game.phase == "lobby", "B leaves the fight, not the lobby")
+	await _pad_press(JOY_BUTTON_A)
+	await _pad_press(JOY_BUTTON_START)
+	_check(Game.phase == "craft", "Start begins")
+	var panel: CraftPanel = get_tree().root.find_children("*", "CraftPanel", true, false)[0]
+	await _pad_press(JOY_BUTTON_DPAD_DOWN)
+	await _pad_press(JOY_BUTTON_DPAD_RIGHT)
+	_check(panel._row == 1 and panel.loadout.head == 1, "workbench: down to the weapon head, right to the scimitar")
+	await _pad_press(JOY_BUTTON_DPAD_LEFT)
+	for i in 1:
+		await _pad_press(JOY_BUTTON_DPAD_LEFT)
+	_check(panel.loadout.head == 8, "left from the first choice is the last one, without the bows")
+	await _pad_press(JOY_BUTTON_DPAD_RIGHT)
+	await _pad_press(JOY_BUTTON_A)
+	_check(Game.phase == "fight" and main._backdrop == null, "A is ready, the fight starts and the menu's arena is gone")
+	await _pad_press(JOY_BUTTON_START)
+	_check(main._pause != null and focus.call() == "Keep fighting", "Start pauses")
+	await _pad_press(JOY_BUTTON_DPAD_RIGHT)
+	await _pad_press(JOY_BUTTON_A)
+	await _pad_press(JOY_BUTTON_DPAD_RIGHT)
+	_check(Game.fixed_look == "garden", "Next round: another weather")
+	await _pad_press(JOY_BUTTON_B)
+	_check(main._pause != null and focus.call() == "Keep fighting", "B goes back to the pause menu")
+	await _pad_press(JOY_BUTTON_B)
+	_check(main._pause == null and not get_tree().paused, "and once more to the fight")
+	# the sounds
+	var heard := {}
+	var listen := func():
+		for p in Sfx._players:
+			for id in ["defeat", "champion", "win"]:
+				if p.stream == Sfx._sounds[id]:
+					heard[id] = true
+	var m: Match = Game.match_node
+	m.bots.clear()
+	m.clock = 10.0
+	await _steps(2)
+	var fs: Array = m.fighters.values()
+	Game.slots[0].wins = 2
+	fs[1].hp = 1.0
+	m.strike(fs[0], fs[1], 60.0, fs[0].global_position, 1.0)
+	listen.call()
+	_check(heard.has("defeat"), "defeating somebody has its own sound")
+	for i in 70:
+		await _steps(1)
+		listen.call()
+	_check(heard.has("champion") and not heard.has("win"), "the third win plays the fanfare")
+
+
+## Pictures of every menu: "menus dir=..." (needs a window).
+func _menus() -> void:
+	Glory.total = 330
+	var main := get_parent()
+	main._back_to_menu()
+	await _wait(3.5)
+	await _shot("menu")
+	main._settings_page()
+	await _wait(0.6)
+	await _shot("settings")
+	main._back_to_menu()
+	main._join_page()
+	Game.found_hosts["192.168.1.23"] = Time.get_ticks_msec()
+	await _wait(0.6)
+	await _shot("join")
+	main._back.call()
+	Game.start_local()
+	Game._req_add("kbm", Gear.PRESETS[0])
+	Game._req_add("keys", Gear.PRESETS[1])
+	Game.add_bot()
+	await _wait(0.8)
+	await _shot("lobby")
+	Game.begin()
+	await _wait(1.0)
+	var panels := get_tree().root.find_children("*", "CraftPanel", true, false)
+	panels[0]._row = 1
+	panels[0]._refresh()
+	panels[1]._open(1)
+	panels[1]._row = 1
+	panels[1]._refresh()
+	await _wait(1.0)
+	await _shot("craft")
+	for s in Game.slots.duplicate():
+		Game._req_loadout(s.id, s.loadout, true)
+	await _wait(0.5)
+	main._show_pause()
+	await _wait(0.5)
+	await _shot("pause")
+	_button("Next round").pressed.emit()
+	await _wait(1.0)
+	await _shot("next_round")
+	main._resume()
+	# every picture on one sheet
+	var keys := []
+	for row in Gear.SLOTS:
+		for i in Gear.PARTS[row].size():
+			if not Gear.PARTS[row][i].has("side"):
+				keys.append("%s:%d" % [row, i])
+	for row in Wardrobe.ROWS:
+		for i in Wardrobe.OPTIONS[row].size():
+			keys.append("%s:%d" % [row, i])
+	for i in 4:
+		keys.append("bot:%d" % i)
+	for l in Looks.ALL:
+		keys.append("weather:" + l)
+	keys.append_array(["fight", "host", "join", "road", "settings", "quit", "return", "more", "less", "dice", "sound0", "sound1", "sound2", "mouse2", "blood0", "blood1"])
+	for k in keys:
+		Icons.of(k)
+	while Icons.waiting():
+		await _wait(0.1)
+	await _wait(0.2)
+	var sheet := Image.create(16 * 110, ceili(keys.size() / 16.0) * 110, false, Image.FORMAT_RGBA8)
+	sheet.fill(Color("3a2c20"))
+	for i in keys.size():
+		var img: Image = Icons.of(keys[i]).get_image()
+		img.resize(106, 106)
+		sheet.blend_rect(img, Rect2i(0, 0, 106, 106), Vector2i(i % 16, i / 16) * 110)
+	sheet.save_png(String(_args.dir).path_join("icons.png"))

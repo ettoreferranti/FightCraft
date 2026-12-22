@@ -2,15 +2,18 @@ class_name CraftPanel
 extends PanelContainer
 ## One player's workbench: pick parts and looks, see the result, press ready.
 
-const BARS := [["Damage", "damage", 32.0], ["Reach", "reach", 3.8], ["Attack speed", "", 1.0],
-	["Wall smashing", "structure", 110.0], ["Move speed", "speed", 6.2], ["Armour", "def", 0.42], ["Blocking", "block", 0.94]]
+const BARS := [["Damage", "damage", 32.0], ["Attack speed", "", 1.0], ["Armour", "def", 0.42], ["Move speed", "speed", 6.2]]
 
 var slot_id := 0
 var dev := ""
 var loadout := {}
 var ready_now := false
 var _row := 0
-var _rows: Array = [] # every row of both pages: {page, kind, key, box, name, value}
+var _rows: Array = [] # everything that can be chosen, on both pages: {page, kind, key, name}
+var _kinds: Strip # what to change, top to bottom
+var _choices: Strip # what it can be, left to right
+var _choices_of := -1 # the row _choices shows
+var _built := 0 # what the figure wears
 var _page := 0 # 0 gear, 1 looks
 var _tabs: Array = []
 var _cam: Camera3D
@@ -67,10 +70,23 @@ func setup(slot: Dictionary) -> void:
 
 	var box := SubViewportContainer.new()
 	box.stretch = true
+	box.size_flags_horizontal = SIZE_EXPAND_FILL
+	box.mouse_filter = MOUSE_FILTER_IGNORE
 	box.custom_minimum_size.y = 150
 	box.size_flags_vertical = SIZE_EXPAND_FILL
-	box.mouse_filter = MOUSE_FILTER_IGNORE
-	v.add_child(box)
+	var middle := HBoxContainer.new() # what to change on the left, everything about it on the right
+	middle.size_flags_vertical = SIZE_EXPAND_FILL
+	v.add_child(middle)
+	_kinds = Strip.new().setup([], 0, Vector2(88, 71), true)
+	_kinds.picked.connect(func(i):
+		_row = i
+		_refresh())
+	middle.add_child(_kinds)
+	var right := VBoxContainer.new()
+	right.size_flags_horizontal = SIZE_EXPAND_FILL
+	right.add_theme_constant_override("separation", 5)
+	middle.add_child(right)
+	right.add_child(box)
 	var vp := SubViewport.new()
 	vp.own_world_3d = true
 	vp.transparent_bg = true
@@ -98,17 +114,21 @@ func setup(slot: Dictionary) -> void:
 	vp.add_child(_rig)
 
 	for s in Gear.SLOTS:
-		_add_row(v, 0, "gear", s, Gear.SLOT_NAMES[s])
-	_add_row(v, 1, "random", "", "Surprise me")
+		_rows.append({"page": 0, "kind": "gear", "key": s, "name": Gear.SLOT_NAMES[s]})
+	_rows.append({"page": 1, "kind": "random", "key": "", "name": "Surprise me"})
 	for r in Wardrobe.ROWS:
-		_add_row(v, 1, "look", r, Wardrobe.ROW_NAMES[r])
+		_rows.append({"page": 1, "kind": "look", "key": r, "name": Wardrobe.ROW_NAMES[r]})
+	_choices = Strip.new().setup([], 0, Vector2(112, 124))
+	_choices.lit = true
+	_choices.picked.connect(_choose)
+	right.add_child(_choices)
 	_desc.add_theme_color_override("font_color", Color("e8d9a8"))
 	_desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(_desc)
+	right.add_child(_desc)
 	var grid := GridContainer.new()
 	grid.columns = 4
 	grid.add_theme_constant_override("h_separation", 12)
-	v.add_child(grid)
+	right.add_child(grid)
 	_grid = grid
 	for b in BARS:
 		var l := Label.new()
@@ -126,7 +146,7 @@ func setup(slot: Dictionary) -> void:
 		_bars.append(p)
 	_money.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_money.add_theme_font_size_override("font_size", 20)
-	v.add_child(_money)
+	right.add_child(_money)
 	_ready_btn.focus_mode = FOCUS_NONE
 	_ready_btn.custom_minimum_size.y = 42
 	_ready_btn.pressed.connect(_toggle_ready)
@@ -134,41 +154,29 @@ func setup(slot: Dictionary) -> void:
 	_refresh()
 
 
-func _add_row(v: Control, page: int, kind: String, key: String, title: String) -> void:
-	var h := HBoxContainer.new()
-	var name_l := Label.new()
-	name_l.text = title
-	name_l.custom_minimum_size.x = 130
-	var value := Label.new()
-	value.size_flags_horizontal = SIZE_EXPAND_FILL
-	value.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	var row := {"page": page, "kind": kind, "key": key, "box": h, "name": name_l, "value": value}
-	h.add_child(name_l)
-	h.add_child(_arrow("<", row, -1))
-	h.add_child(value)
-	h.add_child(_arrow(">", row, 1))
-	v.add_child(h)
-	_rows.append(row)
-
-
 func _shown() -> Array:
 	return _rows.filter(func(r): return r.page == _page)
 
 
-func _arrow(text: String, row: Dictionary, step: int) -> Button:
-	var b := Button.new()
-	b.text = text
-	b.focus_mode = FOCUS_NONE
-	b.custom_minimum_size.x = 40
-	b.add_theme_font_size_override("font_size", 13)
-	for state in ["normal", "hover", "pressed"]: # slim, so that everything fits on the screen
-		var s: StyleBox = Ui.theme().get_stylebox(state, "Button")
-		s.set_content_margin_all(3 if row.page == 1 else 5)
-		b.add_theme_stylebox_override(state, s)
-	b.pressed.connect(func():
-		_row = _shown().find(row)
-		_change(step))
-	return b
+## Which choices a row offers. Bows are chosen as side weapons, not as weapon heads.
+func _options(row: Dictionary) -> Array:
+	if row.kind == "random":
+		return [0]
+	var all: Array = Gear.PARTS[row.key] if row.kind == "gear" else Wardrobe.OPTIONS[row.key]
+	return range(all.size()).filter(func(i): return not all[i].has("side"))
+
+
+func _card(row: Dictionary, i: int) -> Dictionary:
+	if row.kind == "random":
+		return {"icon": Icons.of("dice"), "name": "A new you"}
+	var c := {"icon": Icons.of("%s:%d" % [row.key, i])}
+	c.name = (Gear.PARTS if row.kind == "gear" else Wardrobe.OPTIONS)[row.key][i].name
+	c.locked = not Glory.is_open(row.key, i)
+	if c.locked:
+		c.note = "at %d glory" % Glory.needed(Glory.step_of(row.key, i))
+	elif row.kind == "gear":
+		c.note = "%d gold" % Gear.PARTS[row.key][i].cost
+	return c
 
 
 func _unhandled_input(e: InputEvent) -> void:
@@ -197,20 +205,19 @@ func _open(page: int) -> void:
 
 
 func _change(step: int) -> void:
+	if not ready_now:
+		_choices.step(step)
+
+
+func _choose(at: int) -> void:
 	if ready_now:
-		return
-	var row: Dictionary = _shown()[_row]
-	if row.kind != "gear":
-		match row.kind:
-			"random": loadout.look = Wardrobe.random(true)
-			"look": loadout.look[row.key] = posmod(loadout.look[row.key] + step, Wardrobe.OPTIONS[row.key].size())
-		Sfx.play("clink", -14.0)
 		_refresh()
 		return
-	var s: String = row.key
-	loadout[s] = posmod(loadout[s] + step, Gear.PARTS[s].size())
-	while Gear.part(loadout, s).has("side"): # bows are chosen as side weapons
-		loadout[s] = posmod(loadout[s] + step, Gear.PARTS[s].size())
+	var row: Dictionary = _shown()[_row]
+	match row.kind:
+		"random": loadout.look = Wardrobe.random(true)
+		"look": loadout.look[row.key] = _options(row)[at]
+		"gear": loadout[row.key] = _options(row)[at]
 	Sfx.play("clink", -14.0)
 	_refresh()
 
@@ -228,14 +235,10 @@ func _toggle_ready() -> void:
 
 
 func _refresh() -> void:
-	_rig.setup(loadout, Game.COLORS[Game.slot(slot_id).color])
+	if _built != loadout.hash():
+		_built = loadout.hash()
+		_rig.setup(loadout, Game.COLORS[Game.slot(slot_id).color])
 	var st := Gear.stats(loadout)
-	for r in _rows:
-		r.box.visible = r.page == _page
-		match r.kind:
-			"random": r.value.text = "?"
-			"gear": r.value.text = "%s  (%d)" % [Gear.part(loadout, r.key).name, Gear.part(loadout, r.key).cost]
-			"look": r.value.text = Wardrobe.pick(loadout.look, r.key).name
 	for i in 2: # the open tab is bright and touches the line below it
 		var open := i == _page
 		for state in ["normal", "hover", "pressed"]:
@@ -246,16 +249,24 @@ func _refresh() -> void:
 			_tabs[i].add_theme_stylebox_override(state, s)
 			_tabs[i].add_theme_color_override("font_%scolor" % ("" if state == "normal" else state + "_"), Color("2a1c10") if open else Color("b5a48a"))
 	var shown := _shown()
-	for i in shown.size():
-		var c := Color("ffd75e") if i == _row else Color.WHITE
-		if shown[i].kind != "random" and not _open_at(shown[i]):
-			shown[i].value.text += "   LOCKED"
-			c = Color("d98f5a") if i == _row else Color("8d837a")
-		shown[i].name.add_theme_color_override("font_color", c)
-		shown[i].value.add_theme_color_override("font_color", c)
 	var at: Dictionary = shown[_row]
+	var kinds := shown.map(func(r):
+		var c := _card(r, 0 if r.kind == "random" else _chosen(r))
+		return {"icon": c.icon, "name": r.name, "locked": c.get("locked", false)})
+	if _kinds.cards.size() != kinds.size() or _choices_of < 0:
+		_kinds.show_cards(kinds, _row)
+	_kinds.cards = kinds
+	_kinds.at = _row
+	_kinds.queue_redraw()
+	var options := _options(at)
+	var chosen := 0 if at.kind == "random" else options.find(_chosen(at))
+	if _choices_of != _rows.find(at):
+		_choices_of = _rows.find(at)
+		_choices.show_cards(options.map(func(i): return _card(at, i)), chosen)
+	_choices.at = chosen
+	_choices.queue_redraw()
 	match at.kind:
-		"random": _desc.text = "Left or right: a completely new you"
+		"random": _desc.text = "Left or right: somebody completely different"
 		"gear": _desc.text = Gear.part(loadout, at.key).desc
 		"look": _desc.text = Wardrobe.pick(loadout.look, at.key).get("desc", "Only looks, nobody fights better or worse")
 	if at.kind != "random" and not _open_at(at):
@@ -263,8 +274,6 @@ func _refresh() -> void:
 	_grid.visible = _page == 0
 	for i in BARS.size():
 		var value: float = 0.42 / (st.windup + st.active + st.recover) if BARS[i][1] == "" else st[BARS[i][1]] / BARS[i][2]
-		if BARS[i][1] == "reach" and st.ranged > 0.0:
-			value = 1.0
 		_bars[i].value = clampf(value, 0.02, 1.0)
 	_money.visible = _page == 0 or Gear.cost(loadout) > Gear.BUDGET
 	var left := Gear.BUDGET - Gear.cost(loadout)
@@ -290,6 +299,7 @@ func _process(dt: float) -> void:
 	var at: String = _shown()[_row].key if _page == 1 else ""
 	var ease_in := 1.0 - exp(-dt * 7.0)
 	_face_near = lerpf(_face_near, 1.0 if at in Wardrobe.FACE_ROWS else 0.0, ease_in)
+	_rig._grip.visible = _face_near < 0.3 # no hammer in front of the hat
 	_turn = lerpf(_turn, PI if at == "back" else 0.0, ease_in)
 	_cam.position = Vector3(0, 1.25, -4.1).lerp(Vector3(0, 1.72, -2.1), _face_near)
 	_rig.rotation.y = _turn + sin(Time.get_ticks_msec() * 0.0007) * 0.9

@@ -10,8 +10,8 @@ You need [Godot 4.8](https://godotengine.org/download) (free).
 - **Mac:** double-click `play.command` (expects Godot in Applications).
 - **Linux / Windows:** open the folder in Godot and press Play, or run `godot --path .`
 
-Choose **Play on this computer** for split screen. Each player presses their join
-button, then Enter starts. If you are alone, a computer fighter joins you.
+Choose **Play here** for split screen. Each player presses their join button, then Enter (or
+**Start**) begins. If you are alone, a computer fighter joins you.
 
 - **iPad:** sign in to Xcode with an Apple ID, plug in the iPad, trust the Mac and turn on
   Developer Mode, then run `tools/ipad.sh`. With a free Apple ID, repeat every 7 days.
@@ -21,7 +21,9 @@ button, then Enter starts. If you are alone, a computer fighter joins you.
 
 | | Keyboard + mouse | Arrow keys | Controller (Xbox names) |
 |---|---|---|---|
-| Join / ready | Space | N | A |
+| Menus: move | WASD | Arrows | Left stick or D-pad |
+| Join / choose / ready | Space | N | A |
+| Leave / back | E | M | B |
 | Move | WASD | Arrows | Left stick |
 | Sprint (uses stamina) | Double-tap W | Double-tap Up | LT (hold), or push forward twice |
 | Sneak (hold) | C | K | LB |
@@ -43,7 +45,7 @@ Keys are named by their position on a US keyboard.
 
 ### Network game
 
-One computer picks **Host a network game**, the others **Join a network game**. Games
+One computer picks **Host a game**, the others **Join a game**. Games
 on the same network are listed by themselves; otherwise type the address shown on the
 host's screen. Up to 4 fighters, and split-screen players can join too.
 All computers need the same version of the game.
@@ -66,6 +68,8 @@ From a terminal: `godot --path . -- seed=1234 weather=garden`
 You have 100 gold per round for a handle, weapon head, material, extra, shield, armour and a
 side weapon.
 Damage, reach, speed and weight follow from the parts. First to 3 round wins is the champion.
+
+At the workbench, up and down pick what to change, left and right what it becomes.
 
 **Your fighter** is the workbench's second tab: press Q (arrow keys player: L,
 controller: LB or RB) or click it. Pick a skin tone,
@@ -107,7 +111,8 @@ Hard and legendary ones see your blows coming, and are worth 1.5 and 2 times the
   crossbow (3 bolts). Press the switch button to take it, attack to shoot, and switch again to put
   it away (even while it reloads). When you run out you switch back by yourself. Walk over your own
   arrows and knives that missed to pick them up.
-- Hits from behind, and hits while falling, do extra damage.
+- Attack in the air (jumping, or dropping off something) and you hold the weapon high, then drive
+  it straight down into whoever is below. Hits from the air and from behind do extra damage.
 - Beating someone gives you all your stamina back, and they drop a glowing green flask that
   heals 50. Anyone can grab it by walking over it, so with three or more players, hurry.
 - Dead, with others still fighting? You watch one of them; the attack button shows the next.
@@ -134,6 +139,8 @@ Hard and legendary ones see your blows coming, and are worth 1.5 and 2 times the
 - [x] Make your own fighter: skin tone, clothes, body, hair, funny hats
 - [x] Road to Glory: unlock gear and looks by fighting (Davide)
 - [x] Difficulty of the computer fighters
+- [x] Menus with pictures, a moving arena behind them, and full controller support (Davide)
+- [x] Sounds for defeating somebody and for the champion; striking downwards from the air (Davide)
 - [x] Real running with both feet off the ground (Davide)
 - [x] Controllers (tried on the Mac), striking where you push the stick
 - [x] iPad version with keyboard
@@ -160,6 +167,7 @@ play uses the same path.
 | `looks.gd` | Weather, garden and Christmas pieces |
 | `player_view.gd`, `dev.gd` | Camera and HUD; input devices |
 | `main.gd`, `craft_panel.gd`, `ui.gd` | Menus and workbench |
+| `strip.gd`, `icons.gd`, `backdrop.gd` | Rows of pictures; taking those pictures of the models; the arena behind the menus |
 | `bot.gd` | Computer fighters |
 | `tablet_mouse.gd`, `tools/ipad_mouse.swift` | Mouse support on iPad |
 
