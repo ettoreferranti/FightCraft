@@ -169,6 +169,10 @@ static func fire_pit(n: Node3D, r: float, lit: bool) -> void:
 	if not lit:
 		n.add_child(_smoke())
 		return
+	campfire(n, r)
+
+
+static func campfire(n: Node3D, r: float) -> void:
 	var f := flames(r * 0.75)
 	f.position.y = 0.15
 	n.add_child(f)
@@ -332,6 +336,33 @@ static func cherry_tree(n: Node3D, rng: RandomNumberGenerator) -> void:
 		Gear.add(n, Gear.ball(rng.randf_range(1.0, 1.3)), Vector3(0, rng.randf_range(2.7, 3.2), 0) + out * 1.7, pinks[i % 3])
 		Gear.add(n, Gear.ball(rng.randf_range(0.6, 0.8)), Vector3(0, rng.randf_range(2.4, 3.6), 0) + out.rotated(Vector3.UP, 0.6) * 2.3, pinks[(i + 1) % 3])
 	Gear.add(n, Gear.ball(1.5), Vector3(0, 3.8, 0), pinks[1])
+
+
+## Shaken out of a cherry tree for `time` seconds.
+static func petal_shower(time: float) -> CPUParticles3D:
+	var p := CPUParticles3D.new()
+	p.amount = 160
+	p.lifetime = 2.4
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	p.emission_sphere_radius = 2.2
+	p.direction = Vector3.DOWN
+	p.spread = 50
+	p.gravity = Vector3(0, -1.2, 0)
+	p.initial_velocity_min = 0.4
+	p.initial_velocity_max = 1.6
+	p.angular_velocity_min = -300
+	p.angular_velocity_max = 300
+	p.angle_max = 360
+	p.particle_flag_rotate_y = true
+	p.mesh = Gear.box(0.15, 0.1, 0.015)
+	p.mesh.material = glow(Color("ffb4cc"))
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var tw := p.create_tween()
+	tw.tween_interval(time)
+	tw.tween_property(p, "emitting", false, 0.0)
+	tw.tween_interval(3.0)
+	tw.tween_callback(p.queue_free)
+	return p
 
 
 static func fallen_petals(n: Node3D, floor_y: float) -> void:

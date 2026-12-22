@@ -9,6 +9,7 @@ const FROZEN := ["snow", "christmas"] # weather with frozen lakes
 const STAKES := Vector2(3.6, 0.75) # half the size of a row along a wall
 const BARRICADE := Vector2(2.4, 0.75)
 const FIRE := Vector2(0.8, 0.8)
+const TOPPLE := 0.45 # seconds a lantern takes to fall over
 const MELTED := 1.5 # around a fire there is no ice
 const BULBS := [Color("ff3b30"), Color("ffd02e"), Color("35d65a"), Color("3fa2ff"), Color("ff6ad5")]
 
@@ -22,6 +23,8 @@ var blocks: Array = [] # {node, hp, min, above, col}
 var props: Array[Prop] = []
 var decks: Array = [] # platforms held up by poles: {node, size, down}
 var zones: Array = [] # ground that does something: {kind, frame, half, round, ...}
+var trees: Array[Node3D] = []
+var lanterns: Array = [] # {node, down}
 var _stains: Array = []
 var _rng := RandomNumberGenerator.new()
 var _frame := Transform3D.IDENTITY # where the piece being built stands
@@ -342,6 +345,7 @@ func _hidden_box(pos: Vector3, size: Vector3, kind := "wood") -> StaticBody3D:
 func _tree(y: float) -> void:
 	var b := _hidden_box(Vector3(0, y + 1.5, 0), Vector3(0.6, 3.0, 0.6))
 	Looks.cherry_tree(b, _rng)
+	trees.append(b)
 	Looks.fallen_petals(b, -1.5)
 
 
@@ -362,7 +366,65 @@ func _pond() -> void:
 
 
 func _lantern() -> void:
-	Looks.lantern(_hidden_box(Vector3(0, 0.75, 0), Vector3(0.6, 1.5, 0.6)))
+	var b := _hidden_box(Vector3(0, 0.75, 0), Vector3(0.6, 1.5, 0.6))
+	Looks.lantern(b)
+	lanterns.append({"node": b, "down": false})
+
+
+## Where the light of a lantern ends up when it falls this way.
+func lantern_falls(index: int, way: Vector3) -> Vector3:
+	return lanterns[index].node.position * Vector3(1, 0, 1) + way * 1.1
+
+
+## Runs everywhere: it tips over, and what burned inside burns on the ground, unless that is the pond.
+func topple_lantern(index: int, way: Vector3) -> void:
+	var l: Dictionary = lanterns[index]
+	l.down = true
+	var n: Node3D = l.node
+	n.collision_layer = 0
+	var foot := n.position * Vector3(1, 0, 1)
+	var upright := n.basis
+	var at := lantern_falls(index, way)
+	var tw := n.create_tween()
+	tw.tween_method(func(k: float):
+		n.transform = Transform3D(Basis(Vector3.UP.cross(way).normalized(), k * 1.5), foot) * Transform3D(upright, Vector3.UP * 0.75),
+		0.0, 1.0, TOPPLE).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
+	tw.tween_callback(func():
+		burst(at + Vector3.UP * 0.2, _material("stone"), 10, 0.1, 3.0)
+		if in_water(at):
+			return
+		_frame = Transform3D(Basis.IDENTITY, at)
+		Looks.campfire(_model(), 0.6)
+		_zone("fire", Vector2(0.6, 0.6), true))
+
+
+## Runs everywhere: brick cracks. It takes half as much to bring down, and any weapon will do.
+func crack_walls() -> void:
+	var dark := Gear.mat(Color("1b1716"))
+	for i in blocks.size():
+		var b: Dictionary = blocks[i]
+		if b.kind != "brick" or b.hp <= 0.0 or b.has("cracked"):
+			continue
+		b.cracked = true
+		b.hp *= 0.5
+		b.min = 4.0
+		var size: Vector3 = b.node.get_child(0).shape.size
+		var along_z := size.z > size.x
+		var from := Vector2(-0.35 + i % 3 * 0.3, 0.5)
+		for k in 5: # one jagged line from top to bottom
+			var to := Vector2(from.x + (0.13 if (k + i) % 2 else -0.11), from.y - 0.2)
+			var a := from * Vector2(2.0, size.y)
+			var c := to * Vector2(2.0, size.y)
+			var mid := (a + c) * 0.5
+			var tilt := atan2(c.y - a.y, c.x - a.x)
+			var long := a.distance_to(c) + 0.03
+			var deep := minf(size.x, size.z) + 0.05
+			if along_z:
+				Gear.add(b.node, Gear.box(deep, 0.06, long), Vector3(0, mid.y, mid.x), dark, Vector3(-rad_to_deg(tilt), 0, 0))
+			else:
+				Gear.add(b.node, Gear.box(long, 0.06, deep), Vector3(mid.x, mid.y, 0), dark, Vector3(0, 0, rad_to_deg(tilt)))
+			from = to
+		burst(b.node.global_position + Vector3.UP * size.y * 0.5, _material("brick"), 5, 0.08, 2.0)
 
 
 func _reindeer(red_nose: bool) -> void:

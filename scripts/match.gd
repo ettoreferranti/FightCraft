@@ -32,6 +32,17 @@ const SCORCH := 3.0 # every half second on fire
 var fuses := {} # index of a lit powder barrel -> [seconds left, who lit it]
 var omens: Array = [] # [place, seconds left] of lightning about to strike
 var _next_bolt := 9.0
+
+# Earthquakes in the Japanese garden: first a warning, then the ground shakes.
+const RUMBLE := 2.0
+const QUAKE := 3.0
+var _next_quake := randf_range(15.0, 20.0)
+var _quake := -1.0 # seconds since the warning, or -1
+var _quake_plan: Array = [] # [when, what to do], in order
+var _doomed: Array = [] # platforms that will fall, they creak during the warning
+var _tripped := {}
+var _step := 0.0
+var _tremble := 0.0 # every computer: how long the picture still shakes
 var _rings: Array = []
 
 
@@ -368,6 +379,98 @@ func _dangers(dt: float) -> void:
 					light(p, f.burnt_by)
 	if Game.look == "rain":
 		_storm(dt)
+	elif Game.look == "garden":
+		_earth(dt)
+
+
+func shaking() -> bool:
+	return _quake >= 0.0
+
+
+func _earth(dt: float) -> void:
+	if _quake < 0.0:
+		_next_quake -= dt
+		if _next_quake > 0.0:
+			return
+		_quake = 0.0
+		_step = 0.0
+		_tripped.clear()
+		_plan_quake()
+		Game.event.rpc("rumble", [_doomed])
+	_quake += dt
+	while _quake_plan and _quake >= _quake_plan[0][0]:
+		_quake_plan.pop_front()[1].call()
+	_step -= dt
+	if _step <= 0.0:
+		_step = 0.2
+		_rattle()
+	if _quake > RUMBLE + QUAKE:
+		_quake = -1.0
+		_doomed = []
+		_next_quake = randf_range(30.0, 40.0)
+
+
+## What comes down this time: a few platforms and two lanterns.
+func _plan_quake() -> void:
+	var poles := {} # platform -> its poles
+	for i in arena.blocks.size():
+		var b: Dictionary = arena.blocks[i]
+		if b.has("deck") and b.hp > 0.0 and not arena.decks[b.deck].down:
+			poles.get_or_add(b.deck, []).append(i)
+	_doomed = poles.keys()
+	_doomed.shuffle()
+	_doomed.resize(mini(_doomed.size(), randi_range(1, 2) + (1 if Game.big else 0)))
+	_quake_plan = [[RUMBLE, func(): Game.event.rpc("quake", [])]]
+	for i in _doomed.size():
+		var pole: int = poles[_doomed[i]].pick_random()
+		_quake_plan.append([RUMBLE + 0.4 + i * 0.8, func(): _damage_block(pole, 999.0)])
+	var standing := range(arena.lanterns.size()).filter(func(i): return not arena.lanterns[i].down)
+	standing.shuffle()
+	for i in mini(2, standing.size()):
+		_quake_plan.append([RUMBLE + 0.8 + i * 0.7, _topple.bind(standing[i])])
+	_quake_plan.sort_custom(func(a, b): return a[0] < b[0])
+
+
+## Crates dance, and whoever runs or fights may lose their footing. Sneaking keeps you steady.
+func _rattle() -> void:
+	var strong := _quake > RUMBLE
+	for p in arena.props:
+		if not p.gone:
+			var a := randf() * TAU
+			p.apply_central_impulse((Vector3(cos(a), 0, sin(a)) * (2.6 if strong else 0.2) + Vector3.UP * (1.4 if strong else 0.5)) * p.mass)
+	if not strong:
+		return
+	for f: Fighter in fighters.values():
+		if not f.grounded or f.sneaking or _tripped.has(f.id):
+			continue
+		if (f.state == Fighter.ATTACK or f.state == Fighter.IDLE and f.shown_speed > 3.0) and randf() < 0.13:
+			_tripped[f.id] = true
+			f.stumble()
+			Game.event.rpc("stumble", [f.id])
+
+
+## A lantern falls to a side with room, and hurts whoever stands there.
+func _topple(index: int) -> void:
+	var n: Node3D = arena.lanterns[index].node
+	var ways := []
+	for i in 8:
+		var way := Vector3.FORWARD.rotated(Vector3.UP, i * TAU / 8.0)
+		var q := PhysicsRayQueryParameters3D.create(n.global_position, n.global_position + way * 1.9, Fighter.WORLD, [n.get_rid()])
+		if get_world_3d().direct_space_state.intersect_ray(q).is_empty():
+			ways.append(way)
+	if ways.is_empty():
+		return
+	var way: Vector3 = ways.pick_random()
+	Game.event.rpc("topple", [index, way])
+	_quake_plan.append([_quake + Arena.TOPPLE, _lantern_lands.bind(n.global_position, arena.lantern_falls(index, way))])
+	_quake_plan.sort_custom(func(a, b): return a[0] < b[0])
+
+
+func _lantern_lands(from: Vector3, at: Vector3) -> void:
+	for f: Fighter in fighters.values():
+		var to := f.global_position - at
+		if f.state != Fighter.DEAD and Vector2(to.x, to.z).length() < 0.9 and absf(to.y) < 1.2:
+			_hurt(f, 12.0, from, 0.8, 0.1, 0.0, "CRUSHED!", false)
 
 
 ## Rolling smothers the flames, water puts them out.
@@ -473,6 +576,9 @@ func threat(at: Vector3) -> Vector3:
 	for o in omens:
 		if o[0].distance_to(at) < BOLT + 0.6:
 			return o[0]
+	for i in _doomed: # it creaks: do not stay on it or under it
+		if not arena.decks[i].down and (arena.on_deck(i, at, false, 0.6) or arena.on_deck(i, at, true, 0.6)):
+			return arena.decks[i].node.global_position
 	return Vector3.INF
 
 
@@ -639,7 +745,11 @@ func apply_snapshot(d: Array) -> void:
 
 # --- showing what happened (every computer) -------------------------------------------------
 
-func _process(_dt: float) -> void:
+func _process(dt: float) -> void:
+	if _tremble > 0.0:
+		_tremble -= dt
+		for v in views:
+			v.shake(0.1 if _tremble < QUAKE else 0.04)
 	var n := ceili(COUNTDOWN - clock)
 	if n != _last_count:
 		if n > 0 and n <= 3:
@@ -751,6 +861,36 @@ func on_event(kind: String, d: Array) -> void:
 			_fireball(d[1])
 			for v in views:
 				v.shake(clampf(1.1 - v.subject.global_position.distance_to(d[1]) * 0.05, 0.2, 0.9))
+		"rumble":
+			Sfx.play("rumble", 3.0)
+			_tremble = RUMBLE + QUAKE
+			_tell_all("EARTHQUAKE!", 1.6)
+			for t in arena.trees:
+				var petals := Looks.petal_shower(RUMBLE + QUAKE)
+				petals.position.y = 1.9
+				t.add_child(petals)
+			for i in d[0]: # the platforms that will not hold
+				var deck: Dictionary = arena.decks[i]
+				Sfx.play("creak", -3.0)
+				var tw := create_tween()
+				for k in 4:
+					tw.tween_callback(func():
+						var side := Vector3(randf_range(-0.4, 0.4) * deck.size.x, -0.2, randf_range(-0.4, 0.4) * deck.size.z)
+						arena.burst(deck.node.global_transform * side, arena._material("wood"), 14, 0.09, 1.5, Vector3.DOWN))
+					tw.tween_interval(0.5)
+		"quake":
+			arena.crack_walls()
+			Sfx.play("smash", -2.0)
+			for v in views:
+				v.shake(0.55)
+		"stumble":
+			var f: Fighter = fighters.get(d[0])
+			if f:
+				f.rig.jolt(Vector3(randf_range(-1, 1), 0, randf_range(-1, 1)).normalized(), [-1.0, 1.0].pick_random(), 0.8)
+				_float_text(f, "WHOA!", Color.WHITE)
+		"topple":
+			arena.topple_lantern(d[0], d[1])
+			Sfx.play("creak", -6.0)
 		"omen":
 			var ring := Looks.omen(BOLT)
 			ring.position = d[0] + Vector3.UP * 0.05

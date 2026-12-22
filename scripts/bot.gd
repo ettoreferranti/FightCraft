@@ -147,16 +147,18 @@ func update(dt: float, fighters: Array) -> void:
 					_press([Dev.LIGHT, Dev.LIGHT, Dev.LIGHT, Dev.HEAVY].pick_random())
 		elif near and randf() < skill.attack:
 			_press([Dev.LIGHT, Dev.LIGHT, Dev.LIGHT, Dev.HEAVY, Dev.SHOVE].pick_random())
-	var held := (1 << Dev.BLOCK) if _hold_block > 0.0 else 0
-	if _running:
-		held |= 1 << Dev.SPRINT
-	_drawing = _drawing + dt if _f.drawing() else 0.0
-	if _drawing > 0.0 and (_f.drawn() < 1.0 or _drawing < 2.5 and not _sees(foe)): # let go when it is worth it
-		held |= (1 << Dev.LIGHT) | (1 << Dev.HEAVY)
 	var bang: Vector3 = _f.match_ref.threat(_f.global_position) if skill.defend > 0.3 else Vector3.INF
 	if bang != Vector3.INF: # get away from it, still facing the enemy
 		var off := (_f.global_position - bang).slide(Vector3.UP).rotated(Vector3.UP, -yaw)
 		move = Vector2(off.x, off.z).normalized() if off.length() > 0.1 else Vector2(1, 0)
+	var held := (1 << Dev.BLOCK) if _hold_block > 0.0 else 0
+	if _f.match_ref.shaking() and skill.defend > 0.5 and flat > 3.5 and bang == Vector3.INF: # keep steady
+		held |= 1 << Dev.SNEAK
+	elif _running:
+		held |= 1 << Dev.SPRINT
+	_drawing = _drawing + dt if _f.drawing() else 0.0
+	if _drawing > 0.0 and (_f.drawn() < 1.0 or _drawing < 2.5 and not _sees(foe)): # let go when it is worth it
+		held |= (1 << Dev.LIGHT) | (1 << Dev.HEAVY)
 	move = _mind_step(move, yaw, dt)
 	_f.set_input(move, yaw + (_off if ranged else 0.0), pitch, held, _presses)
 

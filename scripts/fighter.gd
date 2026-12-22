@@ -648,6 +648,15 @@ func parried() -> void:
 	_go(STUN)
 
 
+## The ground moves under your feet: a short stagger, nothing more.
+func stumble() -> void:
+	_stun_len = 0.35
+	_escape_at = 0.2
+	velocity.x *= 0.4
+	velocity.z *= 0.4
+	_go(STUN)
+
+
 ## Returns what happened: "hit", "block", "parry", "guardbreak", "miss" or "kill".
 func take_hit(amount: float, from: Vector3, knock: float, pierce := 0.0, guard := 0.0, blockable := true) -> String:
 	if state == DEAD or (state == DODGE and state_t < 0.28):

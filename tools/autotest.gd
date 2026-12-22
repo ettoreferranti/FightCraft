@@ -20,6 +20,7 @@ extends Node
 ##   archer         computer fighters draw and shoot; the crossbow
 ##   fair           computer fighters attack each other as well as people
 ##   dangers        parrying, spikes, fire, powder barrels, ice and lightning
+##   quake [dir=]   earthquakes in the Japanese garden (pictures need a window)
 ##   wits           computer fighters keep out of spikes and fire, push others in, and parry (first= seed)
 ##   hazards dir=.. pictures of all of those (needs a window)
 ##   heft           heavy swings are hard to stop, chains tangle
@@ -507,6 +508,9 @@ func _host() -> void:
 		await get_tree().process_frame
 	var remote: Fighter = Game.match_node.fighters.values()[1]
 	var start := remote.global_position
+	if Game.look == "garden":
+		Game.match_node.clock = 3.3
+		Game.match_node._next_quake = 0.0
 	await _wait(3.5)
 	var kegs: Array = Game.match_node.arena.props.filter(func(p): return p.powder)
 	Game.match_node.light(kegs[0], -1, 0.2)
@@ -562,7 +566,10 @@ func _join() -> void:
 		print("  note  running speed as the client sees it: %.1f to %.1f m/s (%d pictures)" % [speeds[speeds.size() / 10], speeds[speeds.size() * 9 / 10], speeds.size()])
 	print("  note  arena ", Game.arena_seed, " ", Game.look, " ", hash(_stamp(Game.match_node.arena)))
 	_check(me.global_position.distance_to(start) > 1.0, "client sees their fighter move")
-	_check(alight and Game.match_node.arena.props.filter(func(p): return p.gone).size() == 1, "client sees flames and an exploding barrel")
+	_check(alight and Game.match_node.arena.props.filter(func(p): return p.gone).size() >= 1, "client sees flames and an exploding barrel")
+	if Game.look == "garden":
+		var arena: Arena = Game.match_node.arena
+		_check(arena.decks.any(func(d): return d.down) and arena.lanterns.any(func(l): return l.down) and arena.blocks.any(func(b): return b.has("cracked")), "client sees what the earthquake did")
 	while Game.phase == "fight":
 		await get_tree().process_frame
 	_check(Game.phase == "craft" and Game.slots[1].wins == 1, "client sees the round result")
@@ -855,6 +862,7 @@ func _arenas() -> void:
 		var m: Match = Game.match_node
 		for v in m.views:
 			v.dev = ""
+		m._next_quake = INF # this takes long enough for one
 		var stamp := _stamp(m.arena)
 		var twin := Arena.new()
 		twin.big = Game.big
@@ -2309,6 +2317,84 @@ func _dangers() -> void:
 	_check(short.is_empty(), "80 generated arenas all have dangers, none where people start %s" % str(short))
 
 
+func _quake() -> void:
+	var sword := {"handle": 0, "head": 0, "material": 2, "extra": 0, "offhand": 0, "armor": 0, "ranged": 0}
+	var tripped := [0, 0]
+	var quakes := 6
+	for n in quakes:
+		var fs := await _round(sword, sword, "garden")
+		var m: Match = Game.match_node
+		var decks := func(): return m.arena.decks.filter(func(d): return d.down).size()
+		_put(fs[0], Vector3(-16, 0.05, 5), 0)
+		_put(fs[1], Vector3(-18, 0.05, 5), 0)
+		m._next_quake = 0.0
+		await _steps(2)
+		_press(fs[1], -1, Vector2.ZERO, 1 << Dev.SNEAK)
+		var crates := m.arena.props.map(func(p): return p.global_position)
+		await _steps(110)
+		var calm: bool = decks.call() == 0 and m.arena.lanterns.all(func(l): return not l.down)
+		var doomed: Array = m._doomed.duplicate()
+		var warned: bool = doomed.all(func(i): return m.threat(m.arena.decks[i].node.global_position * Vector3(1, 0, 1)) != Vector3.INF)
+		var stood := [false, false]
+		for i in 210:
+			for k in 2: # up and down, one of them sneaking
+				_press(fs[k], -1, Vector2(0, -1 if i / 40 % 2 == 0 else 1), (1 << Dev.SNEAK) if k == 1 else 0)
+			await _steps(1)
+			for k in 2:
+				if fs[k].state == Fighter.STUN and not stood[k]:
+					stood[k] = true
+					tripped[k] += 1
+			if n == 0 and i == 80 and _args.has("dir"):
+				await _picture(m, Vector3(0, 0, 0), Vector3(12, 9, 14), "quake_wide")
+		var lit := m.arena.zones.filter(func(z): return z.kind == "fire").size()
+		var down := m.arena.lanterns.filter(func(l): return l.down)
+		var moved := 0
+		for i in crates.size():
+			if crates[i].distance_to(m.arena.props[i].global_position) > 0.3:
+				moved += 1
+		if n > 0:
+			continue
+		_check(calm and warned, "first only a warning, and the platforms that will fall can be told")
+		_check(decks.call() == doomed.size() and doomed.size() > 0, "then %d platforms come down" % doomed.size())
+		_check(moved > 5 and m.fuses.is_empty(), "%d of %d crates tumble, no barrel goes off by itself" % [moved, crates.size()])
+		_check(down.size() == 2 and lit > 2, "two lanterns fall over and burn (%d fires)" % lit)
+		_check(fs[0].hp == 100.0 and fs[1].hp == 100.0, "in the open the shaking itself hurts nobody")
+		if _args.has("dir"):
+			var at: Vector3 = down[0].node.global_position * Vector3(1, 0, 1)
+			await _picture(m, at, Vector3(0.5, 5.5, 2.5), "quake_lantern")
+			await _picture(m, Vector3(10.5, 1, 0), Vector3(5, 2.0, 3.0), "quake_wall")
+		var brick := -1
+		for i in m.arena.blocks.size():
+			if m.arena.blocks[i].node.position.distance_to(Vector3(10.5, 0.75, 0)) < 0.2:
+				brick = i
+		_put(fs[0], Vector3(11.5, 0.05, 0), 90)
+		for i in 5:
+			_press(fs[0], Dev.LIGHT)
+			await _steps(50)
+		_check(m.arena.blocks[brick].hp <= 0.0, "a sword breaks a cracked wall")
+		for i in 12: # until nothing is left to fall
+			m._quake = -1.0
+			m._next_quake = 0.0
+			for f in fs:
+				f.hp = 100.0
+			await _steps(310)
+		_check(decks.call() == m.arena.decks.size() and m.arena.lanterns.all(func(l): return l.down), "after many of them everything is down, and nothing breaks")
+	_check(tripped[0] >= 2 and tripped[1] == 0, "running you stumble (%d of %d), sneaking never" % [tripped[0], quakes])
+
+
+func _picture(m: Match, at: Vector3, from: Vector3, file: String) -> void:
+	m.views[1].visible = false
+	(m.views[0].get_parent() as GridContainer).columns = 1
+	m.views[0].set_process(false)
+	var cam := Camera3D.new()
+	m.views[0]._view.add_child(cam)
+	cam.make_current()
+	cam.look_at_from_position(at + from, at)
+	await _steps(3)
+	await _shot(file)
+	cam.queue_free()
+
+
 func _wits() -> void:
 	var own := 0
 	var pushed := 0
@@ -2319,7 +2405,7 @@ func _wits() -> void:
 		Game.leave()
 		await _steps(2)
 		Game.fixed_seed = number
-		Game.fixed_look = ["snow", "sun", "rain"][number % 3]
+		Game.fixed_look = _args.get("weather", ["snow", "sun", "rain"][number % 3])
 		Game.start_local()
 		for i in 4:
 			Game.add_bot_of(3)

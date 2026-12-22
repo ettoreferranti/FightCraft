@@ -73,7 +73,10 @@ Christmas, or a surprise each round. It changes the fight:
 - **Rain:** the fires are out, but lightning strikes. A ring on the ground shows where: get out of it,
   or under a roof. It goes for people in chainmail and plate twice as often.
 - **Fog:** nobody can lock on from far away.
-- **Japanese garden:** wading through the pond slows you down and puts out flames.
+- **Japanese garden:** wading through the pond slows you down and puts out flames. And now and then there is
+  an **earthquake**: two seconds of rumbling, then three of shaking. Platforms that creak and crumble during
+  the warning come down, crates tumble, and stone lanterns fall over and leave a fire burning. Brick walls
+  crack, so that even a sword can break them. Whoever runs or attacks may stumble; sneak to stay steady.
 
 Christmas never comes up
 by surprise: choose it, add a computer fighter, and you fight Santa (more of them are elves).
@@ -181,7 +184,7 @@ Hard and legendary ones see your blows coming, and are worth 1.5 and 2 times the
 - [x] Sounds for defeating somebody and for the champion; striking downwards from the air (Davide)
 - [x] Real running with both feet off the ground (Davide)
 - [x] Parrying, spikes, fire pits, powder barrels
-- [x] Weather that matters: ice, lightning
+- [x] Weather that matters: ice, lightning, earthquakes
 - [ ] A silly twist each round
 - [ ] Boss fight
 - [x] Controllers (tried on the Mac), striking where you push the stick
