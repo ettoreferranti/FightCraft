@@ -66,7 +66,19 @@ type a number or any word to always get the same arena; 0 is the original courty
 menu shows the number and can keep the arena for the next round.
 
 **Weather** in the lobby or pause menu: sun, sunrise, rain, snow, fog, Japanese garden or
-Christmas, or a surprise each round. In fog, nobody can lock on from far away. Christmas never comes up
+Christmas, or a surprise each round. It changes the fight:
+
+- **Snow and Christmas:** frozen lakes. On ice it is hard to get going and harder to stop, a dodge
+  glides, and shoves (and crates) go much further.
+- **Rain:** the fires are out, but lightning strikes. A ring on the ground shows where: get out of it,
+  or under a roof. It goes for people in chainmail and plate twice as often.
+- **Fog:** nobody can lock on from far away.
+- **Japanese garden:** wading through the pond slows you down and puts out flames. And now and then there is
+  an **earthquake**: two seconds of rumbling, then three of shaking. Platforms that creak and crumble during
+  the warning come down, crates tumble, and stone lanterns fall over and leave a fire burning. Brick walls
+  crack, so that even a sword can break them. Whoever runs or attacks may stumble; sneak to stay steady.
+
+Christmas never comes up
 by surprise: choose it, add a computer fighter, and you fight Santa (more of them are elves).
 
 From a terminal: `godot --path . -- seed=1234 weather=garden`
@@ -100,6 +112,16 @@ Hard and legendary ones see your blows coming, and are worth 1.5 and 2 times the
 
 - Warhammers break stone walls quickly. Swords cannot. Anything breaks wood.
 - Breaking the bottom of a wall brings the top down on whoever is there.
+- **Parry:** raise your guard just before a blow lands (a fifth of a second) and it bounces off. It costs you
+  nothing, and the attacker stands wide open, even with the heaviest hammer. A parried arrow flies back to
+  the archer. Hammering the button does not work: leave half a second between tries. Shoves cannot be parried.
+- **Spikes:** rows of stakes along the castle walls, and barricades in the open. Wading in hurts a little,
+  being shoved or knocked in hurts a lot, so do not stand with your back to them.
+- **Fire pits** set you alight. Roll (dodge) to put it out. You can also roll straight through.
+- **Red barrels** are full of powder. Hit or shove one and the fuse burns for a second and a half; an arrow
+  sets it off at once, and so does fire. The blast breaks walls and poles, a wall in between protects you,
+  and your own barrel hurts you too, but not your team. Just walking into one is safe.
+- Whoever sent somebody into spikes, fire or a blast gets the credit.
 - Shove crates off the keep and walkways. A crate hurts if somebody else sent it at you
   or it fell from high up, never because you ran into it.
 - You strike at the enemy you push towards, even behind you, without turning the camera first.
@@ -161,6 +183,10 @@ Hard and legendary ones see your blows coming, and are worth 1.5 and 2 times the
 - [x] Menus with pictures, a moving arena behind them, and full controller support (Davide)
 - [x] Sounds for defeating somebody and for the champion; striking downwards from the air (Davide)
 - [x] Real running with both feet off the ground (Davide)
+- [x] Parrying, spikes, fire pits, powder barrels
+- [x] Weather that matters: ice, lightning, earthquakes
+- [ ] A silly twist each round
+- [ ] Boss fight
 - [x] Controllers (tried on the Mac), striking where you push the stick
 - [x] iPad version with keyboard
 - [x] Mouse on iPad, with the wheel
@@ -183,7 +209,7 @@ play uses the same path.
 | `glory.gd`, `road.gd` | What glory unlocks; the walk past the rewards |
 | `wardrobe.gd` | Looks: hair, faces, clothes, hats, wings |
 | `arena.gd`, `prop.gd` | Arena generator, breakable walls, platforms, crates |
-| `looks.gd` | Weather, garden and Christmas pieces |
+| `looks.gd` | Weather, garden and Christmas pieces, models of dangers and ice |
 | `player_view.gd`, `dev.gd` | Camera and HUD; input devices |
 | `main.gd`, `craft_panel.gd`, `ui.gd` | Menus and workbench |
 | `strip.gd`, `icons.gd`, `backdrop.gd` | Rows of pictures; taking those pictures of the models; the arena behind the menus |

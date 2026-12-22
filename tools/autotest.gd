@@ -19,6 +19,10 @@ extends Node
 ##   asia           nunchaku, sai, bo, naginata and throwing stars (dir=DIR saves pictures)
 ##   archer         computer fighters draw and shoot; the crossbow
 ##   fair           computer fighters attack each other as well as people
+##   dangers        parrying, spikes, fire, powder barrels, ice and lightning
+##   quake [dir=]   earthquakes in the Japanese garden (pictures need a window)
+##   wits           computer fighters keep out of spikes and fire, push others in, and parry (first= seed)
+##   hazards dir=.. pictures of all of those (needs a window)
 ##   heft           heavy swings are hard to stop, chains tangle
 ##   balance        bots duel: heavy and chain weapons (which=0..5) against fast ones
 ##   padmenu        every menu with nothing but a controller
@@ -49,7 +53,7 @@ func _ready() -> void:
 		var kv := x.split("=")
 		_args[kv[0]] = kv[1] if kv.size() > 1 else ""
 	Game.choose_arena(_args.get("seed", "0")) # checks rely on the original courtyard; seed= (empty) is random
-	Game.choose_look(_args.get("weather", "snow"))
+	Game.choose_look(_args.get("weather", "snow" if a[0] == "padmenu" else "sun"))
 	await get_tree().process_frame
 	await call("_" + a[0])
 	print("AUTOTEST %s: %s" % [a[0], "OK" if _fails == 0 else "%d FAILED" % _fails])
@@ -504,7 +508,14 @@ func _host() -> void:
 		await get_tree().process_frame
 	var remote: Fighter = Game.match_node.fighters.values()[1]
 	var start := remote.global_position
-	await _wait(5.5)
+	if Game.look == "garden":
+		Game.match_node.clock = 3.3
+		Game.match_node._next_quake = 0.0
+	await _wait(3.5)
+	var kegs: Array = Game.match_node.arena.props.filter(func(p): return p.powder)
+	Game.match_node.light(kegs[0], -1, 0.2)
+	remote.burning = 1.5
+	await _wait(2.0)
 	_check(remote.global_position.distance_to(start) > 1.0, "client's input moves their fighter on the host")
 	print("  note  arena ", Game.arena_seed, " ", Game.look, " ", hash(_stamp(Game.match_node.arena)))
 	_check(remote.info.loadout.head == 3, "client's crafted gear arrived")
@@ -538,6 +549,7 @@ func _join() -> void:
 	var p := PackedByteArray()
 	p.resize(Dev.COUNT)
 	var speeds := []
+	var alight := false
 	var pass_on := func(): Game.send_input.rpc_id(1, me.id, Vector2(0, -1), me.rotation.y, 0.0, 0, p)
 	get_tree().physics_frame.connect(pass_on)
 	var until := Time.get_ticks_msec() + 5000
@@ -545,6 +557,7 @@ func _join() -> void:
 		var was := me.shown_position()
 		await get_tree().process_frame
 		var speed := me.shown_position().distance_to(was) / maxf(get_process_delta_time(), 0.001)
+		alight = alight or me.burning > 0.0
 		if me.shown_speed > 4.5:
 			speeds.append(speed)
 	get_tree().physics_frame.disconnect(pass_on)
@@ -553,6 +566,10 @@ func _join() -> void:
 		print("  note  running speed as the client sees it: %.1f to %.1f m/s (%d pictures)" % [speeds[speeds.size() / 10], speeds[speeds.size() * 9 / 10], speeds.size()])
 	print("  note  arena ", Game.arena_seed, " ", Game.look, " ", hash(_stamp(Game.match_node.arena)))
 	_check(me.global_position.distance_to(start) > 1.0, "client sees their fighter move")
+	_check(alight and Game.match_node.arena.props.filter(func(p): return p.gone).size() >= 1, "client sees flames and an exploding barrel")
+	if Game.look == "garden":
+		var arena: Arena = Game.match_node.arena
+		_check(arena.decks.any(func(d): return d.down) and arena.lanterns.any(func(l): return l.down) and arena.blocks.any(func(b): return b.has("cracked")), "client sees what the earthquake did")
 	while Game.phase == "fight":
 		await get_tree().process_frame
 	_check(Game.phase == "craft" and Game.slots[1].wins == 1, "client sees the round result")
@@ -845,6 +862,7 @@ func _arenas() -> void:
 		var m: Match = Game.match_node
 		for v in m.views:
 			v.dev = ""
+		m._next_quake = INF # this takes long enough for one
 		var stamp := _stamp(m.arena)
 		var twin := Arena.new()
 		twin.big = Game.big
@@ -2086,6 +2104,421 @@ func _heft() -> void:
 				_check(fs[1].state == Fighter.BLOCK, "not twice in a row")
 		Game.leave()
 		await _steps(3)
+
+
+## A fresh round in the original courtyard, without cameras or computer fighters.
+func _round(gear_a: Dictionary, gear_b: Dictionary, look := "snow") -> Array:
+	Game.leave()
+	await _steps(3)
+	Game.fixed_look = look
+	var fs := await _start(gear_a, gear_b)
+	for v in Game.match_node.views:
+		v.dev = ""
+		v.set_physics_process(false)
+	return fs
+
+
+## `a` strikes `b`, who raises the guard `early` seconds before the blow lands. Returns what b lost.
+func _duel_blow(a: Fighter, b: Fighter, button: int, early: float, twice := false) -> float:
+	b.hp = 100
+	_put(a, Vector3(-16, 0.05, 2), 0)
+	_put(b, Vector3(-16, 0.05, 0.4), 180)
+	await _steps(60)
+	_press(a, button)
+	await _steps(2)
+	var lands: float = a.st.windup * Fighter.heavy_time(a.st, button == Dev.HEAVY)
+	if twice:
+		_press(b, Dev.BLOCK, Vector2.ZERO, 1 << Dev.BLOCK)
+	while a.state == Fighter.ATTACK and a.state_t < lands - early:
+		await _steps(1)
+	_press(b, Dev.BLOCK, Vector2.ZERO, 1 << Dev.BLOCK)
+	for i in 40:
+		await _steps(1)
+		if a.state == Fighter.STUN or b.hp < 100:
+			break
+	return 100.0 - b.hp
+
+
+func _slid(f: Fighter, from: Vector3) -> float:
+	return (f.global_position - from).slide(Vector3.UP).length()
+
+
+func _dangers() -> void:
+	var sword := {"handle": 0, "head": 0, "material": 2, "extra": 0, "offhand": 0, "armor": 0, "ranged": 2}
+	var hammer: Dictionary = sword.merged({"handle": 1, "head": 3, "ranged": 0}, true)
+	var chain: Dictionary = sword.merged({"extra": 2, "ranged": 0}, true)
+	# parrying
+	var fs := []
+	for c in [["sword", sword, Dev.LIGHT], ["heavy hammer", hammer, Dev.HEAVY], ["chain", chain, Dev.LIGHT]]:
+		fs = await _round(c[1], sword)
+		var lost := 99.0
+		for early in ([0.1] if c[0] != "chain" else [0.1, 0.0, -0.1, -0.2]): # its head arrives when it arrives
+			lost = await _duel_blow(fs[0], fs[1], c[2], early)
+			if lost == 0.0 and fs[0].state == Fighter.STUN:
+				break
+		_check(lost == 0.0 and fs[0].state == Fighter.STUN and fs[1].state == Fighter.BLOCK, "%s: parried (lost %.1f)" % [c[0], lost])
+		if c[0] == "heavy hammer":
+			_press(fs[1], Dev.LIGHT)
+			await _steps(40)
+			_check(fs[0].hp < 100.0, "and there is time to strike back (%.1f)" % (100.0 - fs[0].hp))
+			lost = await _duel_blow(fs[0], fs[1], c[2], 0.4)
+			_check(lost > 0.0 and fs[0].state != Fighter.STUN, "too early is an ordinary block (lost %.1f)" % lost)
+	fs = await _round(sword, sword)
+	var spam := await _duel_blow(fs[0], fs[1], Dev.LIGHT, 0.1, true)
+	_check(spam > 0.0, "hammering the block button does not parry (lost %.1f)" % spam)
+	var m: Match = Game.match_node
+	fs[1].hp = 100.0
+	_put(fs[0], Vector3(-16, 0.05, 6), 0)
+	_put(fs[1], Vector3(-16, 0.05, -2), 180)
+	await _steps(40)
+	Game.event.rpc("arrow", [900, fs[0].id, Vector3(-16, 1.3, 5), Vector3(0, 0.6, -30), 25.0, 6])
+	await _steps(6)
+	_press(fs[1], Dev.BLOCK, Vector2.ZERO, 1 << Dev.BLOCK)
+	await _steps(45)
+	_check(fs[1].hp == 100.0 and fs[0].hp < 100.0, "a parried arrow flies back to the archer (%.0f)" % (100.0 - fs[0].hp))
+
+	# spikes and fire
+	var spikes: Vector3 = m.arena.zones.filter(func(z): return z.kind == "spikes")[1].frame.origin
+	var fire: Vector3 = m.arena.zones.filter(func(z): return z.kind == "fire")[1].frame.origin
+	var got := []
+	for shoved in [false, true]:
+		for f in fs:
+			f.hp = 100.0
+			f.pushed_age = 9.0
+			f.spike_wait = 0.0
+		_put(fs[1], spikes + Vector3(1.9, 0.05, 0), -90)
+		_put(fs[0], spikes + Vector3(3.2, 0.05, 0), 90)
+		await _steps(5)
+		if shoved:
+			_press(fs[0], Dev.SHOVE)
+			await _steps(25)
+		else:
+			_press(fs[1], -1, Vector2(0, 1))
+			fs[1].in_yaw = -PI * 0.5
+			while fs[1].hp == 100.0 and fs[1].state_t < 2.0:
+				await _steps(1)
+		got.append(100.0 - fs[1].hp)
+	_check(got[0] > 5 and got[0] < 12 and got[1] > 28, "spikes: %.0f walking in, %.0f shoved in" % got)
+	fs[1].hp = 100.0
+	_put(fs[1], fire + Vector3(0, 0.05, 0), 0)
+	_put(fs[0], Vector3(-16, 0.05, 5), 0)
+	await _steps(5)
+	var alight: bool = fs[1].burning > 0.0
+	_put(fs[1], Vector3(-16, 0.05, -4), 0)
+	await _steps(260)
+	_check(alight and fs[1].burning == 0.0 and fs[1].hp < 95.0 and fs[1].hp > 75.0, "fire burns for a while (lost %.0f)" % (100.0 - fs[1].hp))
+	fs[1].burning = 2.5
+	fs[1].stamina = 100.0
+	_press(fs[1], Dev.DODGE, Vector2(0, 1))
+	await _steps(25)
+	_press(fs[1], -1)
+	_check(fs[1].burning == 0.0, "rolling puts it out")
+	fs[1].hp = 2.0
+	fs[1].burning = 2.0
+	fs[1].burnt_by = fs[0].id
+	fs[0].stamina = 10.0
+	await _steps(35)
+	_check(fs[1].state == Fighter.DEAD and m.beaten.get(fs[0].id, []) == [fs[1].id] and fs[0].stamina > 90.0, "burning to death counts for whoever pushed them in")
+
+	# powder barrels
+	for how in ["walk", "shove", "arrow", "wall"]:
+		fs = await _round(sword, sword)
+		m = Game.match_node
+		var keg: Prop = m.arena.props.filter(func(p): return p.powder)[0]
+		var other: Prop = m.arena.props.filter(func(p): return p.powder)[1]
+		_put(fs[0], Vector3(-16, 0.05, 1.3) if how != "wall" else Vector3(9, 0.05, 0), 0)
+		_put(fs[1], Vector3(-16, 0.05, -4.5), 180)
+		await _steps(3) # out of the way first
+		keg.global_position = Vector3(-16, 0.61, 0) if how != "wall" else Vector3(11.4, 0.61, 0)
+		await _steps(3)
+		match how:
+			"walk":
+				_press(fs[0], -1, Vector2(0, -1))
+				await _steps(120)
+				_check(not keg.gone and m.fuses.is_empty(), "walking into a powder barrel is harmless")
+			"shove":
+				other.global_position = Vector3(-18, 0.61, -3)
+				_press(fs[0], Dev.SHOVE)
+				await _steps(20)
+				_press(fs[0], -1, Vector2(0, 1))
+				await _steps(120)
+				_check(keg.gone and fs[1].hp < 90.0 and fs[0].hp == 100.0, "shoved at somebody it explodes there (%.0f, me %.0f)" % [100.0 - fs[1].hp, 100.0 - fs[0].hp])
+				_check(other.gone, "and sets off the next one")
+			"arrow":
+				Game.event.rpc("arrow", [901, fs[1].id, Vector3(-16, 0.8, -3), Vector3(0, 0.6, 30), 25.0, 6])
+				await _steps(15)
+				_check(keg.gone and fs[0].hp < 80.0, "an arrow sets it off at once (%.0f)" % (100.0 - fs[0].hp))
+			"wall":
+				var brick := -1
+				for i in m.arena.blocks.size():
+					if m.arena.blocks[i].node.position.distance_to(Vector3(10.5, 0.75, 0)) < 0.2:
+						brick = i
+				m.light(keg, fs[1].id, 0.1)
+				await _steps(20)
+				_check(m.arena.blocks[brick].hp <= 0.0 and fs[0].hp == 100.0, "it blows walls apart, and they shield you")
+
+	# ice: hard to stop on
+	var ran := []
+	var flew := []
+	for spot in [Vector3(-16, 0.05, 2), Vector3(-7, 0.05, 12)]:
+		fs = await _round(sword, sword)
+		_put(fs[1], Vector3(16, 0.05, 3), 0)
+		_put(fs[0], spot, 90)
+		await _steps(3)
+		fs[0].velocity = Vector3(-6, 0, 0)
+		var from: Vector3 = fs[0].global_position
+		await _steps(80)
+		ran.append(_slid(fs[0], from))
+		var at: Vector3 = spot + Vector3(-1.2, 0, 0)
+		_put(fs[0], spot, 90)
+		_put(fs[1], at, -90)
+		await _steps(3)
+		_press(fs[0], Dev.SHOVE)
+		await _steps(80)
+		flew.append(_slid(fs[1], at))
+	_check(ran[1] > ran[0] * 2.5 and flew[1] > flew[0] * 1.4, "ice: stopping takes %.1f m instead of %.1f, a shove sends you %.1f m instead of %.1f" % [ran[1], ran[0], flew[1], flew[0]])
+
+	# rain
+	fs = await _round(sword, sword, "rain")
+	m = Game.match_node
+	_check(m.arena.zones.all(func(z): return z.kind not in ["fire", "ice"]), "rain puts out the fires")
+	for f in fs:
+		f.hp = 100.0
+	_put(fs[0], Vector3(-16, 0.05, 2), 0)
+	_put(fs[1], Vector3(16, 0.05, 2), 0)
+	m._next_bolt = 0.0
+	await _steps(2)
+	_check(m.omens.size() == 1 and fs[0].hp + fs[1].hp == 200.0, "lightning gives a warning")
+	await _steps(85)
+	_check(fs[0].hp + fs[1].hp < 185.0, "and strikes whoever stays (%.0f)" % (200.0 - fs[0].hp - fs[1].hp))
+	Game.leave()
+	await _steps(3)
+
+	# every generated arena has its dangers, away from the starting places
+	var short := []
+	var all := 0
+	for big in [false, true]:
+		for number in range(1, 41):
+			var a := Arena.new()
+			a.seed_no = number
+			a.big = big
+			a.look = ["snow", "sun", "garden", "christmas"][number % 4]
+			add_child(a)
+			var n := {"spikes": 0, "fire": 0, "ice": 0, "water": 0}
+			for z in a.zones:
+				n[z.kind] += 1
+			all += n.spikes + n.fire
+			n.powder = a.props.filter(func(p): return p.powder).size()
+			var safe: bool = a.spawns.all(func(p): return not a.zone_at(p, ["spikes", "fire"], 0.8))
+			if n.spikes < 4 or n.fire < 2 or n.powder < 2 or not safe or a.look in Arena.FROZEN and n.ice < 1:
+				short.append([number, big, a.look, n, safe])
+			a.free()
+	print("  note  dangers per arena: %.1f" % (all / 80.0))
+	_check(short.is_empty(), "80 generated arenas all have dangers, none where people start %s" % str(short))
+
+
+func _quake() -> void:
+	var sword := {"handle": 0, "head": 0, "material": 2, "extra": 0, "offhand": 0, "armor": 0, "ranged": 0}
+	var tripped := [0, 0]
+	var quakes := 6
+	for n in quakes:
+		var fs := await _round(sword, sword, "garden")
+		var m: Match = Game.match_node
+		var decks := func(): return m.arena.decks.filter(func(d): return d.down).size()
+		_put(fs[0], Vector3(-16, 0.05, 5), 0)
+		_put(fs[1], Vector3(-18, 0.05, 5), 0)
+		m._next_quake = 0.0
+		await _steps(2)
+		_press(fs[1], -1, Vector2.ZERO, 1 << Dev.SNEAK)
+		var crates := m.arena.props.map(func(p): return p.global_position)
+		await _steps(110)
+		var calm: bool = decks.call() == 0 and m.arena.lanterns.all(func(l): return not l.down)
+		var doomed: Array = m._doomed.duplicate()
+		var warned: bool = doomed.all(func(i): return m.threat(m.arena.decks[i].node.global_position * Vector3(1, 0, 1)) != Vector3.INF)
+		var stood := [false, false]
+		for i in 210:
+			for k in 2: # up and down, one of them sneaking
+				_press(fs[k], -1, Vector2(0, -1 if i / 40 % 2 == 0 else 1), (1 << Dev.SNEAK) if k == 1 else 0)
+			await _steps(1)
+			for k in 2:
+				if fs[k].state == Fighter.STUN and not stood[k]:
+					stood[k] = true
+					tripped[k] += 1
+			if n == 0 and i == 80 and _args.has("dir"):
+				await _picture(m, Vector3(0, 0, 0), Vector3(12, 9, 14), "quake_wide")
+		var lit := m.arena.zones.filter(func(z): return z.kind == "fire").size()
+		var down := m.arena.lanterns.filter(func(l): return l.down)
+		var moved := 0
+		for i in crates.size():
+			if crates[i].distance_to(m.arena.props[i].global_position) > 0.3:
+				moved += 1
+		if n > 0:
+			continue
+		_check(calm and warned, "first only a warning, and the platforms that will fall can be told")
+		_check(decks.call() == doomed.size() and doomed.size() > 0, "then %d platforms come down" % doomed.size())
+		_check(moved > 5 and m.fuses.is_empty(), "%d of %d crates tumble, no barrel goes off by itself" % [moved, crates.size()])
+		_check(down.size() == 2 and lit > 2, "two lanterns fall over and burn (%d fires)" % lit)
+		_check(fs[0].hp == 100.0 and fs[1].hp == 100.0, "in the open the shaking itself hurts nobody")
+		if _args.has("dir"):
+			var at: Vector3 = down[0].node.global_position * Vector3(1, 0, 1)
+			await _picture(m, at, Vector3(0.5, 5.5, 2.5), "quake_lantern")
+			await _picture(m, Vector3(10.5, 1, 0), Vector3(5, 2.0, 3.0), "quake_wall")
+		var brick := -1
+		for i in m.arena.blocks.size():
+			if m.arena.blocks[i].node.position.distance_to(Vector3(10.5, 0.75, 0)) < 0.2:
+				brick = i
+		_put(fs[0], Vector3(11.5, 0.05, 0), 90)
+		for i in 5:
+			_press(fs[0], Dev.LIGHT)
+			await _steps(50)
+		_check(m.arena.blocks[brick].hp <= 0.0, "a sword breaks a cracked wall")
+		for i in 12: # until nothing is left to fall
+			m._quake = -1.0
+			m._next_quake = 0.0
+			for f in fs:
+				f.hp = 100.0
+			await _steps(310)
+		_check(decks.call() == m.arena.decks.size() and m.arena.lanterns.all(func(l): return l.down), "after many of them everything is down, and nothing breaks")
+	_check(tripped[0] >= 2 and tripped[1] == 0, "running you stumble (%d of %d), sneaking never" % [tripped[0], quakes])
+
+
+func _picture(m: Match, at: Vector3, from: Vector3, file: String) -> void:
+	m.views[1].visible = false
+	(m.views[0].get_parent() as GridContainer).columns = 1
+	m.views[0].set_process(false)
+	var cam := Camera3D.new()
+	m.views[0]._view.add_child(cam)
+	cam.make_current()
+	cam.look_at_from_position(at + from, at)
+	await _steps(3)
+	await _shot(file)
+	cam.queue_free()
+
+
+func _wits() -> void:
+	var own := 0
+	var pushed := 0
+	var parries := 0
+	var time := 0.0
+	var first := int(_args.get("first", "1"))
+	for number in range(first, first + 12):
+		Game.leave()
+		await _steps(2)
+		Game.fixed_seed = number
+		Game.fixed_look = _args.get("weather", ["snow", "sun", "rain"][number % 3])
+		Game.start_local()
+		for i in 4:
+			Game.add_bot_of(3)
+		Game._req_add("test1", Gear.PRESETS[0])
+		Game._req_remove_slot(Game.slots[0].id)
+		Game.begin()
+		for s in Game.slots.duplicate():
+			if not s.bot:
+				Game._req_loadout(s.id, s.loadout, true)
+		var m: Match = Game.match_node
+		if not m:
+			_check(false, "the fight starts")
+			return
+		for v in m.views:
+			v.dev = ""
+			v.set_physics_process(false)
+		m.clock = 10.0
+		for s in Game.slots: # the person fights like the others
+			if not s.bot:
+				m.bots.append(Bot.new(m.fighters[s.id]))
+				m.bots[-1].level = 3
+		var was := {}
+		var t := 0.0
+		while not m.over and t < 40.0:
+			await get_tree().physics_frame
+			t += 1.0 / 60.0
+			for f: Fighter in m.fighters.values():
+				var before: Array = was.get(f.id, [0.0, 0.0, false])
+				if f.spike_wait > before[0] and f.spike_wait > 0.8 or f.burning > 0.0 and before[1] <= 0.0:
+					if f.pushed_age < 1.5:
+						pushed += 1
+					else:
+						own += 1
+				var open := f.state == Fighter.STUN and f._stun_len == 0.9
+				if open and not before[2]:
+					parries += 1
+				was[f.id] = [f.spike_wait, f.burning, open]
+		time += t
+	print("  note  %.0f s of fighting: %d knocked into a danger, %d blundered in, %d parries" % [time, pushed, own, parries])
+	_check(own <= 6, "computer fighters look where they walk")
+	_check(parries > 0, "they parry")
+	Game.leave()
+	await _steps(3)
+
+
+## Pictures of parrying, dangers and ice.
+func _hazards() -> void:
+	var gear: Dictionary = Gear.PRESETS[0]
+	for shot in ["parry", "spikes", "fire", "burning", "powder", "boom", "ice", "barricade", "rain", "omen", "bolt"]:
+		Game.fixed_seed = 3 if shot == "barricade" else 0
+		var fs := await _round(gear, gear, "rain" if shot in ["rain", "omen", "bolt"] else "snow")
+		var m: Match = Game.match_node
+		m.views[1].visible = false
+		(m.views[0].get_parent() as GridContainer).columns = 1
+		m.views[0].set_process(false)
+		var cam := Camera3D.new()
+		m.views[0]._view.add_child(cam)
+		cam.make_current()
+		var spikes: Vector3 = m.arena.zones[0].frame.origin
+		var fire := Vector3(7.6, 0, -1.2)
+		var look := Vector3(-16, 1, 1)
+		_put(fs[0], Vector3(-16, 0.05, 1.8), 0)
+		_put(fs[1], Vector3(-16, 0.05, 0.2), 180)
+		var wait := 20
+		match shot:
+			"parry":
+				await _duel_blow(fs[0], fs[1], Dev.LIGHT, 0.1)
+				wait = 5
+			"spikes":
+				look = spikes
+				_put(fs[1], spikes + Vector3(-1.7, 0.05, 0), 90)
+				_put(fs[0], spikes + Vector3(-3.0, 0.05, 0), -90)
+				await _steps(5)
+				_press(fs[0], Dev.SHOVE)
+				wait = 14
+			"barricade":
+				var z: Dictionary = m.arena.zones.filter(func(o): return o.kind == "spikes" and not o.has("back"))[0]
+				look = z.frame.origin
+				_put(fs[1], z.frame * Vector3(0, 0.05, 1.7), 0)
+			"fire", "rain":
+				look = fire
+				_put(fs[1], fire + Vector3(0, 0.05, 2.2), 0)
+				wait = 60
+			"burning":
+				fs[1].burning = 9.0
+				wait = 50
+			"powder", "boom":
+				var keg: Prop = m.arena.props.filter(func(p): return p.powder)[0]
+				_put(fs[0], Vector3(-16, 0.05, 3.5), 0)
+				_put(fs[1], Vector3(-16, 0.05, -1.6), 180)
+				await _steps(3)
+				keg.global_position = Vector3(-16, 0.61, 0.5)
+				m.light(keg, fs[0].id, 9.0 if shot == "powder" else 0.1)
+				wait = 20 if shot == "powder" else 16
+			"ice":
+				look = Vector3(10, 0, -12)
+				_put(fs[1], look + Vector3(0, 0.05, 1), 0)
+				fs[1].stamina = 100.0
+				await _steps(3)
+				_press(fs[1], Dev.DODGE, Vector2(0, -1))
+				wait = 14
+			"omen", "bolt":
+				m.omens.append([Vector3(-16, 0, 0.2), Match.OMEN if shot == "omen" else 0.1])
+				Game.event.rpc("omen", [Vector3(-16, 0, 0.2)])
+				wait = 45 if shot == "omen" else 12
+		var from := Vector3(4.2, 2.8, 3.6)
+		if shot in ["fire", "rain"]:
+			from = Vector3(-1.5, 2.2, 5.5)
+		elif shot == "spikes":
+			from = Vector3(-5.5, 3.0, -4.5)
+		cam.look_at_from_position(look + from, look + Vector3.UP * 0.4)
+		await _steps(wait)
+		await _shot("hazard_" + shot)
 
 
 func _balance() -> void:

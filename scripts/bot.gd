@@ -3,18 +3,22 @@ class_name Bot
 
 # think: seconds between decisions. defend: how often an attack is answered.
 # attack: how often a chance is used. aim: shooting error. damage: on what their blows do.
+# parry: how often a blocked blow is met at the last moment. shove: how often a push into a danger is seen.
 # react: seconds until an attack is noticed (0: only when they happen to think).
 const LEVELS := [
-	{"name": "easy", "think": [0.7, 1.4], "defend": 0.15, "attack": 0.6, "aim": 0.12, "damage": 0.7, "react": 0.0, "glory": 0.7},
-	{"name": "normal", "think": [0.3, 0.75], "defend": 0.45, "attack": 1.0, "aim": 0.02, "damage": 1.0, "react": 0.0, "glory": 1.0},
-	{"name": "hard", "think": [0.2, 0.5], "defend": 0.55, "attack": 1.0, "aim": 0.0, "damage": 1.0, "react": 0.16, "glory": 1.5},
-	{"name": "legendary", "think": [0.1, 0.28], "defend": 0.85, "attack": 1.0, "aim": 0.0, "damage": 1.0, "react": 0.07, "glory": 2.0},
+	{"name": "easy", "think": [0.7, 1.4], "defend": 0.15, "attack": 0.6, "aim": 0.12, "damage": 0.7, "react": 0.0, "parry": 0.0, "shove": 0.1, "glory": 0.7},
+	{"name": "normal", "think": [0.3, 0.75], "defend": 0.45, "attack": 1.0, "aim": 0.02, "damage": 1.0, "react": 0.0, "parry": 0.0, "shove": 0.35, "glory": 1.0},
+	{"name": "hard", "think": [0.2, 0.5], "defend": 0.55, "attack": 1.0, "aim": 0.0, "damage": 1.0, "react": 0.16, "parry": 0.15, "shove": 0.6, "glory": 1.5},
+	{"name": "legendary", "think": [0.1, 0.28], "defend": 0.85, "attack": 1.0, "aim": 0.0, "damage": 1.0, "react": 0.07, "parry": 0.35, "shove": 0.85, "glory": 2.0},
 ]
 
 var level := -1 # -1: whatever the game is set to
 var _saw := false # the enemy's current attack
 var _answer := -1.0 # seconds until it is answered
 var _tired := false
+var _parry := false # the answer will be a parry
+var _around := 1.0 # which way around a danger
+var _around_t := 0.0
 var _off := 0.0 # aiming error
 var _f: Fighter
 var _t := 0.0
@@ -123,7 +127,9 @@ func update(dt: float, fighters: Array) -> void:
 		_off = randf_range(-1.0, 1.0) * float(skill.aim)
 		_strafe = [-1.0, 1.0].pick_random()
 		var near := aware and flat < want + 0.6 and absf(to.y) < 1.6
-		if ranged and aware and flat < 25.0 and _sees(foe):
+		if near and flat < 1.8 and not ranged and foe.state != Fighter.DODGE and _edge(foe, to) and randf() < skill.shove:
+			_press(Dev.SHOVE)
+		elif ranged and aware and flat < 25.0 and _sees(foe):
 			_press(Dev.LIGHT if randf() < 0.7 else Dev.HEAVY)
 		elif near and foe.state == Fighter.ATTACK and skill.react == 0.0 and randf() < skill.defend:
 			if randf() < 0.6:
@@ -141,13 +147,56 @@ func update(dt: float, fighters: Array) -> void:
 					_press([Dev.LIGHT, Dev.LIGHT, Dev.LIGHT, Dev.HEAVY].pick_random())
 		elif near and randf() < skill.attack:
 			_press([Dev.LIGHT, Dev.LIGHT, Dev.LIGHT, Dev.HEAVY, Dev.SHOVE].pick_random())
+	var bang: Vector3 = _f.match_ref.threat(_f.global_position) if skill.defend > 0.3 else Vector3.INF
+	if bang != Vector3.INF: # get away from it, still facing the enemy
+		var off := (_f.global_position - bang).slide(Vector3.UP).rotated(Vector3.UP, -yaw)
+		move = Vector2(off.x, off.z).normalized() if off.length() > 0.1 else Vector2(1, 0)
 	var held := (1 << Dev.BLOCK) if _hold_block > 0.0 else 0
-	if _running:
+	if _f.match_ref.shaking() and skill.defend > 0.5 and flat > 3.5 and bang == Vector3.INF: # keep steady
+		held |= 1 << Dev.SNEAK
+	elif _running:
 		held |= 1 << Dev.SPRINT
 	_drawing = _drawing + dt if _f.drawing() else 0.0
 	if _drawing > 0.0 and (_f.drawn() < 1.0 or _drawing < 2.5 and not _sees(foe)): # let go when it is worth it
 		held |= (1 << Dev.LIGHT) | (1 << Dev.HEAVY)
+	move = _mind_step(move, yaw, dt)
 	_f.set_input(move, yaw + (_off if ranged else 0.0), pitch, held, _presses)
+
+
+## Walks around spikes and fire instead of into them.
+func _mind_step(move: Vector2, yaw: float, dt: float) -> Vector2:
+	_around_t -= dt
+	var inside: Dictionary = _f.arena.zone_at(_f.global_position, ["spikes", "fire"], 0.15)
+	if inside: # straight out again
+		var out := (_f.global_position - _f.arena.heart(inside, _f.global_position)).slide(Vector3.UP).rotated(Vector3.UP, -yaw)
+		return Vector2(out.x, out.z).normalized()
+	if move.length() < 0.1 or _safe(move, yaw):
+		return move
+	if _around_t <= 0.0:
+		_around = [-1.0, 1.0].pick_random()
+	_around_t = 1.0
+	for turn in [0.7, 1.3, -0.7, -1.3, 2.0, -2.0]:
+		var other := move.rotated(turn * _around)
+		if _safe(other, yaw):
+			return other
+	return Vector2.ZERO
+
+
+func _safe(move: Vector2, yaw: float) -> bool:
+	var at := _f.global_position
+	if _f.arena.zone_at(at, ["spikes", "fire"], 0.3): # already in it: any way out will do
+		return true
+	var way := Basis(Vector3.UP, yaw) * Vector3(move.x, 0, move.y).normalized()
+	for d in [0.6, 1.2, 1.8]:
+		if _f.arena.zone_at(at + way * d, ["spikes", "fire"], 0.4):
+			return false
+	return true
+
+
+## Would a shove send them into something nasty?
+func _edge(foe: Fighter, to: Vector3) -> bool:
+	var way := to.slide(Vector3.UP).normalized()
+	return [0.7, 1.4].any(func(d): return not _f.arena.zone_at(foe.global_position + way * d, ["spikes", "fire"]).is_empty())
 
 
 ## Who to go for: somebody close, but not where others are already busy, and
@@ -171,6 +220,9 @@ func _watch(foe: Fighter, flat: float, skill: Dictionary, dt: float) -> void:
 		_saw = true
 		if randf() < skill.defend and _f.state in [Fighter.IDLE, Fighter.BLOCK]:
 			_answer = skill.react
+			_parry = randf() < skill.parry
+			if _parry: # wait until just before it lands
+				_answer = maxf(_answer, foe.st.windup * Fighter.heavy_time(foe.st, foe.heavy) - foe.state_t - 0.1)
 	elif not danger:
 		if _saw and _hold_block > 0.0: # their blow is spent
 			_hold_block = 0.0
@@ -179,7 +231,10 @@ func _watch(foe: Fighter, flat: float, skill: Dictionary, dt: float) -> void:
 	if _answer >= 0.0:
 		_answer -= dt
 		if _answer < 0.0 and danger:
-			if _f.stamina > 45.0 and randf() < 0.3:
+			if _parry:
+				_press(Dev.BLOCK)
+				_hold_block = 0.4
+			elif _f.stamina > 45.0 and randf() < 0.3:
 				_press(Dev.DODGE)
 			else:
 				_hold_block = 0.7
@@ -204,6 +259,8 @@ func _sees(foe: Fighter) -> bool:
 func _nearest_flask() -> Vector3:
 	var best := Vector3.INF
 	for n: Node3D in _f.match_ref.flasks.values():
+		if _f.arena.zone_at(n.global_position, ["spikes", "fire"], 0.4):
+			continue
 		if best == Vector3.INF or _f.global_position.distance_to(n.global_position) < _f.global_position.distance_to(best):
 			best = n.global_position
 	return best

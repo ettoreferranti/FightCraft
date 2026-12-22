@@ -5,6 +5,12 @@ extends Node3D
 
 const DECK_WARNING := 0.4 # seconds between the pole breaking and the platform falling
 const GAP := 1.7
+const FROZEN := ["snow", "christmas"] # weather with frozen lakes
+const STAKES := Vector2(3.6, 0.75) # half the size of a row along a wall
+const BARRICADE := Vector2(2.4, 0.75)
+const FIRE := Vector2(0.8, 0.8)
+const TOPPLE := 0.45 # seconds a lantern takes to fall over
+const MELTED := 1.5 # around a fire there is no ice
 const BULBS := [Color("ff3b30"), Color("ffd02e"), Color("35d65a"), Color("3fa2ff"), Color("ff6ad5")]
 
 var look := "snow"
@@ -16,6 +22,9 @@ var spawns := [Vector3(-16, 0.1, 0), Vector3(16, 0.1, 0), Vector3(0, 0.1, -11.5)
 var blocks: Array = [] # {node, hp, min, above, col}
 var props: Array[Prop] = []
 var decks: Array = [] # platforms held up by poles: {node, size, down}
+var zones: Array = [] # ground that does something: {kind, frame, half, round, ...}
+var trees: Array[Node3D] = []
+var lanterns: Array = [] # {node, down}
 var _stains: Array = []
 var _rng := RandomNumberGenerator.new()
 var _frame := Transform3D.IDENTITY # where the piece being built stands
@@ -87,6 +96,16 @@ func _classic() -> void:
 		_prop(Vector3(s * 16, 0.7, 10 * s), true)
 	_tracking = false
 	_theme()
+	for q in [0, 2]:
+		var s := 1.0 if q == 0 else -1.0
+		_frame = _turned(Vector3(half - 1.0 - STAKES.y, 0, 11) * s, q + 1)
+		_stakes()
+		_frame = _turned(Vector3(7.6, 0, -1.2) * s, q)
+		_fire()
+		_frame = _turned(Vector3(-5, 0, 12) * s, q)
+		_powder()
+		if look in FROZEN:
+			_ice(Vector3(9.5, 0, -11.5) * s, 8.0, [0.4, 2.0], q)
 
 
 # --- generated arenas ---------------------------------------------------------------
@@ -153,6 +172,16 @@ func _generate() -> void:
 		_scatter(_barrel, Vector2(0.5, 0.5), 1.0)
 	for i in (10 if big else 4):
 		_scatter(_bush.bind(Vector3.ZERO), Vector2(1.4, 1.4), 0.2)
+	# last, so that a number still gives the arena it always gave
+	for i in (4 if big else 2):
+		if not _along_wall() and not _scatter(_barricade, BARRICADE, 0.9):
+			_scatter(_barricade, BARRICADE, 0.3)
+	for i in (2 if big else 1):
+		for d in [[_fire, FIRE], [_powder, Vector2(0.5, 0.5)], [_fire, FIRE]]:
+			if not _scatter(d[0], d[1], 1.0):
+				_scatter(d[0], d[1], 0.4)
+	if look in FROZEN:
+		_freeze()
 
 
 ## Pieces that belong to a special look.
@@ -168,6 +197,131 @@ func _theme() -> void:
 		for i in 2:
 			_scatter(_reindeer.bind(i == 0), Vector2(0.5, 1.0), 1.2)
 			_scatter(_snowman, Vector2(0.6, 0.6), 1.2)
+
+
+# --- dangers and ice --------------------------------------------------------------------
+
+func _zone(kind: String, size: Vector2, circle := false) -> void:
+	zones.append({"kind": kind, "frame": _frame, "half": size, "round": circle})
+
+
+func _model() -> Node3D:
+	var n := Node3D.new()
+	n.transform = _frame
+	add_child(n)
+	return n
+
+
+## Sharpened stakes leaning out of the castle wall (which is at +Z).
+func _stakes() -> void:
+	Looks.stakes(_model(), STAKES)
+	_zone("spikes", STAKES)
+	zones[-1].back = STAKES.y
+
+
+## A log with stakes through it, in the open. You cannot walk through, only jump over.
+func _barricade() -> void:
+	_hidden_box(Vector3(0, 0.4, 0), Vector3(BARRICADE.x * 2.0, 0.8, 0.3))
+	Looks.barricade(_model(), BARRICADE)
+	_zone("spikes", BARRICADE)
+
+
+## A row of stakes and its twin where the outer wall is free. Returns false if it is not.
+func _along_wall() -> bool:
+	var reach := int(half - 4.5 - STAKES.x) * 2
+	for attempt in 40:
+		var q := _rng.randi() % 4
+		var at := Vector3(_rng.randi_range(-reach, reach) * 0.5, 0, half - 1.0 - STAKES.y)
+		var one := _turned(Vector3.ZERO, q).translated_local(at)
+		var a := _footprint(one, STAKES)
+		if _taken.any(func(t): return t.intersects(a.grow(0.6))):
+			continue
+		for f in [one, _turned(Vector3.ZERO, q + 2).translated_local(at)]:
+			_frame = f
+			_taken.append(_footprint(f, STAKES))
+			_stakes()
+		return true
+	return false
+
+
+## Rain puts it out, and then it is harmless.
+func _fire() -> void:
+	Looks.fire_pit(_model(), FIRE.x, look != "rain")
+	if look != "rain":
+		_zone("fire", FIRE, true)
+
+
+func _powder() -> void:
+	_prop(Vector3(0, 0.61, 0), true)
+	props[-1].fill_with_powder()
+
+
+## A frozen lake with a wavy shore. Everything else stands on it or freezes into it.
+func _ice(at: Vector3, r: float, waves: Array, quarter := 0) -> void:
+	_frame = _turned(at, quarter)
+	_zone("ice", Vector2(r, r), true)
+	zones[-1].waves = waves
+	var shore := PackedVector2Array()
+	for i in 72:
+		var a := i * TAU / 72.0
+		shore.append(Vector2(cos(a), sin(a)) * _shore(zones[-1], a))
+	Looks.ice(_model(), shore)
+	for z in zones: # a fire melts the ice around it
+		if z.kind == "fire" and not zone_at(z.frame.origin, ["ice"]).is_empty():
+			var bank := Gear.add(self, Gear.cyl(MELTED, MELTED, 0.02, 24), z.frame.origin + Vector3.UP * 0.02, _material("ground"))
+			bank.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
+## How far the shore of a lake is from its middle in this direction.
+static func _shore(z: Dictionary, a: float) -> float:
+	return z.half.x * (1.0 + 0.13 * sin(2.0 * a + z.waves[0]) + 0.07 * sin((4.0 if z.half.x > 11.0 else 3.0) * a + z.waves[1]))
+
+
+## Either one great lake in the middle or two on opposite sides.
+func _freeze() -> void:
+	var waves := [_rng.randf() * TAU, _rng.randf() * TAU]
+	if _rng.randi() % 2:
+		_ice(Vector3.ZERO, 18.0 if big else 12.5, waves) # its waves look the same from both sides
+		return
+	var r := 11.0 if big else 8.0
+	var a := _rng.randf() * TAU
+	var at := Vector3(cos(a), 0, sin(a)) * (half * 0.52)
+	_ice(at, r, waves)
+	_ice(-at, r, waves, 2)
+
+
+## The zone of one of these kinds at this spot on the ground, or {}.
+func zone_at(at: Vector3, kinds: Array, margin := 0.0) -> Dictionary:
+	if at.y > 0.6:
+		return {}
+	for z in zones:
+		if z.kind not in kinds:
+			continue
+		var to: Vector3 = z.frame.affine_inverse() * at
+		if z.kind == "ice":
+			if Vector2(to.x, to.z).length() < _shore(z, atan2(to.z, to.x)) + margin:
+				return z
+		elif Vector2(to.x, to.z).length() < z.half.x + margin if z.round else (absf(to.x) < z.half.x + margin and absf(to.z) < z.half.y + margin):
+			return z
+	return {}
+
+
+## `height`: how far the middle of a crate may be above it.
+func on_ice(at: Vector3, height := 0.0) -> bool:
+	at.y -= height
+	return not zone_at(at, ["ice"]).is_empty() and zone_at(at, ["fire"], MELTED - FIRE.x).is_empty()
+
+
+## The spot in a danger that somebody standing at `at` should be pushed away from.
+func heart(z: Dictionary, at: Vector3) -> Vector3:
+	if z.round:
+		return z.frame.origin
+	var to: Vector3 = z.frame.affine_inverse() * at
+	return z.frame * Vector3(to.x, 0, z.get("back", 0.0))
+
+
+func in_water(at: Vector3) -> bool:
+	return not zone_at(at, ["water"]).is_empty()
 
 
 func _tree_hill() -> void:
@@ -191,6 +345,7 @@ func _hidden_box(pos: Vector3, size: Vector3, kind := "wood") -> StaticBody3D:
 func _tree(y: float) -> void:
 	var b := _hidden_box(Vector3(0, y + 1.5, 0), Vector3(0.6, 3.0, 0.6))
 	Looks.cherry_tree(b, _rng)
+	trees.append(b)
 	Looks.fallen_petals(b, -1.5)
 
 
@@ -207,10 +362,69 @@ func _pond() -> void:
 	n.transform = _frame
 	add_child(n)
 	Looks.pond(n)
+	_zone("water", Vector2(1.85, 1.85), true)
 
 
 func _lantern() -> void:
-	Looks.lantern(_hidden_box(Vector3(0, 0.75, 0), Vector3(0.6, 1.5, 0.6)))
+	var b := _hidden_box(Vector3(0, 0.75, 0), Vector3(0.6, 1.5, 0.6))
+	Looks.lantern(b)
+	lanterns.append({"node": b, "down": false})
+
+
+## Where the light of a lantern ends up when it falls this way.
+func lantern_falls(index: int, way: Vector3) -> Vector3:
+	return lanterns[index].node.position * Vector3(1, 0, 1) + way * 1.1
+
+
+## Runs everywhere: it tips over, and what burned inside burns on the ground, unless that is the pond.
+func topple_lantern(index: int, way: Vector3) -> void:
+	var l: Dictionary = lanterns[index]
+	l.down = true
+	var n: Node3D = l.node
+	n.collision_layer = 0
+	var foot := n.position * Vector3(1, 0, 1)
+	var upright := n.basis
+	var at := lantern_falls(index, way)
+	var tw := n.create_tween()
+	tw.tween_method(func(k: float):
+		n.transform = Transform3D(Basis(Vector3.UP.cross(way).normalized(), k * 1.5), foot) * Transform3D(upright, Vector3.UP * 0.75),
+		0.0, 1.0, TOPPLE).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
+	tw.tween_callback(func():
+		burst(at + Vector3.UP * 0.2, _material("stone"), 10, 0.1, 3.0)
+		if in_water(at):
+			return
+		_frame = Transform3D(Basis.IDENTITY, at)
+		Looks.campfire(_model(), 0.6)
+		_zone("fire", Vector2(0.6, 0.6), true))
+
+
+## Runs everywhere: brick cracks. It takes half as much to bring down, and any weapon will do.
+func crack_walls() -> void:
+	var dark := Gear.mat(Color("1b1716"))
+	for i in blocks.size():
+		var b: Dictionary = blocks[i]
+		if b.kind != "brick" or b.hp <= 0.0 or b.has("cracked"):
+			continue
+		b.cracked = true
+		b.hp *= 0.5
+		b.min = 4.0
+		var size: Vector3 = b.node.get_child(0).shape.size
+		var along_z := size.z > size.x
+		var from := Vector2(-0.35 + i % 3 * 0.3, 0.5)
+		for k in 5: # one jagged line from top to bottom
+			var to := Vector2(from.x + (0.13 if (k + i) % 2 else -0.11), from.y - 0.2)
+			var a := from * Vector2(2.0, size.y)
+			var c := to * Vector2(2.0, size.y)
+			var mid := (a + c) * 0.5
+			var tilt := atan2(c.y - a.y, c.x - a.x)
+			var long := a.distance_to(c) + 0.03
+			var deep := minf(size.x, size.z) + 0.05
+			if along_z:
+				Gear.add(b.node, Gear.box(deep, 0.06, long), Vector3(0, mid.y, mid.x), dark, Vector3(-rad_to_deg(tilt), 0, 0))
+			else:
+				Gear.add(b.node, Gear.box(long, 0.06, deep), Vector3(mid.x, mid.y, 0), dark, Vector3(0, 0, rad_to_deg(tilt)))
+			from = to
+		burst(b.node.global_position + Vector3.UP * size.y * 0.5, _material("brick"), 5, 0.08, 2.0)
 
 
 func _reindeer(red_nose: bool) -> void:
@@ -312,8 +526,8 @@ func start_of(i: int, camp := -1) -> Vector3:
 	return at + ahead.cross(Vector3.UP) * [0.0, 1.25, -1.25][i % 3] - ahead * (1.2 * (i / 3) - (0.6 if big else 0.0))
 
 
-## Finds a free spot for a piece and its mirror image. Skips it if there is none.
-func _scatter(build: Callable, half: Vector2, gap: float) -> void:
+## Finds a free spot for a piece and its mirror image. Returns false if there is none.
+func _scatter(build: Callable, half: Vector2, gap: float) -> bool:
 	var reach := int(self.half - 3) * 2 # `half` alone is the piece's size here
 	for attempt in 60:
 		var at := Vector3(_rng.randi_range(-reach, reach) * 0.5, 0, _rng.randi_range(-reach, reach) * 0.5)
@@ -330,7 +544,8 @@ func _scatter(build: Callable, half: Vector2, gap: float) -> void:
 		for f in [one, two]:
 			_frame = f
 			build.call()
-		return
+		return true
+	return false
 
 
 func _turned(at: Vector3, quarter: int) -> Transform3D:
@@ -681,6 +896,7 @@ func _prop(pos: Vector3, barrel: bool) -> void:
 	else:
 		p.setup(barrel, _material("wood"), _material("dark"))
 	p.transform = _frame * Transform3D(Basis.IDENTITY, pos)
+	p.arena = self
 	add_child(p)
 	props.append(p)
 	if _tracking:
@@ -737,6 +953,8 @@ func _stain(pos: Vector3, radius: float) -> MeshInstance3D:
 	var s := Gear.add(hit.collider, Gear.cyl(radius, radius, 0.01, 10), Vector3.ZERO, _blood_material())
 	var side: Vector3 = hit.normal.cross(Vector3.FORWARD).normalized()
 	s.global_transform = Transform3D(Basis(side, hit.normal, side.cross(hit.normal)), hit.position + hit.normal * randf_range(0.004, 0.012))
+	if on_ice(hit.position):
+		s.position.y += 0.02
 	s.scale = Vector3(randf_range(0.7, 1.3), 1, randf_range(0.7, 1.3))
 	s.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_stains.append(s)

@@ -1,6 +1,6 @@
 class_name Looks
-## Weather and special themes. Only changes how an arena looks and sounds, plus
-## a few themed pieces that Arena places.
+## Weather and special themes: how an arena looks and sounds, plus the models of
+## themed pieces, dangers and ice that Arena places.
 
 const ALL := ["sun", "sunrise", "rain", "snow", "fog", "garden", "christmas"]
 const NAMES := {"": "Surprise", "sun": "Sun", "sunrise": "Sunrise", "rain": "Rain", "snow": "Snow",
@@ -112,6 +112,216 @@ static func glow(col: Color) -> StandardMaterial3D:
 	return m
 
 
+# --- dangers and ice ---------------------------------------------------------------------
+
+## Many alike sharpened poles, `length` long from the place and in the direction (+Y) given.
+static func _poles(n: Node3D, places: Array, length: float) -> void:
+	for part in [[0.065, 0.075, length - 0.3, (length - 0.3) * 0.5, "8a6237"], [0.0, 0.065, 0.3, length - 0.15, "e6cf9f"]]:
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = Gear.cyl(part[0], part[1], part[2], 7)
+		mm.instance_count = places.size()
+		for i in places.size():
+			mm.set_instance_transform(i, places[i].translated_local(Vector3(0, part[3], 0)))
+		var mi := MultiMeshInstance3D.new()
+		mi.multimesh = mm
+		mi.material_override = Gear.mat(Color(part[4]))
+		n.add_child(mi)
+
+
+static func _pointing(at: Vector3, way: Vector3) -> Transform3D:
+	return Transform3D(Basis(Quaternion(Vector3.UP, way.normalized())), at)
+
+
+## Two rows leaning away from the wall at +Z, held by beams.
+static func stakes(n: Node3D, size: Vector2) -> void:
+	var long := []
+	var short := []
+	for i in int(size.x * 2.0 / 0.4):
+		var x := -size.x + 0.2 + i * 0.4
+		long.append(_pointing(Vector3(x, 0.1, size.y - 0.1), Vector3((i * 7 % 5 - 2) * 0.05, 0.85 + i % 3 * 0.08, -0.85)))
+		short.append(_pointing(Vector3(x + 0.2, 0.0, size.y - 0.55), Vector3((i * 3 % 5 - 2) * 0.05, 0.6 + i % 2 * 0.1, -0.85)))
+	_poles(n, long, 1.6)
+	_poles(n, short, 1.1)
+	var dark := Gear.mat(Color("4a3220"))
+	Gear.add(n, Gear.box(size.x * 2.0, 0.16, 0.16), Vector3(0, 0.55, size.y - 0.42), dark)
+	Gear.add(n, Gear.box(size.x * 2.0, 0.2, 0.3), Vector3(0, 0.1, size.y - 0.15), dark)
+
+
+static func barricade(n: Node3D, size: Vector2) -> void:
+	var places := []
+	for i in int(size.x * 2.0 / 0.32):
+		var lean := 0.85 if i % 2 else -0.85
+		var way := Vector3(0, 0.8, lean).normalized()
+		places.append(_pointing(Vector3(-size.x + 0.16 + i * 0.32, 0.55, 0) - way * 0.75, way))
+	_poles(n, places, 1.6)
+	Gear.add(n, Gear.cyl(0.14, 0.14, size.x * 2.0 + 0.3, 9), Vector3(0, 0.55, 0), Gear.mat(Color("4a3220")), Vector3(0, 0, 90))
+
+
+static func fire_pit(n: Node3D, r: float, lit: bool) -> void:
+	var stone := Gear.mat(Color("5d5a5e"))
+	for i in 11:
+		var a := i * TAU / 11.0
+		Gear.add(n, Gear.box(0.34, 0.24, 0.26), Vector3(cos(a), 0, sin(a)) * r + Vector3.UP * 0.1, stone, Vector3(0, -rad_to_deg(a) + 90 + i % 3 * 7, 0))
+	Gear.add(n, Gear.cyl(r, r, 0.03, 16), Vector3(0, 0.015, 0), Gear.mat(Color("1d1816")))
+	for i in 3:
+		Gear.add(n, Gear.cyl(0.08, 0.09, r * 1.5, 7), Vector3(0, 0.12 + i * 0.05, 0), Gear.mat(Color("2f1e14")), Vector3(90, i * 60, 0))
+	if not lit:
+		n.add_child(_smoke())
+		return
+	campfire(n, r)
+
+
+static func campfire(n: Node3D, r: float) -> void:
+	var f := flames(r * 0.75)
+	f.position.y = 0.15
+	n.add_child(f)
+	blaze(f, true)
+	for i in 5: # tongues of fire that never stand still
+		var a := i * TAU / 4.0
+		var tall := 1.0 if i == 4 else 0.62
+		var at := Vector3.ZERO if i == 4 else Vector3(cos(a), 0, sin(a)) * r * 0.32
+		var tongue := Node3D.new()
+		tongue.position = at + Vector3.UP * 0.12
+		n.add_child(tongue)
+		for c in [["ff7a1c", 1.0], ["ffd65a", 0.58]]:
+			var m := glow(Color(c[0], 0.85))
+			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			var cone := Gear.add(tongue, Gear.cyl(0.0, 0.2 * c[1], tall * c[1], 8), Vector3(0, tall * c[1] * 0.5, 0), m)
+			cone.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var tw := tongue.create_tween().set_loops()
+		for k in 3:
+			tw.tween_property(tongue, "scale", Vector3(1.0 - k * 0.12, 0.75 + (k * 2 + i) % 3 * 0.25, 1.0 - k * 0.12), 0.11 + i * 0.017)
+			tw.parallel().tween_property(tongue, "rotation", Vector3((k - 1) * 0.12, 0, ((k + i) % 3 - 1) * 0.14), 0.11 + i * 0.017)
+
+
+## Flames about as wide as `r`, with their light. Switched on and off with blaze().
+static func flames(r: float) -> Node3D:
+	var n := Node3D.new()
+	var p := CPUParticles3D.new()
+	p.emitting = false
+	p.amount = 60
+	p.lifetime = 0.7
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	p.emission_sphere_radius = r
+	p.direction = Vector3.UP
+	p.spread = 12
+	p.gravity = Vector3(0, 2.0, 0)
+	p.initial_velocity_min = 0.8
+	p.initial_velocity_max = 1.8
+	p.angular_velocity_max = 200
+	p.scale_amount_min = 0.5
+	var small := Curve.new()
+	small.add_point(Vector2(0, 1))
+	small.add_point(Vector2(1, 0.3))
+	p.scale_amount_curve = small
+	var fade := Gradient.new()
+	fade.set_color(0, Color("ffe27a"))
+	fade.set_color(1, Color("d3260c"))
+	fade.add_point(0.35, Color("ff8a1f"))
+	p.color_ramp = fade
+	p.mesh = Gear.ball(0.2)
+	p.mesh.radial_segments = 6
+	p.mesh.rings = 3
+	var m := glow(Color.WHITE)
+	m.vertex_color_use_as_albedo = true
+	p.mesh.material = m
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	n.add_child(p)
+	var light := OmniLight3D.new()
+	light.light_color = Color("ff9a3d")
+	light.light_energy = 1.6
+	light.omni_range = 5.0
+	light.position.y = 0.6
+	light.visible = false
+	n.add_child(light)
+	return n
+
+
+static func blaze(f: Node3D, on: bool) -> void:
+	f.get_child(0).emitting = on
+	f.get_child(1).visible = on
+
+
+static func _smoke() -> CPUParticles3D:
+	var p := CPUParticles3D.new()
+	p.amount = 14
+	p.lifetime = 2.6
+	p.position.y = 0.3
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	p.emission_sphere_radius = 0.25
+	p.direction = Vector3(0.15, 1, 0)
+	p.spread = 8
+	p.gravity = Vector3.ZERO
+	p.initial_velocity_min = 0.5
+	p.initial_velocity_max = 0.9
+	p.mesh = Gear.ball(0.22)
+	p.mesh.radial_segments = 8
+	p.mesh.rings = 4
+	var m := glow(Color(0.62, 0.64, 0.68, 0.22))
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	p.mesh.material = m
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return p
+
+
+static func ice(n: Node3D, shore: PackedVector2Array) -> void:
+	var clear := Gear.mat(Color("86bfe0"), 0.5)
+	clear.roughness = 0.06
+	for layer in [[1.0, 0.008, Gear.mat(Color("e4f1fa"))], [0.96, 0.02, clear]]:
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		st.set_normal(Vector3.UP)
+		for i in shore.size():
+			var a: Vector2 = shore[i] * layer[0]
+			var b: Vector2 = shore[(i + 1) % shore.size()] * layer[0]
+			for p in [Vector2.ZERO, a, b]:
+				st.add_vertex(Vector3(p.x, layer[1], p.y))
+		var mi := Gear.add(n, st.commit(), Vector3.ZERO, layer[2])
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var crack := Gear.mat(Color("d8eefb"))
+	for i in 26: # forks of cracks all over it
+		var out: Vector2 = shore[i * 29 % shore.size()] * (0.15 + 0.7 * (i * 5 % 13) / 13.0)
+		for k in 3:
+			var long := 0.7 + (i + k) % 4 * 0.45
+			var turn := i * 1.13 + k * 2.2
+			var c := Gear.add(n, Gear.box(long, 0.002, 0.03), Vector3(out.x, 0.022, out.y) + Vector3(cos(turn), 0, -sin(turn)) * long * 0.5, crack, Vector3(0, rad_to_deg(turn), 0))
+			c.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
+## Where lightning is about to strike.
+static func omen(r: float) -> Node3D:
+	var ring := Node3D.new()
+	var m := glow(Color(0.7, 0.85, 1.0, 0.75))
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	var edge := TorusMesh.new()
+	edge.inner_radius = r - 0.1
+	edge.outer_radius = r
+	Gear.add(ring, edge, Vector3.ZERO, m).scale.y = 0.2
+	var core := Gear.add(ring, Gear.cyl(r, r, 0.01, 24), Vector3.ZERO, m)
+	core.scale = Vector3(0.05, 1, 0.05)
+	core.create_tween().tween_property(core, "scale", Vector3.ONE, Match.OMEN)
+	return ring
+
+
+static func lightning() -> Node3D:
+	var n := Node3D.new()
+	var m := glow(Color("eef6ff"))
+	var at := Vector3.ZERO
+	while at.y < 22.0:
+		var to := Vector3(randf_range(-0.9, 0.9), at.y + randf_range(1.2, 2.4), randf_range(-0.9, 0.9))
+		var bit := Gear.add(n, Gear.box(0.13, at.distance_to(to) + 0.1, 0.13), (at + to) * 0.5, m)
+		bit.basis = Basis(Quaternion(Vector3.UP, (to - at).normalized()))
+		at = to
+	var light := OmniLight3D.new()
+	light.light_color = Color("cfe2ff")
+	light.light_energy = 9.0
+	light.omni_range = 22.0
+	light.position.y = 3.0
+	n.add_child(light)
+	return n
+
+
 # --- Japanese garden --------------------------------------------------------------------
 
 static func cherry_tree(n: Node3D, rng: RandomNumberGenerator) -> void:
@@ -126,6 +336,33 @@ static func cherry_tree(n: Node3D, rng: RandomNumberGenerator) -> void:
 		Gear.add(n, Gear.ball(rng.randf_range(1.0, 1.3)), Vector3(0, rng.randf_range(2.7, 3.2), 0) + out * 1.7, pinks[i % 3])
 		Gear.add(n, Gear.ball(rng.randf_range(0.6, 0.8)), Vector3(0, rng.randf_range(2.4, 3.6), 0) + out.rotated(Vector3.UP, 0.6) * 2.3, pinks[(i + 1) % 3])
 	Gear.add(n, Gear.ball(1.5), Vector3(0, 3.8, 0), pinks[1])
+
+
+## Shaken out of a cherry tree for `time` seconds.
+static func petal_shower(time: float) -> CPUParticles3D:
+	var p := CPUParticles3D.new()
+	p.amount = 160
+	p.lifetime = 2.4
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	p.emission_sphere_radius = 2.2
+	p.direction = Vector3.DOWN
+	p.spread = 50
+	p.gravity = Vector3(0, -1.2, 0)
+	p.initial_velocity_min = 0.4
+	p.initial_velocity_max = 1.6
+	p.angular_velocity_min = -300
+	p.angular_velocity_max = 300
+	p.angle_max = 360
+	p.particle_flag_rotate_y = true
+	p.mesh = Gear.box(0.15, 0.1, 0.015)
+	p.mesh.material = glow(Color("ffb4cc"))
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var tw := p.create_tween()
+	tw.tween_interval(time)
+	tw.tween_property(p, "emitting", false, 0.0)
+	tw.tween_interval(3.0)
+	tw.tween_callback(p.queue_free)
+	return p
 
 
 static func fallen_petals(n: Node3D, floor_y: float) -> void:

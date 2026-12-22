@@ -15,6 +15,8 @@ const TALL := 1.8
 const CROUCHED := 1.3
 const SPRINT_COST := 20.0 # stamina per second
 const JUMP_COST := 10.0
+const PARRY := 0.2 # a guard raised this shortly before a blow turns it back
+const PARRY_REST := 0.45 # hammering the button does not help
 const CLIMB_COST := 15.0 # pulling yourself up a ledge; ladders are free
 const WORLD := 1
 const FIGHTERS := 2
@@ -75,6 +77,15 @@ var _breather := 0.0 # after a chain of hits: blows hurt but cannot stagger you,
 var _knock := Vector3.ZERO
 var held_on := false # the last hit did not stop the swing
 var _tangle_wait := 0.0
+var _guard_age := 9.0 # since the block button went down
+var _guard_sharp := false # that press can still parry
+var pushed_by := -1 # who last sent this fighter flying, and how long ago
+var pushed_age := 9.0
+var burning := 0.0 # seconds left on fire
+var burnt_by := -1
+var spike_wait := 0.0
+var _scorch_t := 0.0
+var _flames: Node3D
 var _climb_from := Vector3.ZERO
 var _climb_to := Vector3.ZERO
 var _dodge_dir := Vector3.ZERO
@@ -141,6 +152,9 @@ func set_input(move: Vector2, yaw: float, pitch: float, held: int, presses: Pack
 	in_held = held
 	for i in Dev.COUNT:
 		if presses[i] != _presses[i]:
+			if i == Dev.BLOCK:
+				_guard_sharp = _guard_age > PARRY_REST
+				_guard_age = 0.0
 			if i < Dev.SNEAK: # sneak and sprint are held, not queued
 				_queued = i
 				_queue_t = 0.3
@@ -189,6 +203,9 @@ func simulate(dt: float) -> void:
 	_since_hit += dt
 	_breather -= dt
 	_tangle_wait -= dt
+	_guard_age += dt
+	pushed_age += dt
+	spike_wait -= dt
 	_gait(dt)
 	if aiming and ammo <= 0 and state != ATTACK: # out of arrows: back to the main weapon
 		equip(false)
@@ -244,9 +261,14 @@ func simulate(dt: float) -> void:
 				_go(IDLE)
 			return
 	var accel := (30.0 if state == STUN else 45.0) if grounded else 14.0
+	var icy := grounded and arena.on_ice(global_position)
+	if icy: # hard to get going, harder to stop
+		accel = 3.0 if state == STUN else (6.5 if wish.length() > 0.1 else 3.0)
+	elif grounded and arena.in_water(global_position):
+		target *= 0.6
 	velocity.x = move_toward(velocity.x, target.x + _knock.x, accel * dt)
 	velocity.z = move_toward(velocity.z, target.z + _knock.z, accel * dt)
-	_knock *= exp(-9.0 * dt)
+	_knock *= exp(-(4.0 if icy else 9.0) * dt)
 	var on_ladder := false
 	if state in [IDLE, BLOCK] and wish.length() > 0.3:
 		on_ladder = _ladder(wish.normalized())
@@ -380,6 +402,9 @@ func _free_actions(wish: Vector3) -> void:
 		# sneaking rests you, so dodging out of it would be a free escape
 		if grounded and not sneaking and not _wants_sneak() and _spend(22.0):
 			_dodge_dir = wish.normalized() if wish.length() > 0.2 else forward() * -1.0
+			if arena.on_ice(global_position): # push off once, then glide
+				velocity.x = _dodge_dir.x * 9.0
+				velocity.z = _dodge_dir.z * 9.0
 			_go(DODGE)
 	elif _take(Dev.SHOVE):
 		if _spend(15.0):
@@ -587,7 +612,6 @@ func is_falling_attack() -> bool:
 	return not grounded and _fall_speed > 2.0
 
 
-## Returns what happened: "hit", "block", "guardbreak", "miss" or "kill".
 ## A heavy swing that is well under way cannot be stopped by a light blow.
 func _steady(amount: float) -> bool:
 	if state != ATTACK or st.heft < 0.2 or amount > 22.0 + 6.0 * st.heft:
@@ -607,6 +631,33 @@ func tangle() -> bool:
 	return true
 
 
+## Is the guard up, and only just?
+func _parries() -> bool:
+	return state == BLOCK and _guard_sharp and _guard_age <= PARRY
+
+
+## Their blow was turned back: wide open for a moment, however heavy the weapon.
+func parried() -> void:
+	if state == DEAD:
+		return
+	_stun_len = 0.9
+	_escape_at = 0.6
+	_streak = 0
+	_breather = 0.0
+	_queued = -1
+	_go(STUN)
+
+
+## The ground moves under your feet: a short stagger, nothing more.
+func stumble() -> void:
+	_stun_len = 0.35
+	_escape_at = 0.2
+	velocity.x *= 0.4
+	velocity.z *= 0.4
+	_go(STUN)
+
+
+## Returns what happened: "hit", "block", "parry", "guardbreak", "miss" or "kill".
 func take_hit(amount: float, from: Vector3, knock: float, pierce := 0.0, guard := 0.0, blockable := true) -> String:
 	if state == DEAD or (state == DODGE and state_t < 0.28):
 		return "miss"
@@ -615,6 +666,9 @@ func take_hit(amount: float, from: Vector3, knock: float, pierce := 0.0, guard :
 	away = away.normalized()
 	var result := "hit"
 	if blockable and state == BLOCK and forward().dot(-away) > 0.25:
+		if _parries():
+			stamina = minf(100.0, stamina + 15.0)
+			return "parry"
 		var stop: float = st.block * (1.0 - guard)
 		stamina -= amount * 1.3
 		_regen_wait = 0.8
@@ -662,6 +716,7 @@ func take_hit(amount: float, from: Vector3, knock: float, pierce := 0.0, guard :
 
 func die() -> void:
 	hp = 0.0
+	burning = 0.0
 	_go(DEAD)
 	collision_layer = 0
 	collision_mask = WORLD
@@ -718,7 +773,7 @@ func _try_mantle(dir: Vector3) -> bool:
 # --- network -------------------------------------------------------------------
 
 func pack() -> Array:
-	return [id, global_position, rotation.y, state, state_t, heavy, hp, stamina, shown_speed, grounded, in_pitch, dir, slide, sneaking, sprinting, aiming, ammo, in_yaw]
+	return [id, global_position, rotation.y, state, state_t, heavy, hp, stamina, shown_speed, grounded, in_pitch, dir, slide, sneaking, sprinting, aiming, ammo, in_yaw, burning]
 
 
 func unpack(d: Array) -> void:
@@ -747,6 +802,7 @@ func unpack(d: Array) -> void:
 	sprinting = d[14]
 	ammo = d[16]
 	in_yaw = d[17] # for whoever is watching them
+	burning = d[18]
 	if d[15] != aiming:
 		equip(d[15])
 
@@ -771,6 +827,12 @@ func _process(dt: float) -> void:
 		_glide.transform = Transform3D.IDENTITY
 	rig.bloody(1.0 - hp / MAX_HP if Game.blood else 0.0)
 	rig.pose(state, state_t, heavy, shown_speed, grounded, in_pitch, dt, dir, slide, sneaking)
+	if burning > 0.0 and not _flames:
+		_flames = Looks.flames(0.45)
+		_flames.position.y = 0.7
+		_glide.add_child(_flames)
+	if _flames:
+		Looks.blaze(_flames, burning > 0.0)
 	_footsteps()
 
 
