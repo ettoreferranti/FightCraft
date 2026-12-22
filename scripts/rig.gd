@@ -420,6 +420,13 @@ func _cover() -> void:
 		m.material_overlay = _skin if _flash > 0.0 or _blood > 0.0 else null
 
 
+## Covers the whole figure in one colour, for things that are still locked.
+func shade(col: Color) -> void:
+	_skin.set_shader_parameter("flash", col)
+	for m in _meshes:
+		m.material_overlay = _skin
+
+
 func flash(col: Color) -> void:
 	_flash = 1.0
 	_flash_col = col

@@ -84,10 +84,10 @@ static func clean(l: Variant) -> Dictionary:
 	return out
 
 
-static func random() -> Dictionary:
+static func random(only_unlocked := false) -> Dictionary:
 	var out := {}
 	for r in ROWS:
-		out[r] = randi() % OPTIONS[r].size()
+		out[r] = range(OPTIONS[r].size()).filter(func(i): return not only_unlocked or Glory.is_open(r, i)).pick_random()
 	if randf() < 0.6: # mostly people, now and then a goblin
 		out.skin = randi() % 6
 	return out

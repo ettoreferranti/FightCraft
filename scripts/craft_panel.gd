@@ -29,7 +29,7 @@ func setup(slot: Dictionary) -> void:
 	slot_id = slot.id
 	dev = slot.dev
 	loadout = slot.loadout.duplicate(true)
-	loadout.look = Wardrobe.clean(loadout.get("look"))
+	loadout = Glory.only_open(loadout)
 	size_flags_horizontal = SIZE_EXPAND_FILL
 	size_flags_vertical = SIZE_EXPAND_FILL
 	var col: Color = Game.COLORS[slot.color]
@@ -67,7 +67,7 @@ func setup(slot: Dictionary) -> void:
 
 	var box := SubViewportContainer.new()
 	box.stretch = true
-	box.custom_minimum_size.y = 200
+	box.custom_minimum_size.y = 150
 	box.size_flags_vertical = SIZE_EXPAND_FILL
 	box.mouse_filter = MOUSE_FILTER_IGNORE
 	v.add_child(box)
@@ -202,7 +202,7 @@ func _change(step: int) -> void:
 	var row: Dictionary = _shown()[_row]
 	if row.kind != "gear":
 		match row.kind:
-			"random": loadout.look = Wardrobe.random()
+			"random": loadout.look = Wardrobe.random(true)
 			"look": loadout.look[row.key] = posmod(loadout.look[row.key] + step, Wardrobe.OPTIONS[row.key].size())
 		Sfx.play("clink", -14.0)
 		_refresh()
@@ -216,7 +216,7 @@ func _change(step: int) -> void:
 
 
 func _toggle_ready() -> void:
-	if not ready_now and Gear.cost(loadout) > Gear.BUDGET:
+	if not ready_now and (Gear.cost(loadout) > Gear.BUDGET or Glory.locked_in(loadout) >= 0):
 		Sfx.play("thud")
 		return
 	ready_now = not ready_now
@@ -248,6 +248,9 @@ func _refresh() -> void:
 	var shown := _shown()
 	for i in shown.size():
 		var c := Color("ffd75e") if i == _row else Color.WHITE
+		if shown[i].kind != "random" and not _open_at(shown[i]):
+			shown[i].value.text += "   LOCKED"
+			c = Color("d98f5a") if i == _row else Color("8d837a")
 		shown[i].name.add_theme_color_override("font_color", c)
 		shown[i].value.add_theme_color_override("font_color", c)
 	var at: Dictionary = shown[_row]
@@ -255,6 +258,8 @@ func _refresh() -> void:
 		"random": _desc.text = "Left or right: a completely new you"
 		"gear": _desc.text = Gear.part(loadout, at.key).desc
 		"look": _desc.text = Wardrobe.pick(loadout.look, at.key).get("desc", "Only looks, nobody fights better or worse")
+	if at.kind != "random" and not _open_at(at):
+		_desc.text = "Unlocks at %d glory (you have %d)" % [Glory.needed(Glory.step_of(at.key, _chosen(at))), Glory.now()]
 	_grid.visible = _page == 0
 	for i in BARS.size():
 		var value: float = 0.42 / (st.windup + st.active + st.recover) if BARS[i][1] == "" else st[BARS[i][1]] / BARS[i][2]
@@ -267,6 +272,17 @@ func _refresh() -> void:
 	_money.add_theme_color_override("font_color", Color("ffd75e") if left >= 0 else Color("ff6a5a"))
 	var key: String = {"kbm": "Space", "keys": "N"}.get(dev, "A")
 	_ready_btn.text = "READY!  Waiting for the others..." if ready_now else "Ready to fight  [%s]" % key
+	var locked := Glory.locked_in(loadout)
+	if locked >= 0:
+		_ready_btn.text = "Still locked  -  " + Glory.title(locked)
+
+
+func _chosen(row: Dictionary) -> int:
+	return loadout[row.key] if row.kind == "gear" else loadout.look[row.key]
+
+
+func _open_at(row: Dictionary) -> bool:
+	return Glory.is_open(row.key, _chosen(row))
 
 
 func _process(dt: float) -> void:

@@ -23,7 +23,8 @@ const MOUSE := [["slow", 0.6], ["normal", 1.0], ["fast", 1.6], ["very fast", 2.4
 var blood := true
 var sound := 2
 var mouse := 1
-var slots: Array = [] # {id, peer, dev, bot, loadout, ready, wins, color}
+var bot_level := 1 # see Bot.LEVELS; the host's choice counts
+var slots: Array = [] # {id, peer, dev, bot, loadout, ready, wins, color, glory, why}
 var phase := "menu" # menu, lobby, craft, fight
 var round_no := 0
 var arena_seed := 0 # this round's arena
@@ -32,6 +33,7 @@ var fixed_look := "" # host's choice; empty = random every round
 var fixed_seed := -1 # host's choice; -1 = a new arena every round
 var info := ""
 var match_node: Node = null
+var _last_phase := ""
 var online := false
 var found_hosts := {} # ip -> last seen (ms)
 var _next_id := 1
@@ -136,6 +138,7 @@ func _reset() -> void:
 		multiplayer.multiplayer_peer.close()
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
 	online = false
+	_last_phase = ""
 	slots = []
 	round_no = 0
 	info = ""
@@ -242,8 +245,12 @@ func _push() -> void:
 
 @rpc("authority", "call_local", "reliable")
 func _sync(s: Array, p: String, r: int, i: String, a: int, l: String) -> void:
+	var ended := _last_phase == "fight" and p == "craft" # the host has changed phase already
+	_last_phase = p
 	slots = s
 	phase = p
+	if ended:
+		_collect_glory()
 	round_no = r
 	arena_seed = a
 	look = l if l in Looks.ALL else "snow"
@@ -391,12 +398,50 @@ func start_fight() -> void:
 	_push()
 
 
+## Everybody who plays on this computer adds to the same glory.
+func _collect_glory() -> void:
+	var sum := 0
+	var why := []
+	for s in my_slots():
+		sum += int(s.get("glory", 0))
+		why.append("%s %s" % [COLOR_NAMES[s.color], s.get("why", "")])
+	if sum > 0:
+		Glory.earn(sum, "   ".join(why))
+
+
+## What each player earned in the round that just ended (host only).
+func _share_glory(winner_id: int, beaten: Dictionary) -> void:
+	var level: float = Bot.LEVELS[bot_level].glory
+	for s in slots:
+		s.glory = 0
+		s.why = ""
+		if s.bot:
+			continue
+		var parts := ["+%d for fighting" % Glory.TAKING_PART]
+		s.glory = Glory.TAKING_PART
+		var points := 0.0
+		for id in beaten.get(s.id, []):
+			points += Glory.DEFEAT * (level if slot(id).get("bot", false) else 1.0)
+		if points > 0.0:
+			parts.append("+%d for enemies" % roundi(points))
+			s.glory += roundi(points)
+		if s.id == winner_id:
+			var alone := slots.all(func(x): return x.bot or x.id == s.id)
+			var win := roundi(Glory.WIN * (level if alone else 1.0))
+			if s.wins + 1 >= WINS_NEEDED:
+				win += Glory.CHAMPION
+			parts.append("+%d for winning" % win)
+			s.glory += win
+		s.why = ", ".join(parts)
+
+
 func finish_round(winner_id: int) -> void:
 	if slots.size() < 2:
 		phase = "lobby"
 		info = "Not enough players left"
 		_push()
 		return
+	_share_glory(winner_id, match_node.beaten if match_node else {})
 	var message := "Nobody survived that round!"
 	var w := slot(winner_id)
 	if not w.is_empty():
@@ -440,6 +485,7 @@ func load_settings() -> void:
 	blood = c.get_value("look", "blood", true) == true
 	sound = clampi(int(c.get_value("sound", "level", 2)), 0, SOUND.size() - 1)
 	mouse = clampi(int(c.get_value("input", "mouse", 1)), 0, MOUSE.size() - 1)
+	bot_level = clampi(int(c.get_value("bots", "level", 1)), 0, Bot.LEVELS.size() - 1)
 	_apply_sound()
 
 
@@ -449,6 +495,7 @@ func _save_settings() -> void:
 	c.set_value("look", "blood", blood)
 	c.set_value("sound", "level", sound)
 	c.set_value("input", "mouse", mouse)
+	c.set_value("bots", "level", bot_level)
 	c.save(settings_path)
 
 
@@ -470,6 +517,11 @@ func next_sound() -> void:
 	_save_settings()
 
 
+func next_bot_level() -> void:
+	bot_level = (bot_level + 1) % Bot.LEVELS.size()
+	_save_settings()
+
+
 func next_mouse() -> void:
 	mouse = (mouse + 1) % MOUSE.size()
 	_save_settings()
@@ -482,8 +534,8 @@ func load_gear(dev: String) -> Dictionary:
 	if c.load(save_path) == OK:
 		var l: Variant = Gear.upgrade(c.get_value("gear", dev, {}))
 		if Gear.is_valid(l):
-			return l
-	return Gear.PRESETS[1 if dev == "keys" or dev == "pad1" else 0].duplicate()
+			return Glory.only_open(l)
+	return Glory.only_open(Gear.PRESETS[1 if dev == "keys" or dev == "pad1" else 0])
 
 
 func save_gear(dev: String, loadout: Dictionary) -> void:

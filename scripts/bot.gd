@@ -1,6 +1,21 @@
 class_name Bot
 ## Simple computer opponent. Produces the same input a player would.
 
+# think: seconds between decisions. defend: how often an attack is answered.
+# attack: how often a chance is used. aim: shooting error. damage: on what their blows do.
+# react: seconds until an attack is noticed (0: only when they happen to think).
+const LEVELS := [
+	{"name": "easy", "think": [0.7, 1.4], "defend": 0.15, "attack": 0.6, "aim": 0.12, "damage": 0.7, "react": 0.0, "glory": 0.7},
+	{"name": "normal", "think": [0.3, 0.75], "defend": 0.45, "attack": 1.0, "aim": 0.02, "damage": 1.0, "react": 0.0, "glory": 1.0},
+	{"name": "hard", "think": [0.2, 0.5], "defend": 0.55, "attack": 1.0, "aim": 0.0, "damage": 1.0, "react": 0.16, "glory": 1.5},
+	{"name": "legendary", "think": [0.1, 0.28], "defend": 0.85, "attack": 1.0, "aim": 0.0, "damage": 1.0, "react": 0.07, "glory": 2.0},
+]
+
+var level := -1 # -1: whatever the game is set to
+var _saw := false # the enemy's current attack
+var _answer := -1.0 # seconds until it is answered
+var _tired := false
+var _off := 0.0 # aiming error
 var _f: Fighter
 var _t := 0.0
 var _think := 0.0
@@ -27,6 +42,7 @@ func _press(b: int) -> void:
 
 
 func update(dt: float, fighters: Array) -> void:
+	var skill: Dictionary = LEVELS[level if level >= 0 else Game.bot_level]
 	var foe: Fighter = null
 	for f in fighters:
 		if f != _f and f.state != Fighter.DEAD:
@@ -85,23 +101,62 @@ func update(dt: float, fighters: Array) -> void:
 		_running = false
 	_think -= dt
 	_hold_block -= dt
+	if skill.react > 0.0:
+		_watch(foe, flat, skill, dt)
+		if _tired and flat < 5.0 and not ranged: # catch some breath out of reach
+			move = Vector2(_strafe * 0.7, 1.0)
+	if ranged and skill.react > 0.0: # aim where the enemy will be
+		var ahead := foe.global_position + foe.velocity * Vector3(1, 0, 1) * flat / float(_f.st.ranged) - _f.global_position
+		yaw = atan2(-ahead.x, -ahead.z)
 	if _think <= 0.0:
-		_think = randf_range(0.3, 0.75)
+		_think = randf_range(skill.think[0], skill.think[1])
+		_off = randf_range(-1.0, 1.0) * float(skill.aim)
 		_strafe = [-1.0, 1.0].pick_random()
 		var near := aware and flat < want + 0.6 and absf(to.y) < 1.6
 		if ranged and aware and flat < 25.0 and _sees(foe):
 			_press(Dev.LIGHT if randf() < 0.7 else Dev.HEAVY)
-		elif near and foe.state == Fighter.ATTACK and randf() < 0.45:
+		elif near and foe.state == Fighter.ATTACK and skill.react == 0.0 and randf() < skill.defend:
 			if randf() < 0.6:
 				_hold_block = 0.8
 			else:
 				_press(Dev.DODGE)
-		elif near:
+		elif near and skill.react > 0.0:
+			if not _tired and _hold_block <= 0.0:
+				# a raised guard is shoved aside, somebody reeling gets the big blow
+				if foe.state == Fighter.BLOCK:
+					_press([Dev.SHOVE, Dev.HEAVY, Dev.LIGHT].pick_random())
+				elif foe.state == Fighter.STUN and foe.state_t < 0.15:
+					_press([Dev.LIGHT, Dev.HEAVY].pick_random())
+				else:
+					_press([Dev.LIGHT, Dev.LIGHT, Dev.LIGHT, Dev.HEAVY].pick_random())
+		elif near and randf() < skill.attack:
 			_press([Dev.LIGHT, Dev.LIGHT, Dev.LIGHT, Dev.HEAVY, Dev.SHOVE].pick_random())
 	var held := (1 << Dev.BLOCK) if _hold_block > 0.0 else 0
 	if _running:
 		held |= 1 << Dev.SPRINT
-	_f.set_input(move, yaw, pitch, held, _presses)
+	_f.set_input(move, yaw + (_off if ranged else 0.0), pitch, held, _presses)
+
+
+## Better fighters see a blow coming, answer it and strike back.
+func _watch(foe: Fighter, flat: float, skill: Dictionary, dt: float) -> void:
+	_tired = _f.stamina < (45.0 if _tired else 18.0)
+	var danger := foe.state == Fighter.ATTACK and flat < float(foe.st.reach) + 1.0
+	if danger and not _saw:
+		_saw = true
+		if randf() < skill.defend and _f.state in [Fighter.IDLE, Fighter.BLOCK]:
+			_answer = skill.react
+	elif not danger:
+		if _saw and _hold_block > 0.0: # their blow is spent
+			_hold_block = 0.0
+			_think = 0.05
+		_saw = false
+	if _answer >= 0.0:
+		_answer -= dt
+		if _answer < 0.0 and danger:
+			if _f.stamina > 45.0 and randf() < 0.3:
+				_press(Dev.DODGE)
+			else:
+				_hold_block = 0.7
 
 
 ## Somebody sneaking is only noticed up close or in plain view nearby.
