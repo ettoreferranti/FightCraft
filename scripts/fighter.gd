@@ -5,7 +5,7 @@ extends CharacterBody3D
 enum { IDLE, ATTACK, BLOCK, DODGE, STUN, CLIMB, DEAD }
 
 ## Ways to strike, picked by how you are moving when you attack.
-enum { FROM_RIGHT, FROM_LEFT, CHOP, RISE, THRUST }
+enum { FROM_RIGHT, FROM_LEFT, CHOP, RISE, THRUST, PLUNGE }
 
 const MAX_HP := 100.0
 const GRAVITY := 20.0
@@ -58,6 +58,9 @@ var _combo := 0
 var _combo_t := 0.0
 var _ball_was := Vector3.ZERO
 var _struck := false
+var _plunge_speed := 0.0 # how fast you fell during an attack from the air
+var _let_go := false # the weapon held high during a fall comes down
+var _net_t := 0.0
 var _stun_len := 0.3
 var _escape_at := 0.0 # into a stagger, when dodging or blocking out of it is allowed
 # hits taken in a row: each staggers less, the third knocks you clear
@@ -298,7 +301,7 @@ func _closest(way: Vector3, spread: float, reach: float) -> Fighter:
 	var best: Fighter = null
 	for f: Fighter in match_ref.fighters.values():
 		var to := (f.global_position - global_position).slide(Vector3.UP)
-		if f == self or f.state == DEAD or to.length() > reach or absf(f.global_position.y - global_position.y) > 2.0:
+		if f == self or f.state == DEAD or to.length() > reach or f.global_position.y - global_position.y > 2.0 or global_position.y - f.global_position.y > (2.0 if grounded else 7.0):
 			continue
 		if to.length() > 0.3 and rad_to_deg(way.angle_to(to)) > spread or _ray(center(), f.center(), WORLD):
 			continue
@@ -412,6 +415,10 @@ func _start_attack(wish: Vector3, from_slide: bool) -> void:
 		_take_aim(wish, st.reach + (4.0 if slide else 1.3))
 	# striking away from the camera: the push chose where, so the cuts take turns
 	dir = _pick_direction(wish if absf(angle_difference(in_yaw, _aim_yaw)) < 0.8 else Vector3.ZERO)
+	if st.ranged <= 0.0 and not slide and _in_the_air():
+		dir = PLUNGE
+	_plunge_speed = 0.0
+	_let_go = false
 	_combo = _combo + 1 if _combo_t > 0.0 else 1
 	_combo_t = 1.2
 	_hit_already.clear()
@@ -421,6 +428,22 @@ func _start_attack(wish: Vector3, from_slide: bool) -> void:
 	_ball_was = rig.ball_position()
 	if st.ranged <= 0.0:
 		Game.event.rpc("swing", [id])
+
+
+func _in_the_air() -> bool:
+	return not grounded and (velocity.y > 1.0 or not _ray(global_position + Vector3.UP * 0.1, global_position + Vector3.DOWN * 0.5, WORLD | PROPS))
+
+
+## Falling with the weapon raised: is there somebody, or the ground, close enough below?
+func _plunge_lands() -> bool:
+	if grounded:
+		return true
+	if velocity.y > -2.0:
+		return false
+	for f: Fighter in match_ref.fighters.values():
+		if f != self and f.state != DEAD and match_ref.below(self, f):
+			return true
+	return not _ray(global_position + Vector3.UP * 0.1, global_position + Vector3.DOWN * 0.6, WORLD | PROPS).is_empty()
 
 
 ## The blade follows your feet: step left to cut towards the left, forward to
@@ -444,6 +467,14 @@ func _pick_direction(wish: Vector3) -> int:
 func _attack_motion(wish: Vector3) -> Vector3:
 	var k := heavy_time(st, heavy)
 	var wind: float = st.windup * k
+	if dir == PLUNGE: # drop onto the enemy
+		if grounded:
+			return Vector3.ZERO
+		if is_instance_valid(_target) and _target.state != DEAD:
+			var to := (_target.global_position - global_position).slide(Vector3.UP)
+			if to.length() < 3.5:
+				return to.limit_length(1.0) * 5.0 if to.length() > 0.6 else Vector3.ZERO
+		return wish * st.speed * 0.8
 	if slide:
 		return _dodge_dir * lerpf(9.5, 1.5, clampf(state_t / (wind + st.active * k + 0.1), 0.0, 1.0))
 	if st.ranged <= 0.0 and state_t > wind * 0.7 and state_t < wind + st.active * k:
@@ -456,7 +487,8 @@ func _attack_motion(wish: Vector3) -> Vector3:
 ## How a strike's direction changes it: [damage, arc, extra reach, knockback, guard pierce]
 func strike_mods() -> Array:
 	var m: Array = {FROM_RIGHT: [1.0, 1.0, 0.0, 1.0, 0.0], FROM_LEFT: [1.0, 1.0, 0.0, 1.0, 0.0],
-		CHOP: [1.2, 0.6, 0.1, 1.1, 0.15], RISE: [0.9, 0.7, 0.0, 1.2, 0.0], THRUST: [1.0, 1.0, 0.3, 0.9, 0.0]}[dir].duplicate()
+		CHOP: [1.2, 0.6, 0.1, 1.1, 0.15], RISE: [0.9, 0.7, 0.0, 1.2, 0.0], THRUST: [1.0, 1.0, 0.3, 0.9, 0.0],
+		PLUNGE: [1.2, 1.0, 0.0, 1.1, 0.15]}[dir].duplicate()
 	if slide:
 		m[0] *= st.slide
 		m[3] *= 1.6
@@ -467,6 +499,12 @@ func _attack(dt: float) -> void:
 	var k := heavy_time(st, heavy)
 	var wind: float = st.windup * k
 	var done_at: float = wind + (st.active + st.recover) * k
+	if dir == PLUNGE:
+		_plunge_speed = maxf(_plunge_speed, _fall_speed)
+		if not _let_go and state_t >= wind:
+			_let_go = _plunge_lands()
+			if not _let_go: # keep it raised until there is something to hit
+				state_t = wind - 0.001
 	# flow into the next move instead of standing still until the swing is over
 	if state_t > wind + (st.active + st.recover * 0.35) * k and st.ranged <= 0.0:
 		var wish := Basis(Vector3.UP, in_yaw) * Vector3(in_move.x, 0, in_move.y)
@@ -514,6 +552,8 @@ func damage_out() -> float:
 
 
 func is_falling_attack() -> bool:
+	if dir == PLUNGE and state == ATTACK:
+		return _plunge_speed > 2.0
 	return not grounded and _fall_speed > 2.0
 
 
@@ -639,8 +679,9 @@ func unpack(d: Array) -> void:
 		_net_age = 0.0
 	_net_pos = d[1]
 	_net_yaw = d[2]
-	if d[3] != state or d[4] < state_t - 0.1 or d[4] > state_t + 0.15:
+	if d[3] != state or d[4] < state_t - 0.1 or d[4] > state_t + 0.15 or d[11] == PLUNGE:
 		state_t = d[4]
+	_net_t = d[4]
 	state = d[3]
 	heavy = d[5]
 	hp = d[6]
@@ -661,6 +702,10 @@ func unpack(d: Array) -> void:
 func _process(dt: float) -> void:
 	if not Game.is_host():
 		state_t += dt
+		if dir == PLUNGE and state == ATTACK:
+			var wind: float = st.windup * heavy_time(st, heavy)
+			if _net_t < wind: # the host is still waiting for the landing
+				state_t = minf(state_t, wind)
 		if global_position.distance_to(_net_pos) > 4.0:
 			global_position = _net_pos
 		_net_age += dt # keep moving between two messages instead of stopping and starting

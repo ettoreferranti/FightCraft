@@ -37,7 +37,38 @@ static func label(text: String, size: int, col := Color.WHITE) -> Label:
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	l.add_theme_font_size_override("font_size", size)
 	l.add_theme_color_override("font_color", col)
+	l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.6)) # readable in front of the moving arena
+	l.add_theme_constant_override("outline_size", maxi(4, size / 6))
 	return l
+
+
+## A big button with a picture above its name.
+static func card(text: String, icon: String, action: Callable, size_of := Vector2(196, 196)) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.icon = Icons.of(icon)
+	b.expand_icon = true
+	b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	b.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
+	b.custom_minimum_size = size_of
+	b.add_theme_font_size_override("font_size", 21 if size_of.x > 170 else 17)
+	for state in ["normal", "hover", "pressed", "focus"]:
+		var s := StyleBoxFlat.new()
+		s.bg_color = {"normal": Color(0.16, 0.125, 0.1, 0.88), "hover": Color(0.42, 0.3, 0.19, 0.95), "pressed": Color(0.1, 0.07, 0.05, 0.95), "focus": Color(1, 0.84, 0.37, 0.14)}[state]
+		s.border_color = Color("ffd75e") if state == "focus" else Color(1, 1, 1, 0.14)
+		s.set_border_width_all(4 if state == "focus" else 1)
+		s.set_corner_radius_all(12)
+		s.set_content_margin_all(10)
+		b.add_theme_stylebox_override(state, s)
+	b.pressed.connect(action)
+	return b
+
+
+static func row(gap := 14) -> HBoxContainer:
+	var h := HBoxContainer.new()
+	h.alignment = BoxContainer.ALIGNMENT_CENTER
+	h.add_theme_constant_override("separation", gap)
+	return h
 
 
 static func button(text: String, action: Callable) -> Button:

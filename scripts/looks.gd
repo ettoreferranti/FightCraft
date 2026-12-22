@@ -3,8 +3,8 @@ class_name Looks
 ## a few themed pieces that Arena places.
 
 const ALL := ["sun", "sunrise", "rain", "snow", "fog", "garden", "christmas"]
-const NAMES := {"": "surprise me", "sun": "sun", "sunrise": "sunrise", "rain": "rain", "snow": "snow",
-	"fog": "fog", "garden": "Japanese garden", "christmas": "CHRISTMAS"}
+const NAMES := {"": "Surprise", "sun": "Sun", "sunrise": "Sunrise", "rain": "Rain", "snow": "Snow",
+	"fog": "Fog", "garden": "Garden", "christmas": "Christmas"}
 
 ## sun colour, strength, height | sky top, horizon | fog colour, density | ground | ambient light
 const LIGHT := {
