@@ -83,6 +83,22 @@ by surprise: choose it, add a computer fighter, and you fight Santa (more of the
 
 From a terminal: `godot --path . -- seed=1234 weather=garden`
 
+## Boss fight
+
+*Boss fight* in the lobby puts everybody, people and computer fighters, on one side against a **giant Santa**.
+He gets more health the more of you there are, and he can also be fought alone.
+
+- **Candy cane:** a long swing with a lot of warning. Step back, dodge or block. A parry makes him dizzy, and for
+  two seconds everything hurts him half as much again.
+- **Stomp and leap:** a glowing ring runs along the ground. Jump over it! A red circle shows where he will land.
+- **Presents:** they explode. Red circles show where they come down.
+- **Walls, poles and crates** do not stop him, and powder barrels hurt him too.
+- At **half his health** he gets angry: faster, and with a few elves. Each quarter he loses drops healing flasks.
+- **Helping up:** whoever falls gets up again if a teammate stands next to them for three seconds. If everybody
+  is down, he wins.
+
+Beat him three times to be champions.
+
 ## Twists
 
 A bit more than one round in three has a silly rule, announced during the countdown. After three rounds
@@ -200,7 +216,7 @@ Hard and legendary ones see your blows coming, and are worth 1.5 and 2 times the
 - [x] Parrying, spikes, fire pits, powder barrels
 - [x] Weather that matters: ice, lightning, earthquakes
 - [x] Silly twists: moon, big heads, hammer time, glass, bouncy
-- [ ] Boss fight
+- [x] Boss fight: everybody against a giant Santa, helping each other up
 - [x] Controllers (tried on the Mac), striking where you push the stick
 - [x] iPad version with keyboard
 - [x] Mouse on iPad, with the wheel
@@ -219,6 +235,7 @@ play uses the same path.
 | `game.gd` | Session, players, networking |
 | `match.gd` | One round: rules, hits, arrows, effects |
 | `fighter.gd`, `rig.gd` | Movement and combat; model and animation |
+| `boss.gd` | The giant Santa |
 | `twists.gd` | Silly rules for a single round |
 | `gear.gd` | Parts, stats, weapon models |
 | `glory.gd`, `road.gd` | What glory unlocks; the walk past the rewards |

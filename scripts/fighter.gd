@@ -30,6 +30,11 @@ var rig: Rig
 var arena: Arena
 var match_ref: Node
 var hp := MAX_HP
+var max_hp := MAX_HP
+var girth := 0.0 # how much wider and taller than a normal fighter
+var extra := 0.0
+var help := 0.0 # fallen in a boss fight: 1 is back on your feet
+var absent := false # an elf who has not been called yet
 var stamina := 100.0
 var state := IDLE
 var state_t := 0.0
@@ -112,6 +117,8 @@ static func heavy_time(s: Dictionary, is_heavy: bool) -> float:
 func setup(slot: Dictionary, color: Color) -> void:
 	info = slot
 	id = slot.id
+	max_hp = slot.get("hp", MAX_HP)
+	hp = max_hp
 	st = Gear.stats(slot.loadout)
 	main_st = st
 	side_st = Gear.side_stats(slot.loadout)
@@ -349,7 +356,7 @@ func _closest(way: Vector3, spread: float, reach: float) -> Fighter:
 	var best: Fighter = null
 	for f: Fighter in match_ref.fighters.values():
 		var to := (f.global_position - global_position).slide(Vector3.UP)
-		if is_friend(f) or f.state == DEAD or to.length() > reach or f.global_position.y - global_position.y > 2.0 or global_position.y - f.global_position.y > (2.0 if grounded else 7.0):
+		if is_friend(f) or f.state == DEAD or to.length() - f.girth > reach or f.global_position.y - global_position.y > 2.0 or global_position.y - f.global_position.y > (2.0 if grounded else 7.0) + f.extra:
 			continue
 		if to.length() > 0.3 and rad_to_deg(way.angle_to(to)) > spread or _ray(center(), f.center(), WORLD):
 			continue
@@ -745,6 +752,23 @@ func die() -> void:
 	collision_mask = WORLD
 
 
+## Back into the fight, where they lie or somewhere else.
+func revive(health: float, at := Vector3.INF) -> void:
+	hp = health
+	help = 0.0
+	stamina = 60.0
+	burning = 0.0
+	_streak = 0
+	_breather = 1.5
+	_knock = Vector3.ZERO
+	velocity = Vector3.ZERO
+	collision_layer = FIGHTERS
+	collision_mask = WORLD | FIGHTERS | PROPS | FENCE
+	if at != Vector3.INF:
+		place(at, rotation.y)
+	_go(IDLE)
+
+
 # --- climbing ------------------------------------------------------------------
 
 func _ray(from: Vector3, to: Vector3, mask: int) -> Dictionary:
@@ -796,7 +820,7 @@ func _try_mantle(dir: Vector3) -> bool:
 # --- network -------------------------------------------------------------------
 
 func pack() -> Array:
-	return [id, global_position, rotation.y, state, state_t, heavy, hp, stamina, shown_speed, grounded, in_pitch, dir, slide, sneaking, sprinting, aiming, ammo, in_yaw, burning]
+	return [id, global_position, rotation.y, state, state_t, heavy, hp, stamina, shown_speed, grounded, in_pitch, dir, slide, sneaking, sprinting, aiming, ammo, in_yaw, burning, help]
 
 
 func unpack(d: Array) -> void:
@@ -826,6 +850,7 @@ func unpack(d: Array) -> void:
 	ammo = d[16]
 	in_yaw = d[17] # for whoever is watching them
 	burning = d[18]
+	help = d[19]
 	if d[15] != aiming:
 		equip(d[15])
 
@@ -848,9 +873,11 @@ func _process(dt: float) -> void:
 		_glide.rotation.y = wrapf(lerp_angle(_was_yaw, rotation.y, f) - rotation.y, -PI, PI)
 	else:
 		_glide.transform = Transform3D.IDENTITY
-	rig.bloody(1.0 - hp / MAX_HP if Game.blood else 0.0)
-	rig.on_ice = grounded and arena.on_ice(global_position)
-	rig.pose(state, state_t, heavy, shown_speed, grounded, in_pitch, dt, dir, slide, sneaking)
+	rig.bloody(1.0 - hp / max_hp if Game.blood else 0.0)
+	_pose(dt)
+	if absent and state != DEAD:
+		absent = false
+	visible = not absent
 	if burning > 0.0 and not _flames:
 		_flames = Looks.flames(0.45)
 		_flames.position.y = 0.7
@@ -858,6 +885,11 @@ func _process(dt: float) -> void:
 	if _flames:
 		Looks.blaze(_flames, burning > 0.0)
 	_footsteps()
+
+
+func _pose(dt: float) -> void:
+	rig.on_ice = grounded and arena.on_ice(global_position)
+	rig.pose(state, state_t, heavy, shown_speed, grounded, in_pitch, dt, dir, slide, sneaking)
 
 
 ## Others hear you run up to them, unless you sneak.

@@ -22,6 +22,9 @@ extends Node
 ##   dangers        parrying, spikes, fire, powder barrels, ice and lightning
 ##   quake [dir=]   earthquakes in the Japanese garden (pictures need a window)
 ##   skate [dir=]   the legs on ice (pictures need a window)
+##   boss [dir=]    the giant Santa (pictures need a window)
+##   bosshost, bossjoin   the same fight over the network, one each in two games on this computer
+##   raid n=2 level=1 [fights=4]  computer fighters against the giant Santa: who wins, how fast
 ##   twists [dir=]  silly rules for a round (pictures need a window). twist=... sets one for the other checks
 ##   wits           computer fighters keep out of spikes and fire, push others in, and parry (first= seed)
 ##   hazards dir=.. pictures of all of those (needs a window)
@@ -2594,6 +2597,288 @@ func _skate() -> void:
 	_press(fs[0], -1, Vector2(0, -1))
 	await _steps(40)
 	_check(fs[0].rig.skating() < 0.01, "on grass they walk as before")
+
+
+## A boss fight with these on the players' side.
+func _against_santa(gear: Array, bots := 0, level := 1) -> Match:
+	Game.leave()
+	await _steps(3)
+	Game.fixed_look = _args.get("weather", "sun")
+	Game.start_local()
+	for i in gear.size():
+		Game._req_add("test%d" % i, gear[i])
+	for i in bots:
+		Game.add_bot()
+		Game.slots[-1].level = level
+	Game.set_boss_fight()
+	Game.begin()
+	for s in Game.slots.duplicate():
+		if not s.bot:
+			Game._req_loadout(s.id, s.loadout, true)
+	if Game.phase == "craft":
+		Game._check_all_ready()
+	var m: Match = Game.match_node
+	m.clock = 10.0
+	for v in m.views:
+		v.dev = ""
+		v.set_physics_process(false)
+	await _steps(2)
+	return m
+
+
+func _boss() -> void:
+	var sword := {"handle": 0, "head": 0, "material": 2, "extra": 0, "offhand": 1, "armor": 0, "ranged": 0}
+	var m := await _against_santa([sword, sword])
+	var b := m.boss
+	var a: Fighter = m.fighters.values()[0]
+	var c: Fighter = m.fighters.values()[1]
+	_check(b != null and Game.slots.size() == 5 and b.max_hp == Boss.health(2) and a.is_friend(c) and not a.is_friend(b), "two people, Santa and two elves (%.0f health)" % b.max_hp)
+	_check(not m.over and m.fighters.values().filter(func(f): return f.absent and not f.visible).size() == 2, "the elves are not there yet")
+	if _args.has("dir"):
+		m.clock = 1.0
+		for v in m.views:
+			v._intro = 0.0
+		_put(b, Vector3(-16, 0, -4), 180)
+		_put(a, Vector3(-16.8, 0.05, 4), 0)
+		_put(c, Vector3(-14.5, 0.05, 4), 0)
+		await _steps(50)
+		await _shot("boss_start")
+		m.clock = 10.0
+	var spot := Vector3(-16, 0, -2)
+	var ready := func() -> void: # Santa stands still until he is told what to do
+		_put(b, spot, 180)
+		b.act = Boss.WALK
+		b._wait = 99.0
+		b._foe = a
+		b._foe_t = 99.0
+		b._stuck = 0.0
+		b.waves.clear()
+		for f in [a, c]:
+			f.hp = 100.0
+			f._streak = 0
+			f._breather = 0.0
+	_put(c, Vector3(15, 0.05, 15), 0)
+	ready.call()
+	# hitting him
+	_put(a, spot + Vector3(0, 0.05, 2.0), 0)
+	await _steps(5)
+	var was := b.global_position
+	_press(a, Dev.HEAVY)
+	await _steps(70)
+	_check(b.hp < b.max_hp and b.global_position.distance_to(was) < 0.3, "a sword reaches him but does not push him (%.0f)" % (b.max_hp - b.hp))
+	# the candy cane: hits, and can be parried
+	for how in ["stand", "parry"]:
+		ready.call()
+		_put(a, spot + Vector3(0, 0.05, 3.2), 0)
+		await _steps(40)
+		b._begin(Boss.SWING)
+		while b.act == Boss.SWING and b.state_t < b._wind(Boss.SWING) - 0.08:
+			await _steps(1)
+		if how == "parry":
+			_press(a, Dev.BLOCK, Vector2.ZERO, 1 << Dev.BLOCK)
+		await _steps(12)
+		if _args.has("dir") and how == "stand":
+			await _shot("boss_swing")
+		if how == "stand":
+			_check(a.hp < 90.0, "the candy cane hurts (%.0f left)" % a.hp)
+		else:
+			_check(a.hp == 100.0 and b.act == Boss.DIZZY, "a parry makes him dizzy")
+			var before := b.hp
+			m.strike(a, b, 10.0, a.global_position, 1.0)
+			_check(before - b.hp >= 14.9, "and everything hurts him more then")
+	# the ring
+	for jump in [false, true]:
+		ready.call()
+		_put(a, spot + Vector3(0, 0.05, 7.5), 0)
+		await _steps(60)
+		b._begin(Boss.STOMP)
+		while b.act == Boss.STOMP:
+			await _steps(1)
+		while b.waves and b.wave_near(a).is_empty():
+			await _steps(1)
+		if jump:
+			_press(a, Dev.JUMP)
+		if _args.has("dir") and jump:
+			await _steps(6)
+			await _shot("boss_ring")
+		await _steps(40)
+		_check((a.hp == 100.0) == jump, "the ring: %s (%.0f left)" % ["jumped over" if jump else "hurts whoever stands there", a.hp])
+	# presents
+	ready.call()
+	_put(a, spot + Vector3(0, 0.05, 9.0), 0)
+	await _steps(20)
+	b._begin(Boss.THROW)
+	await _steps(95)
+	if _args.has("dir"):
+		await _shot("boss_presents")
+	await _steps(60)
+	_check(a.hp < 95.0 and b.gifts.is_empty(), "presents explode (%.0f left)" % a.hp)
+	# leaping
+	ready.call()
+	_put(a, spot + Vector3(0, 0.05, 11.0), 0)
+	await _steps(20)
+	_check(b._leap(), "he finds room to land")
+	await _steps(110)
+	_check(b.global_position.distance_to(spot) > 5.0 and b.global_position.y < 0.05 and a.hp < 90.0, "and lands on whoever stays (%.0f left)" % a.hp)
+	# helping up
+	ready.call()
+	_put(a, Vector3(-16, 0.05, 12), 0)
+	_put(c, Vector3(-15, 0.05, 12), 0)
+	a.die()
+	await _steps(40)
+	_check(not m.over and a.state == Fighter.DEAD, "one of two falls: the fight goes on")
+	if _args.has("dir"):
+		await _steps(120)
+		await _shot("boss_help")
+	var steps := 0
+	while a.state == Fighter.DEAD and steps < 400:
+		steps += 1
+		await _steps(1)
+	_check(a.state == Fighter.IDLE and a.hp == Boss.HELPED_AT and a.collision_layer == Fighter.FIGHTERS, "a teammate next to them helps them up")
+	# half his health
+	ready.call()
+	var flasks := m.flasks.size()
+	b.hp = b.max_hp * 0.5 + 1.0
+	m.strike(a, b, 10.0, a.global_position, 1.0)
+	await _steps(5)
+	var elves := m.fighters.values().filter(func(f): return f.info.get("foe", "") == "elf")
+	_check(b.angry and elves.all(func(f): return f.state != Fighter.DEAD and f.visible), "at half his health he gets angry and the elves come")
+	_check(m.flasks.size() > flasks, "and he loses a healing flask")
+	if _args.has("dir"):
+		await _shot("boss_angry")
+	# the end
+	c.die()
+	b.hp = 1.0
+	m.strike(a, b, 10.0, a.global_position, 1.0)
+	await _steps(3)
+	_check(m.over and elves.all(func(f): return f.state == Fighter.DEAD), "when he falls it is over, the elves give up")
+	await _steps(260)
+	_check(Game.phase == "craft" and Game.slots.size() == 2 and Game.slots.all(func(x): return x.wins == 1 and x.glory > 0), "both win, also whoever lay on the ground, and Santa is gone from the list (%s)" % Game.info)
+	for x in Game.slots.duplicate():
+		Game._req_loadout(x.id, x.loadout, true)
+	await _steps(3)
+	m = Game.match_node
+	m.clock = 10.0
+	m.fighters.values()[0].die()
+	m.fighters.values()[1].die()
+	await _steps(260)
+	_check(Game.phase == "craft" and Game.slots.size() == 2 and Game.slots.all(func(x): return x.wins == 1), "all fallen: he wins (%s)" % Game.info)
+	Game.leave()
+	Game.start_local()
+	Game._req_add("test", sword)
+	Game.set_boss_fight()
+	Game.begin()
+	_check(Game.slots.size() == 1 and Game.phase == "craft", "he can be fought alone")
+	Game.leave()
+	_check(not Game.boss_fight, "leaving forgets it")
+
+
+func _bosshost() -> void:
+	_check(Game.start_host() == "", "hosting")
+	Game.add_player("host_dev")
+	while Game.slots.size() < 2:
+		await get_tree().process_frame
+	await _wait(0.5)
+	Game.set_boss_fight()
+	Game.begin()
+	Game.send_loadout(Game.my_slots()[0].id, Gear.PRESETS[0], true)
+	while Game.phase != "fight":
+		await get_tree().process_frame
+	var m: Match = Game.match_node
+	var me: Fighter = m.fighters.values()[0]
+	var other: Fighter = m.fighters.values()[1]
+	await _wait(3.6)
+	other.hp = 5000.0 # they stay up until it is their turn to fall
+	me.hp = 5000.0
+	m.boss._begin(Boss.THROW)
+	await _wait(3.0)
+	m.boss.hp = m.boss.max_hp * 0.5 + 1.0
+	m.strike(me, m.boss, 10.0, me.global_position, 1.0)
+	await _wait(1.0)
+	other.die()
+	await _wait(1.5)
+	other.help = 0.999
+	m.boss.global_position = Vector3(0, 0, 0)
+	_put(me, other.global_position + Vector3(0.8, 0.05, 0), 0)
+	await _wait(1.0)
+	_check(other.state != Fighter.DEAD, "the host helped the other one up")
+	m.boss.hp = 1.0
+	m.strike(me, m.boss, 10.0, me.global_position, 1.0)
+	while Game.phase == "fight":
+		await get_tree().process_frame
+	_check(Game.phase == "craft" and Game.slots.size() == 2 and Game.slots.all(func(x): return x.wins == 1), "both won")
+	await _wait(1.0)
+
+
+func _bossjoin() -> void:
+	await _wait(1.0)
+	Game.join("127.0.0.1")
+	while Game.phase != "lobby":
+		await get_tree().process_frame
+	Game.add_player("join_dev")
+	while Game.phase != "craft":
+		await get_tree().process_frame
+	_check(Game.boss_fight, "the other computer knows it is a boss fight")
+	Game.send_loadout(Game.my_slots()[0].id, Gear.PRESETS[1], true)
+	while Game.phase != "fight":
+		await get_tree().process_frame
+	var m: Match = Game.match_node
+	var me: Fighter = m.views[0].fighter
+	var seen := {}
+	var fell := false
+	while Game.phase == "fight":
+		if is_instance_valid(m.boss):
+			var b := m.boss
+			seen[b.act] = true
+			if b.shown_speed > 1.0:
+				seen.walks = true
+			if b.angry and m.fighters.values().filter(func(f): return f.info.get("foe", "") == "elf" and f.visible and f.state != Fighter.DEAD).size() == 2:
+				seen.elves = true
+			if b.hp < b.max_hp * 0.6:
+				seen.hurt = true
+			if b.state == Fighter.DEAD:
+				seen.beaten = true
+			fell = fell or me.state == Fighter.DEAD
+			if fell and me.state != Fighter.DEAD:
+				seen.up = true
+		await get_tree().process_frame
+	_check(seen.has(Boss.THROW) and ["walks", "elves", "hurt", "beaten", "up"].all(func(k): return seen.has(k)), "the other computer sees him walk, throw, get angry, call elves, fall, and itself helped up %s" % seen)
+	_check(Game.phase == "craft" and Game.slots.size() == 2 and Game.slots[1].wins == 1, "and the result")
+
+
+func _raid() -> void:
+	var n := int(_args.get("n", "2"))
+	var level := int(_args.get("level", "1"))
+	var won := 0
+	var fights := int(_args.get("fights", "4"))
+	for i in fights:
+		Game.fixed_seed = -1
+		var m := await _against_santa([], n, level)
+		var t := 0.0
+		var helped := 0
+		var downs := 0
+		var acts := {}
+		var was := {}
+		var last := -1
+		var here := m.fighters.values().filter(func(f): return not f.info.has("foe"))
+		while not m.over and t < 400.0:
+			await get_tree().physics_frame
+			t += 1.0 / 60.0
+			if m.boss.act != last:
+				last = m.boss.act
+				acts[last] = acts.get(last, 0) + 1
+			for f in here:
+				var dead: bool = f.state == Fighter.DEAD
+				if dead and not was.get(f.id, false):
+					downs += 1
+				elif not dead and was.get(f.id, false):
+					helped += 1
+				was[f.id] = dead
+		var win := m.boss.state == Fighter.DEAD
+		won += int(win)
+		print("  note  %d of level %d: %s after %.0f s, %d%% of him left, %d fell, %d helped up, moves %s" % [n, level, "won" if win else ("lost" if m.over else "NO END"), t, roundi(100.0 * m.boss.hp / m.boss.max_hp), downs, helped, acts])
+		_check(m.over, "the fight ends")
+	print("  note  TOTAL n=%d level=%d won %d of %d" % [n, level, won, fights])
 
 
 func _wits() -> void:

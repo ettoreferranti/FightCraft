@@ -290,9 +290,9 @@ static func ice(n: Node3D, shore: PackedVector2Array) -> void:
 
 
 ## Where lightning is about to strike.
-static func omen(r: float) -> Node3D:
+static func omen(r: float, time := Match.OMEN, col := Color(0.7, 0.85, 1.0, 0.75)) -> Node3D:
 	var ring := Node3D.new()
-	var m := glow(Color(0.7, 0.85, 1.0, 0.75))
+	var m := glow(col)
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	var edge := TorusMesh.new()
 	edge.inner_radius = r - 0.1
@@ -300,7 +300,7 @@ static func omen(r: float) -> Node3D:
 	Gear.add(ring, edge, Vector3.ZERO, m).scale.y = 0.2
 	var core := Gear.add(ring, Gear.cyl(r, r, 0.01, 24), Vector3.ZERO, m)
 	core.scale = Vector3(0.05, 1, 0.05)
-	core.create_tween().tween_property(core, "scale", Vector3.ONE, Match.OMEN)
+	core.create_tween().tween_property(core, "scale", Vector3.ONE, time)
 	return ring
 
 

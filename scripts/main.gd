@@ -342,6 +342,7 @@ func _lobby() -> void:
 	h.add_child(start)
 	h.add_child(Ui.card("Menu", "return", func(): Game.leave(), Vector2(130, 140)))
 	for r in [["alone", "Each alone", "alone", func(): Game.set_teams(false)], ["teams", "Teams", "teams", func(): Game.set_teams(true)],
+			["boss", "Boss fight", "boss", Game.set_boss_fight],
 			["small", "Small arena", "small_arena", func():
 				if not Game.set_big(false):
 					Sfx.play("thud")
@@ -404,7 +405,7 @@ func _refresh_lobby() -> void:
 	var wide := 166.0 if Game.big else 210.0
 	_hint.text = ""
 	for r in _rules: # the chosen ones are lit
-		var on: bool = {"alone": not Game.teams, "teams": Game.teams, "small": not Game.big, "big": Game.big}[r]
+		var on: bool = {"alone": not Game.teams and not Game.boss_fight, "teams": Game.teams, "boss": Game.boss_fight, "small": not Game.big, "big": Game.big}[r]
 		var look: StyleBoxFlat = _rules[r].get_theme_stylebox("normal").duplicate()
 		look.bg_color = Color(0.36, 0.25, 0.15, 0.96) if on else Color(0.16, 0.125, 0.1, 0.88)
 		look.border_color = Color("b98f4a") if on else Color(1, 1, 1, 0.14)
@@ -441,7 +442,7 @@ func _refresh_lobby() -> void:
 		p.add_child(v)
 		if s.is_empty():
 			v.add_child(Ui.label("Free", 22, Color("a99f93")))
-			v.add_child(Ui.label("a computer joins you" if i == 1 and Game.slots.size() == 1 else "", 15, Color("a99f93")))
+			v.add_child(Ui.label("a computer joins you" if i == 1 and Game.slots.size() == 1 and not Game.boss_fight else "", 15, Color("a99f93")))
 			continue
 		p.pressed.connect(func():
 			Sfx.play("thud", -8.0)

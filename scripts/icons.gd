@@ -442,6 +442,15 @@ func _thing(stage: Node3D, what: String) -> void:
 				r.position.x = [1.05, 0.38, -0.38, -1.05][k] if what == "teams" else 1.05 - k * 0.7
 				r.position.z = 0.4 if k in [1, 2] and what == "alone" else 0.0
 			_look_at(1.0, 2.75)
+		"boss": # Santa, and somebody small in front of him
+			var santa := _person(stage, Gear.SANTA, 0, 0.35)
+			santa.dress_up("santa")
+			_settle(santa, 0.35)
+			santa.position.z = 1.5
+			var small := _person(stage, Gear.PRESETS[0].merged({"ranged": 0, "look": Wardrobe.DEFAULT}, true), 1, PI + 0.5)
+			small.scale = Vector3.ONE * 0.42
+			small.position = Vector3(0.62, 0.05, -0.5)
+			_look_at(1.05, 2.3)
 		"small_arena", "big_arena": # walls from above, with room for few or many
 			var turned := Node3D.new()
 			turned.rotation_degrees.x = -48
