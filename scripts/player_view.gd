@@ -30,6 +30,8 @@ var _time := 0.0
 var _forward := false
 var _last_tap := -9.0
 var _sprint := false
+var _wheel := false # turned since the last step
+var _wheel_at := -9.0
 
 
 func setup(m: Match, f: Fighter, device: String) -> void:
@@ -73,6 +75,11 @@ func _input(e: InputEvent) -> void:
 		var turn: float = 0.003 * Game.MOUSE[Game.mouse][1]
 		yaw -= e.relative.x * turn
 		pitch = clampf(pitch - e.relative.y * turn, -1.1, 0.9)
+	elif dev == "kbm" and Dev.mouse_captured and (e is InputEventPanGesture or e is InputEventMouseButton and e.pressed
+			and e.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]):
+		if _time - _wheel_at > 0.25: # one flick sends many of these but means one switch
+			_wheel = true
+		_wheel_at = _time
 
 
 func _sees(f: Fighter) -> bool:
@@ -104,6 +111,10 @@ func _physics_process(dt: float) -> void:
 		if held & (1 << i) and not _held & (1 << i):
 			_presses = _presses.duplicate()
 			_presses[i] = (_presses[i] + 1) % 256
+	if _wheel:
+		_wheel = false
+		_presses = _presses.duplicate()
+		_presses[Dev.SWITCH] = (_presses[Dev.SWITCH] + 1) % 256
 	if fighter.state == Fighter.DEAD:
 		_lock = null
 		_spectate(held & ~_held)
@@ -254,13 +265,16 @@ func _draw_hud() -> void:
 			_hud.draw_colored_polygon([at + Vector2(-7, -12), at + Vector2(7, -12), at + Vector2(0, -3)], Game.color_of(f.info).lightened(0.25))
 	if not subject.side_st.is_empty():
 		var side: String = Gear.part(subject.info.loadout, "ranged").name
-		var key: String = {"kbm": "R", "keys": "J"}.get(dev, "D-pad up")
+		var key: String = {"kbm": "Mouse wheel", "keys": "J"}.get(dev, "D-pad up")
 		var shots := "%s: %d" % [side, subject.ammo]
 		_text(Vector2(24 + w + 16, s.y - 46), shots + ("" if subject.aiming or subject != fighter else "  [%s]" % key), 18,
 			Color("ffe08a") if subject.aiming else (Color(1, 1, 1, 0.75) if subject.ammo > 0 else Color(1, 1, 1, 0.3)), false)
 	if subject.st.ranged > 0.0:
 		_hud.draw_circle(s * 0.5, 3, Color(1, 1, 1, 0.9))
 		_hud.draw_arc(s * 0.5, 12, 0, TAU, 24, Color(1, 1, 1, 0.6), 2.0)
+		if subject.drawing(): # fills while you hold, gold when fully drawn
+			var full := subject.drawn()
+			_hud.draw_arc(s * 0.5, 18, -PI * 0.5, -PI * 0.5 + TAU * full, 32, Color("ffcf4a") if full > 0.98 else Color.WHITE, 5.0)
 	if _lock and is_instance_valid(_lock):
 		var p := _lock.global_position + Vector3.UP * 2.15
 		if not _cam.is_position_behind(p):

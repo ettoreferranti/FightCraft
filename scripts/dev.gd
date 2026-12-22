@@ -5,7 +5,7 @@ class_name Dev
 enum { JUMP, LIGHT, HEAVY, BLOCK, DODGE, SHOVE, SWITCH, SNEAK, SPRINT, COUNT }
 
 const HELP := {
-	"kbm": "WASD move  |  Double-tap W sprint  |  C sneak  |  Mouse look  |  Left click attack  |  F heavy  |  Right click block  |  Space jump/climb  |  Shift dodge  |  E shove  |  R side weapon  |  Q lock on",
+	"kbm": "WASD move  |  Double-tap W sprint  |  C sneak  |  Mouse look  |  Left click attack  |  F heavy  |  Right click block  |  Space jump/climb  |  Shift dodge  |  E shove  |  Mouse wheel side weapon  |  Q lock on",
 	"keys": "Arrows move  |  Double-tap Up sprint  |  K sneak  |  , attack  |  . heavy  |  / block  |  N jump/climb  |  Right Shift dodge  |  M shove  |  J side weapon  |  camera follows your enemy",
 	"pad": "Sticks move/look  |  LT run  |  LB sneak  |  X attack  |  Y heavy  |  B block  |  A jump/climb  |  RT dodge/slide  |  RB shove  |  D-pad up side weapon  |  Press right stick to lock on",
 }
@@ -71,7 +71,7 @@ static func buttons(dev: String) -> int:
 		var mouse := mouse_captured
 		return _mask([_k(KEY_SPACE), mouse and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT), _k(KEY_F),
 			mouse and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT),
-			_left_shift, _k(KEY_E), _k(KEY_R), _k(KEY_C)])
+			_left_shift, _k(KEY_E), false, _k(KEY_C)]) # the wheel switches weapons, see PlayerView
 	if dev == "keys":
 		return _mask([_k(KEY_N), _k(KEY_COMMA), _k(KEY_PERIOD), _k(KEY_SLASH), _right_shift, _k(KEY_M), _k(KEY_J), _k(KEY_K)])
 	if dev.begins_with("pad"):

@@ -41,7 +41,7 @@ At most four people can share one computer.
 | Jump / climb | Space | N | A |
 | Dodge / slide | Left Shift | Right Shift | RT |
 | Shove | E | M | RB |
-| Side weapon (switch) | R | J | D-pad up |
+| Side weapon (switch) | Mouse wheel | J | D-pad up |
 | Lock on | Q | L | Press right stick |
 | Pause | Esc | Esc | Start |
 
@@ -118,8 +118,9 @@ Hard and legendary ones see your blows coming, and are worth 1.5 and 2 times the
   people back, and the naginata is a blade made for the pole.
 - A chain makes the weapon's head swing freely. It hits where the head really is.
 - Side weapons are for softening someone up from afar: throwing knives (4), throwing stars (8,
-  quick but weak), a bow (6 arrows) or a crossbow (3 bolts). Press the switch button to take it, attack to shoot, and switch again to put
-  it away (even while it reloads). When you run out you switch back by yourself. Walk over your own
+  quick but weak), a bow (6 arrows) or a crossbow (3 bolts). Press the switch button to take it, attack to throw, and switch again to put
+  it away (even while it reloads). Bow and crossbow: hold attack to draw, let go to shoot. The ring around
+  the crosshair turns gold at full strength; letting go early is weaker. Block or dodge to lower it unshot. When you run out you switch back by yourself. Walk over your own
   arrows, knives and stars that missed to pick them up.
 - Attack in the air (jumping, or dropping off something) and you hold the weapon high, then drive
   it straight down into whoever is below. Hits from the air and from behind do extra damage.

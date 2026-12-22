@@ -31,8 +31,15 @@ func capture(on: bool) -> void:
 func _process(_dt: float) -> void:
 	while _udp.get_available_packet_count() > 0:
 		var p := _udp.get_packet().get_string_from_utf8().split(",")
-		if p.size() != 3 or not Dev.mouse_captured:
+		if p.size() < 3 or not Dev.mouse_captured:
 			continue # in menus the system already turns clicks into taps
+		if p.size() == 4: # the wheel
+			var w := InputEventMouseButton.new()
+			w.button_index = MOUSE_BUTTON_WHEEL_UP if float(p[3]) > 0.0 else MOUSE_BUTTON_WHEEL_DOWN
+			w.pressed = true
+			w.position = Vector2(-100, -100)
+			Input.parse_input_event(w)
+			continue
 		var move := Vector2(float(p[0]), float(p[1]))
 		if move != Vector2.ZERO:
 			var e := InputEventMouseMotion.new()

@@ -351,12 +351,12 @@ func shoot(a: Fighter) -> void:
 			goal = hit.position
 	else:
 		goal = from - look.z * 40.0
-	var speed: float = a.st.ranged * (1.25 if a.heavy else 1.0)
+	var speed: float = a.st.ranged * (1.25 if a.heavy else 1.0) * lerpf(0.4, 1.0, a.draw_power)
 	_arrow_id += 1
 	if a.aiming:
 		a.ammo = maxi(0, a.ammo - 1)
 	var kind: int = Gear.part(a.info.loadout, "ranged").head
-	Game.event.rpc("arrow", [_arrow_id, a.id, from, (goal - from).normalized() * speed + Vector3.UP * 0.6, a.damage_out(), kind])
+	Game.event.rpc("arrow", [_arrow_id, a.id, from, (goal - from).normalized() * speed + Vector3.UP * 0.6, a.damage_out() * lerpf(0.25, 1.0, a.draw_power), kind])
 
 
 func _move_arrows(dt: float) -> void:

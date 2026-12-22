@@ -29,6 +29,7 @@ var _detour_side := 1.0
 var _known := {} # fighter id -> where it was last noticed
 var _running := false
 var _switch_wait := 0.0
+var _drawing := 0.0 # seconds the bow has been held
 
 
 func _init(f: Fighter) -> void:
@@ -77,7 +78,10 @@ func update(dt: float, fighters: Array) -> void:
 		var tf := flask - _f.global_position
 		yaw = atan2(-tf.x, -tf.z)
 		move = Vector2(0, -1)
-	var pitch := atan2(to.y, flat) + (flat * 0.004 if ranged else 0.0)
+	var pitch := atan2(to.y, flat)
+	if ranged: # at the chest, a little higher for what the shot will drop (see Match.shoot and _move_arrows)
+		var fly := flat / float(_f.st.ranged)
+		pitch = atan2(to.y - 0.3 + 3.5 * fly * fly - 0.6 * fly, flat)
 	# Walking into something: jump (which also climbs), then try going around it.
 	if flat > want and _f.state == Fighter.IDLE and _f.global_position.distance_to(_last_pos) < dt * 1.5:
 		_stuck += dt
@@ -134,6 +138,9 @@ func update(dt: float, fighters: Array) -> void:
 	var held := (1 << Dev.BLOCK) if _hold_block > 0.0 else 0
 	if _running:
 		held |= 1 << Dev.SPRINT
+	_drawing = _drawing + dt if _f.drawing() else 0.0
+	if _drawing > 0.0 and (_f.drawn() < 1.0 or _drawing < 2.5 and not _sees(foe)): # let go when it is worth it
+		held |= (1 << Dev.LIGHT) | (1 << Dev.HEAVY)
 	_f.set_input(move, yaw + (_off if ranged else 0.0), pitch, held, _presses)
 
 
