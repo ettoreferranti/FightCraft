@@ -118,6 +118,9 @@ func _physics_process(dt: float) -> void:
 	if fighter.state == Fighter.DEAD:
 		_lock = null
 		_spectate(held & ~_held)
+	elif subject != fighter: # helped up again
+		subject = fighter
+		_pos = fighter.shown_position()
 	_held = held
 	var pressed := Dev.lock_pressed(dev)
 	if pressed and not _lock_was and fighter.state != Fighter.DEAD:
@@ -134,7 +137,7 @@ func _physics_process(dt: float) -> void:
 			_lock = null
 		else:
 			yaw = lerp_angle(yaw, atan2(-to.x, -to.z), 1.0 - exp(-dt * 10.0))
-			var up := atan2(to.y - 0.5, Vector2(to.x, to.z).length())
+			var up := atan2(to.y - 0.5 + _lock.extra * 0.5, Vector2(to.x, to.z).length())
 			pitch = lerpf(pitch, clampf(up, -0.8, 0.6), 1.0 - exp(-dt * 8.0))
 	if Game.is_host():
 		game_match.set_input(fighter.id, move, yaw, pitch, held, _presses)
@@ -159,6 +162,11 @@ func _spectate(pressed: int) -> void:
 	_pos = subject.shown_position()
 	yaw = subject.in_yaw
 	pitch = subject.in_pitch
+
+
+## Where the camera sits: to the right of the fighter, above the feet, behind. A big head needs more room.
+static func seat_of() -> Vector3:
+	return Vector3(1.0, 2.3, 4.6) if Game.twist == "heads" else Vector3(SHOULDER, PIVOT_UP, DISTANCE)
 
 
 ## Forward twice quickly starts a sprint, which lasts until you let go.
@@ -187,9 +195,10 @@ func _process(dt: float) -> void:
 	_pos = _pos.lerp(subject.shown_position(), 1.0 - exp(-dt * 25.0))
 	var look_basis := Basis.from_euler(Vector3(pitch, yaw, 0))
 	# Sweep a small ball head -> shoulder -> camera, so the camera never enters a wall.
-	var head := _pos + Vector3.UP * PIVOT_UP
-	var pivot := head + look_basis.x * SHOULDER * _clear(head, look_basis.x * SHOULDER)
-	var want := DISTANCE * _clear(pivot, look_basis.z * DISTANCE)
+	var seat := seat_of()
+	var head := _pos + Vector3.UP * seat.y
+	var pivot := head + look_basis.x * seat.x * _clear(head, look_basis.x * seat.x)
+	var want := seat.z * _clear(pivot, look_basis.z * seat.z)
 	_dist = want if want < _dist else lerpf(_dist, want, 1.0 - exp(-dt * 6.0))
 	_shake = maxf(0.0, _shake - dt * 1.2)
 	var jolt := Vector3(randf_range(-1, 1), randf_range(-1, 1), 0) * _shake * 0.25
@@ -225,6 +234,32 @@ func _bar(r: Rect2, frac: float, col: Color) -> void:
 	_hud.draw_rect(Rect2(r.position, Vector2(r.size.x * clampf(frac, 0, 1), r.size.y)), col)
 
 
+## Santa's health across the top, and who needs help.
+func _draw_boss(s: Vector2) -> void:
+	var boss := game_match.boss
+	if not boss:
+		return
+	var w := minf(s.x * 0.42, 620)
+	_bar(Rect2(s.x * 0.5 - w * 0.5, 22, w, 16), boss.hp / boss.max_hp, Color("ff3b20") if boss.angry else Color("c8342b"))
+	_hud.draw_line(Vector2(s.x * 0.5, 20), Vector2(s.x * 0.5, 40), Color(0, 0, 0, 0.6), 2.0) # gets angry here
+	for f: Fighter in game_match.fighters.values():
+		if f == subject and f != fighter or not game_match.can_be_helped(f):
+			continue
+		if f == fighter:
+			_text(Vector2(s.x * 0.5, s.y * 0.7), "A teammate can help you up" if f.help <= 0.0 else "Getting up...", int(minf(26, s.x * 0.032)), Color("7dff9a"))
+		var over := f.shown_position() + Vector3.UP * 0.9
+		if _cam.is_position_behind(over):
+			continue
+		var at := _cam.unproject_position(over)
+		_hud.draw_circle(at, 17, Color(0, 0, 0, 0.6))
+		_hud.draw_rect(Rect2(at - Vector2(3, 9), Vector2(6, 18)), Color("7dff9a"))
+		_hud.draw_rect(Rect2(at - Vector2(9, 3), Vector2(18, 6)), Color("7dff9a"))
+		if f.help > 0.0:
+			_hud.draw_arc(at, 21, -PI * 0.5, -PI * 0.5 + TAU * f.help, 32, Color("7dff9a"), 5.0)
+		if f != fighter and fighter.state != Fighter.DEAD:
+			_text(at + Vector2(0, 42), "Stand here to help" if not game_match.helps(fighter, f) else "Helping...", 16, Color.WHITE)
+
+
 func _draw_hud() -> void:
 	if not is_instance_valid(fighter):
 		return
@@ -232,17 +267,17 @@ func _draw_hud() -> void:
 	var w := minf(s.x * 0.36, 340)
 	var col: Color = Game.color_of(subject.info)
 	_text(Vector2(24, s.y - 72), Game.slot_name(subject.info) + "  -  " + Gear.weapon_name(subject.info.loadout), 18, col.lightened(0.45), false)
-	_bar(Rect2(24, s.y - 60, w, 20), subject.hp / Fighter.MAX_HP, Color("c8342b"))
+	_bar(Rect2(24, s.y - 60, w, 20), subject.hp / subject.max_hp, Color("c8342b"))
 	_bar(Rect2(24, s.y - 32, w * 0.8, 10), subject.stamina / 100.0, Color("6fbf4b"))
 	var x := s.x - 24.0
-	var y := 34.0
+	var y := 34.0 if not Game.boss_fight else 62.0 # below Santa's health
 	var all: Array = game_match.fighters.values()
 	if Game.teams:
 		all.sort_custom(func(a, b): return a.info.team < b.info.team if a.info.team != b.info.team else a.id < b.id)
 	var shown_team := -1
 	for f: Fighter in all:
 		var slot := Game.slot(f.id)
-		if slot.is_empty():
+		if slot.is_empty() or slot.has("foe"):
 			continue
 		var c: Color = Game.color_of(slot)
 		for i in (0 if Game.teams and slot.team == shown_team else Game.WINS_NEEDED): # wins once per team
@@ -250,10 +285,12 @@ func _draw_hud() -> void:
 			_hud.draw_circle(at, 8, Color(0, 0, 0, 0.6))
 			_hud.draw_circle(at, 6, c if i < slot.wins else Color(1, 1, 1, 0.15))
 		if f != subject:
-			_bar(Rect2(x - 220, y - 5, 130, 9), f.hp / Fighter.MAX_HP, c)
+			_bar(Rect2(x - 220, y - 5, 130, 9), f.hp / f.max_hp, c)
 		shown_team = slot.team
 		y += 26
-	if Game.teams: # an arrow over everybody on your side, also behind walls
+	if Game.boss_fight:
+		_draw_boss(s)
+	if Game.teams or Game.boss_fight: # an arrow over everybody on your side, also behind walls
 		for f: Fighter in all:
 			var over := f.shown_position() + Vector3.UP * 2.25
 			if f == subject or f.state == Fighter.DEAD or not f.is_friend(subject) or _cam.is_position_behind(over):
@@ -276,16 +313,28 @@ func _draw_hud() -> void:
 			var full := subject.drawn()
 			_hud.draw_arc(s * 0.5, 18, -PI * 0.5, -PI * 0.5 + TAU * full, 32, Color("ffcf4a") if full > 0.98 else Color.WHITE, 5.0)
 	if _lock and is_instance_valid(_lock):
-		var p := _lock.global_position + Vector3.UP * 2.15
+		var p := _lock.global_position + Vector3.UP * (2.15 + _lock.extra)
 		if not _cam.is_position_behind(p):
 			_hud.draw_circle(_cam.unproject_position(p), 5, Color("ffcf4a"))
+	var down := 40.0 if Game.boss_fight else 0.0 # below Santa's health
 	if subject != fighter and not game_match.over:
 		var next: String = {"kbm": "Left click", "keys": ","}.get(dev, "X")
-		_text(Vector2(s.x * 0.5, 40), "Watching " + Game.slot_name(subject.info), 26, Game.color_of(subject.info).lightened(0.45))
-		_text(Vector2(s.x * 0.5, 66), "%s: next player" % next, 16, Color(1, 1, 1, 0.8))
+		_text(Vector2(s.x * 0.5, 40 + down), "Watching " + Game.slot_name(subject.info), 26, Game.color_of(subject.info).lightened(0.45))
+		_text(Vector2(s.x * 0.5, 66 + down), "%s: next player" % next, 16, Color(1, 1, 1, 0.8))
 	if subject == fighter and fighter.state == Fighter.DEAD:
 		_hud.draw_rect(Rect2(Vector2.ZERO, s), Color(0.25, 0, 0, 0.25))
 	var n := ceili(Match.COUNTDOWN - game_match.clock)
+	if Game.twist:
+		var about: Array = Twists.INFO[Game.twist]
+		if game_match.clock < Match.COUNTDOWN + 1.5:
+			var big := int(minf(76, s.x * 0.085))
+			_text(Vector2(s.x * 0.5, s.y * 0.17), String(about[0]).to_upper() + "!", big, Color("ff9ad5"))
+			_text(Vector2(s.x * 0.5, s.y * 0.17 + big * 0.55), about[1], int(minf(24, s.x * 0.031)), Color.WHITE)
+		else:
+			_text(Vector2(24, 34), about[0], 20, Color("ff9ad5"), false)
+	elif Game.boss_fight and game_match.clock < Match.COUNTDOWN + 1.5:
+		_text(Vector2(s.x * 0.5, s.y * 0.2), "THE GIANT SANTA!", int(minf(70, s.x * 0.08)), Color("ff6a5a"))
+		_text(Vector2(s.x * 0.5, s.y * 0.2 + minf(38, s.x * 0.044)), "Fight him together. Jump over the rings, parry the candy cane!", int(minf(22, s.x * 0.027)), Color.WHITE)
 	if n > 0:
 		_text(Vector2(s.x * 0.5, s.y * 0.42), str(n), 110, Color("ffe08a"))
 	elif _msg_t > 0.0:

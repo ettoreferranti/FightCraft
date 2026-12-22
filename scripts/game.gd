@@ -9,7 +9,7 @@ signal notice(text: String)
 const PORT := 24545
 const DISCOVERY_PORT := 24546
 const ASK_PORT := 24549 # hosts answer here
-const DISCOVERY_TAG := "FIGHTCRAFT10" # change it when old versions can no longer join
+const DISCOVERY_TAG := "FIGHTCRAFT12" # change it when old versions can no longer join
 const MAX_PLAYERS := 8 # in the big arena
 const SMALL_ARENA := 4 # how many fit into the small one
 const MAX_HERE := 4 # split-screen players on one computer
@@ -30,12 +30,18 @@ var mouse := 1
 var bot_level := 1 # of the computer fighter added last, see Bot.LEVELS; each has its own in its slot
 var slots: Array = [] # {id, peer, dev, bot, loadout, ready, wins, color, team, level, glory, why}
 var teams := false # else everybody fights alone
+var boss_fight := false # or everybody together against the giant Santa
 var big := false # the big arena
 var phase := "menu" # menu, lobby, craft, fight
 var round_no := 0
 var arena_seed := 0 # this round's arena
 var look := "snow" # this round's weather or theme, see Looks
 var fixed_look := "" # host's choice; empty = random every round
+var twist := "" # this round's silly rule, see Twists
+var fixed_twist := "surprise" # host's choice, one of Twists.all_choices()
+var _last_twist := ""
+var _twist_bag: Array = [] # those still to come, see Twists.pick
+var _plain_rounds := 1 # since the last twist
 var fixed_seed := -1 # host's choice; -1 = a new arena every round
 var info := ""
 var match_node: Node = null
@@ -80,6 +86,8 @@ func slot(id: int) -> Dictionary:
 
 
 func slot_name(s: Dictionary) -> String:
+	if s.has("foe"):
+		return "Giant Santa" if s.foe == "santa" else "Elf"
 	var n: String = COLOR_NAMES[color_no(s)]
 	if teams: # Red 1, Red 2 ...
 		n += " %d" % (slots.filter(func(x): return x.team == s.team and x.id < s.id).size() + 1)
@@ -98,11 +106,13 @@ func color_of(s: Dictionary) -> Color:
 
 
 func same_side(a: Dictionary, b: Dictionary) -> bool:
-	return a.id == b.id or (teams and a.team == b.team)
+	return a.id == b.id or (teams and a.team == b.team) or (boss_fight and a.has("foe") == b.has("foe"))
 
 
 ## How many parties would fight each other.
 func sides() -> int:
+	if boss_fight:
+		return 0 if slots.is_empty() else 2
 	var seen := {}
 	for s in slots:
 		seen[s.team if teams else s.id] = true
@@ -115,9 +125,11 @@ func side_name(s: Dictionary) -> String:
 
 ## At Christmas the first computer fighter is Santa and the others are his elves.
 func costume(s: Dictionary) -> String:
+	if s.has("foe"):
+		return s.foe
 	if look != "christmas":
 		return ""
-	if not s.bot:
+	if not s.bot or boss_fight:
 		return "hat"
 	for x in slots:
 		if x.bot:
@@ -175,8 +187,10 @@ func _reset() -> void:
 	_last_phase = ""
 	slots = []
 	teams = false
+	boss_fight = false
 	big = false
 	round_no = 0
+	twist = ""
 	info = ""
 	_next_id = 1
 
@@ -256,7 +270,7 @@ func _process(dt: float) -> void:
 
 func _on_peer_connected(id: int) -> void:
 	if is_host():
-		_sync.rpc_id(id, slots, phase, round_no, info, arena_seed, look, teams, big)
+		_sync.rpc_id(id, slots, phase, round_no, info, arena_seed, look, teams, big, twist, boss_fight)
 
 
 func _on_peer_disconnected(id: int) -> void:
@@ -276,15 +290,16 @@ func _on_peer_disconnected(id: int) -> void:
 func _push() -> void:
 	if online:
 		multiplayer.multiplayer_peer.refuse_new_connections = phase != "lobby"
-	_sync.rpc(slots, phase, round_no, info, arena_seed, look, teams, big)
+	_sync.rpc(slots, phase, round_no, info, arena_seed, look, teams, big, twist, boss_fight)
 
 
 @rpc("authority", "call_local", "reliable")
-func _sync(s: Array, p: String, r: int, i: String, a: int, l: String, in_teams: bool, large: bool) -> void:
+func _sync(s: Array, p: String, r: int, i: String, a: int, l: String, in_teams: bool, large: bool, silly: String, together: bool) -> void:
 	var ended := _last_phase == "fight" and p == "craft" # the host has changed phase already
 	_last_phase = p
 	slots = s
 	teams = in_teams
+	boss_fight = together
 	big = large
 	phase = p
 	if ended:
@@ -292,6 +307,7 @@ func _sync(s: Array, p: String, r: int, i: String, a: int, l: String, in_teams: 
 	round_no = r
 	arena_seed = a
 	look = l if l in Looks.ALL else "snow"
+	twist = silly if Twists.INFO.has(silly) else ""
 	info = i
 	changed.emit()
 
@@ -390,9 +406,10 @@ func _short_team() -> int:
 ## Teams or everybody alone. People start together, computer fighters fill up both
 ## sides, so that they also fight each other. Without a mix they take turns.
 func set_teams(on: bool) -> void:
-	if not is_host() or phase != "lobby" or teams == on:
+	if not is_host() or phase != "lobby" or (teams == on and not boss_fight):
 		return
 	teams = on
+	boss_fight = false
 	var mixed := slots.any(func(s): return s.bot) and slots.any(func(s): return not s.bot)
 	var size := [slots.filter(func(s): return not s.bot).size(), 0]
 	for i in slots.size():
@@ -403,6 +420,13 @@ func set_teams(on: bool) -> void:
 				slots[i].team = 0 if size[0] < size[1] else 1
 				size[slots[i].team] += 1
 	_push()
+
+
+func set_boss_fight() -> void:
+	if is_host() and phase == "lobby":
+		teams = false
+		boss_fight = true
+		_push()
 
 
 func next_team(id: int) -> void:
@@ -419,7 +443,7 @@ func _req_next_team(id: int) -> void:
 
 ## The small arena is too tight for more than four.
 func set_big(on: bool) -> bool:
-	if not is_host() or (not on and slots.size() > SMALL_ARENA):
+	if not is_host() or (not on and slots.filter(func(s): return not s.has("foe")).size() > SMALL_ARENA):
 		return false
 	big = on
 	if phase == "lobby":
@@ -450,7 +474,7 @@ func _bot_gear() -> Dictionary:
 func begin() -> void:
 	if not is_host() or phase != "lobby" or slots.is_empty():
 		return
-	if slots.size() == 1:
+	if slots.size() == 1 and not boss_fight: # Santa can be fought alone
 		add_bot()
 	if sides() < 2:
 		notice.emit("Everybody is in the same team! Press a team's name to change it.")
@@ -503,9 +527,30 @@ func start_fight() -> void:
 			s.loadout = Gear.SANTA.duplicate()
 		elif costume(s) == "elf": # elves are dressed by Rig
 			s.loadout.erase("look")
+	twist = Twists.pick(fixed_twist, _last_twist, _plain_rounds, _twist_bag)
+	_plain_rounds = 0 if twist else _plain_rounds + 1
+	if twist:
+		_last_twist = twist
+		_save_settings() # goes on with the others next time
+	if twist == "hammers":
+		for s in slots:
+			s.crafted = s.loadout # given back after the round
+			s.loadout = Twists.hammer(s.loadout)
+	if boss_fight:
+		_call_santa()
 	info = ""
 	phase = "fight"
 	_push()
+
+
+## Santa and his elves have places like everybody else, but only while the fight lasts.
+func _call_santa() -> void:
+	var n := slots.size()
+	var foe := {"peer": 1, "dev": "bot", "bot": true, "ready": true, "wins": 0, "team": 9}
+	slots.append(foe.merged({"id": 900, "foe": "santa", "hp": Boss.health(n), "loadout": Gear.SANTA.merged({"armor": 0}, true), "color": 0, "level": 3}))
+	for i in Boss.elves(n):
+		var l: Dictionary = Gear.PRESETS[0].merged({"offhand": 0, "ranged": 0, "armor": 0}, true)
+		slots.append(foe.merged({"id": 901 + i, "foe": "elf", "hp": 55.0, "loadout": l, "color": 2, "level": clampi(bot_level, 1, 2)}))
 
 
 ## Everybody who plays on this computer adds to the same glory.
@@ -543,6 +588,8 @@ func _share_glory(winner_id: int, beaten: Dictionary) -> void:
 			var level := 1.0
 			if alone: # on average, so that one legendary among easy ones is not worth a legendary win
 				level = foes.reduce(func(sum, x): return sum + worth.call(x), 0.0) / maxi(1, foes.size())
+			if boss_fight:
+				level = 2.0
 			var win := roundi(Glory.WIN * level)
 			if s.wins + 1 >= WINS_NEEDED:
 				win += Glory.CHAMPION
@@ -552,6 +599,10 @@ func _share_glory(winner_id: int, beaten: Dictionary) -> void:
 
 
 func finish_round(winner_id: int) -> void:
+	for s in slots:
+		if s.has("crafted"):
+			s.loadout = s.crafted
+			s.erase("crafted")
 	if sides() < 2:
 		phase = "lobby"
 		info = "Not enough players left"
@@ -560,13 +611,17 @@ func finish_round(winner_id: int) -> void:
 	_share_glory(winner_id, match_node.beaten if match_node else {})
 	var message := "Nobody survived that round!"
 	var w := slot(winner_id)
+	slots = slots.filter(func(s): return not s.has("foe"))
+	if boss_fight and w.has("foe"):
+		message = "The giant Santa won. Try again!"
+		w = {}
 	if not w.is_empty():
 		for s in slots:
 			if same_side(s, w):
 				s.wins += 1
-		message = "%s won the round" % side_name(w)
+		message = "%s won the round" % side_name(w) if not boss_fight else "You beat the giant Santa!"
 		if w.wins >= WINS_NEEDED:
-			message = "%s IS THE CHAMPION!  New match:" % side_name(w).to_upper()
+			message = "%s IS THE CHAMPION!  New match:" % side_name(w).to_upper() if not boss_fight else "CHAMPIONS! Santa was beaten %d times.  New match:" % WINS_NEEDED
 			for s in slots:
 				s.wins = 0
 	to_craft(message)
@@ -604,6 +659,8 @@ func load_settings() -> void:
 	sound = clampi(int(c.get_value("sound", "level", 2)), 0, SOUND.size() - 1)
 	mouse = clampi(int(c.get_value("input", "mouse", 1)), 0, MOUSE.size() - 1)
 	bot_level = clampi(int(c.get_value("bots", "level", 1)), 0, Bot.LEVELS.size() - 1)
+	_twist_bag = Array(c.get_value("twists", "bag", [])).filter(func(t): return Twists.INFO.has(t))
+	_last_twist = str(c.get_value("twists", "last", ""))
 	_apply_sound()
 
 
@@ -614,6 +671,8 @@ func _save_settings() -> void:
 	c.set_value("sound", "level", sound)
 	c.set_value("input", "mouse", mouse)
 	c.set_value("bots", "level", bot_level)
+	c.set_value("twists", "bag", _twist_bag)
+	c.set_value("twists", "last", _last_twist)
 	c.save(settings_path)
 
 

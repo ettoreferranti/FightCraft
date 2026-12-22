@@ -158,6 +158,27 @@ func _weather_row(parent: Control) -> Strip:
 			_backdrop.show_look(all[i]))
 
 
+func _twist_row(parent: Control) -> Strip:
+	var all := Twists.all_choices()
+	var cards := all.map(func(t): return {"icon": Icons.of("twist:" + t), "name": Twists.choice_name(t)})
+	return _pick_row(parent, "Twist", cards, all.find(Game.fixed_twist), func(i): Game.fixed_twist = all[i])
+
+
+## In the lobby one card goes round all the choices.
+func _twist_card() -> Button:
+	var b := Ui.card("", "twist:surprise", func(): pass, Vector2(122, 140))
+	var show := func():
+		b.text = "Twist:\n" + Twists.choice_name(Game.fixed_twist)
+		b.icon = Icons.of("twist:" + Game.fixed_twist)
+	b.pressed.connect(func():
+		var all := Twists.all_choices()
+		Game.fixed_twist = all[(all.find(Game.fixed_twist) + 1) % all.size()]
+		Sfx.play("clink", -14.0)
+		show.call())
+	show.call()
+	return b
+
+
 func _level_name(i: int) -> String:
 	return String(Bot.LEVELS[i].name).capitalize()
 
@@ -321,6 +342,7 @@ func _lobby() -> void:
 	h.add_child(start)
 	h.add_child(Ui.card("Menu", "return", func(): Game.leave(), Vector2(130, 140)))
 	for r in [["alone", "Each alone", "alone", func(): Game.set_teams(false)], ["teams", "Teams", "teams", func(): Game.set_teams(true)],
+			["boss", "Boss fight", "boss", Game.set_boss_fight],
 			["small", "Small arena", "small_arena", func():
 				if not Game.set_big(false):
 					Sfx.play("thud")
@@ -332,6 +354,10 @@ func _lobby() -> void:
 			h.add_child(space)
 		_rules[r[0]] = Ui.card(r[1], r[2], r[3], Vector2(122, 140))
 		h.add_child(_rules[r[0]])
+	var apart := Control.new()
+	apart.custom_minimum_size.x = 6
+	h.add_child(apart)
+	h.add_child(_twist_card())
 	var arena := VBoxContainer.new()
 	arena.alignment = BoxContainer.ALIGNMENT_CENTER
 	h.add_child(arena)
@@ -379,7 +405,7 @@ func _refresh_lobby() -> void:
 	var wide := 166.0 if Game.big else 210.0
 	_hint.text = ""
 	for r in _rules: # the chosen ones are lit
-		var on: bool = {"alone": not Game.teams, "teams": Game.teams, "small": not Game.big, "big": Game.big}[r]
+		var on: bool = {"alone": not Game.teams and not Game.boss_fight, "teams": Game.teams, "boss": Game.boss_fight, "small": not Game.big, "big": Game.big}[r]
 		var look: StyleBoxFlat = _rules[r].get_theme_stylebox("normal").duplicate()
 		look.bg_color = Color(0.36, 0.25, 0.15, 0.96) if on else Color(0.16, 0.125, 0.1, 0.88)
 		look.border_color = Color("b98f4a") if on else Color(1, 1, 1, 0.14)
@@ -416,7 +442,7 @@ func _refresh_lobby() -> void:
 		p.add_child(v)
 		if s.is_empty():
 			v.add_child(Ui.label("Free", 22, Color("a99f93")))
-			v.add_child(Ui.label("a computer joins you" if i == 1 and Game.slots.size() == 1 else "", 15, Color("a99f93")))
+			v.add_child(Ui.label("a computer joins you" if i == 1 and Game.slots.size() == 1 and not Game.boss_fight else "", 15, Color("a99f93")))
 			continue
 		p.pressed.connect(func():
 			Sfx.play("thud", -8.0)
@@ -725,6 +751,7 @@ func _fill_next_round(v: VBoxContainer, back: Callable) -> void:
 	_back = back
 	v.add_child(Ui.label("Next round", 34, Color("ffd75e")))
 	var first := _weather_row(v)
+	_twist_row(v)
 	_level_row(v)
 	_pick_row(v, "Arena", [{"icon": Icons.of("dice"), "name": "A new one"}, {"icon": Icons.of("same_arena"), "name": "This again", "note": "number %d" % Game.arena_seed}],
 		int(Game.fixed_seed == Game.arena_seed), func(i): Game.fixed_seed = Game.arena_seed if i == 1 else -1)

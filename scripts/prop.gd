@@ -68,6 +68,7 @@ func vanish() -> void:
 
 func _ready() -> void:
 	physics_material_override = PhysicsMaterial.new()
+	gravity_scale = Twists.gravity()
 	_net_pos = position
 	if not Game.is_host():
 		freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC

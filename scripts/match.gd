@@ -21,6 +21,7 @@ var _last_count := 99
 var _drops: Array = [] # platforms coming down: {deck, at, by, hurt}
 var flasks := {} # id -> node: healing flasks dropped by the defeated
 var _flask_id := 0
+var boss: Boss = null # the giant Santa, in a boss fight
 
 const FLASK_HEAL := 50.0
 const FUSE := 1.5
@@ -56,10 +57,12 @@ func _ready() -> void:
 	var members := {}
 	for i in Game.slots.size():
 		var s: Dictionary = Game.slots[i]
-		var f := Fighter.new()
+		var f: Fighter = Boss.new() if s.get("foe", "") == "santa" else Fighter.new()
 		f.setup(s, Game.color_of(s))
-		if Game.look == "christmas":
+		if Game.costume(s):
 			f.rig.dress_up(Game.costume(s))
+		if Game.twist == "heads":
+			f.rig.big_head()
 		f.arena = arena
 		f.match_ref = self
 		add_child(f)
@@ -69,10 +72,18 @@ func _ready() -> void:
 				camps.append(s.team)
 			p = arena.start_of(members.get(s.team, 0), camps.find(s.team))
 			members[s.team] = members.get(s.team, 0) + 1
+		elif Game.boss_fight:
+			p = arena.start_of(0, 1) if s.has("foe") else arena.start_of(i, 0)
 		f.place(p, atan2(p.x, p.z))
 		fighters[s.id] = f
-		if s.bot and Game.is_host():
+		if f is Boss:
+			boss = f
+		elif s.bot and Game.is_host():
 			bots.append(Bot.new(f))
+		if s.get("foe", "") == "elf": # until Santa calls
+			f.absent = true
+			f.visible = false
+			f.die()
 	for p in arena.props:
 		p.crushed.connect(_on_crushed)
 	if Game.look == "rain":
@@ -107,6 +118,8 @@ func _physics_process(dt: float) -> void:
 		f.simulate(dt)
 		if f.global_position.y < -8.0 and f.state != Fighter.DEAD:
 			f.die()
+			if Game.boss_fight: # so that they can be helped up
+				f.place(arena.start_of(0, 0), 0.0)
 	for b in _falling.duplicate():
 		if clock >= b[1]:
 			_falling.erase(b)
@@ -115,6 +128,8 @@ func _physics_process(dt: float) -> void:
 	_drink_flasks()
 	if live and not over: # the winner is safe
 		_dangers(dt)
+		if boss:
+			_help_up(dt)
 	var alive := fighters.values().filter(func(f): return f.state != Fighter.DEAD)
 	if not over and _one_side(alive):
 		over = true
@@ -136,12 +151,48 @@ func _one_side(alive: Array) -> bool:
 	return alive.is_empty() or alive.all(func(f): return Game.same_side(f.info, alive[0].info))
 
 
+# --- boss fight (host only) ---------------------------------------------------------
+
+## A teammate next to somebody who fell helps them up again; two are twice as fast.
+func _help_up(dt: float) -> void:
+	for f: Fighter in fighters.values():
+		if not can_be_helped(f):
+			continue
+		var near := fighters.values().filter(func(x): return x.state in [Fighter.IDLE, Fighter.BLOCK] and helps(x, f)).size()
+		f.help = f.help + dt * near / Boss.HELP_TIME if near else maxf(0.0, f.help - dt * 0.25)
+		if f.help >= 1.0:
+			f.revive(Boss.HELPED_AT)
+			Game.event.rpc("boss_help", [f.id])
+
+
+func can_be_helped(f: Fighter) -> bool:
+	return boss != null and f.state == Fighter.DEAD and f.state_t > 1.0 and not f.info.has("foe") and not Game.slot(f.id).is_empty()
+
+
+func helps(x: Fighter, f: Fighter) -> bool:
+	var to := x.global_position - f.global_position
+	return x != f and x.state != Fighter.DEAD and x.is_friend(f) and Vector2(to.x, to.z).length() < 1.7 and absf(to.y) < 1.5
+
+
+func call_elves(by: Boss) -> void:
+	var places := []
+	for f: Fighter in fighters.values():
+		if f.absent and f.state == Fighter.DEAD:
+			for i in 12: # next to him, with some room
+				var at := by.global_position * Vector3(1, 0, 1) + Vector3.FORWARD.rotated(Vector3.UP, (places.size() * 5 + i) * TAU / 12.0) * 2.8
+				if absf(at.x) < arena.half - 2.0 and absf(at.z) < arena.half - 2.0 and not by._ray(at + Vector3.UP * 2.0, at + Vector3.UP * 0.2, Fighter.WORLD):
+					f.revive(f.max_hp, at + Vector3.UP * 0.05)
+					places.append(at)
+					break
+	Game.event.rpc("boss_elves", [places])
+
+
 # --- rules (host only) ------------------------------------------------------------
 
 ## Can a weapon driven straight down reach this fighter?
 func below(a: Fighter, f: Fighter) -> bool:
 	var to := f.global_position - a.global_position
-	return Vector2(to.x, to.z).length() < 1.0 + a.st.reach * 0.25 and to.y < 1.0 and to.y > -(a.st.tip + 1.1)
+	return Vector2(to.x, to.z).length() < 1.0 + a.st.reach * 0.25 + f.girth and to.y < 1.0 and to.y > -(a.st.tip + 1.1 + f.extra)
 
 
 func melee(a: Fighter, done: Array, first: bool) -> void:
@@ -155,7 +206,7 @@ func melee(a: Fighter, done: Array, first: bool) -> void:
 		if a.dir == Fighter.PLUNGE:
 			if not below(a, f):
 				continue
-		elif flat.length() > a.st.reach + mods[2] + 0.45 or to.y > 1.9 or to.y < -2.6:
+		elif flat.length() - f.girth > a.st.reach + mods[2] + 0.45 or to.y > 1.9 or to.y < -2.6 - f.extra:
 			continue
 		if a.dir != Fighter.PLUNGE and flat.length() > 0.5 and rad_to_deg(fwd.angle_to(flat)) > a.st.arc * mods[1] * 0.5 + 10.0:
 			continue
@@ -210,8 +261,8 @@ func chain_sweep(a: Fighter, from: Vector3, to: Vector3, dt: float, done: Array)
 		if a.is_friend(f) or f in done or f.state == Fighter.DEAD:
 			continue
 		var feet := f.global_position + Vector3.UP * 0.3
-		var near := Geometry3D.get_closest_points_between_segments(from, to, feet, feet + Vector3.UP * 1.4)
-		if near[0].distance_to(near[1]) > 0.8 or a._ray(a.center(), f.center(), Fighter.WORLD):
+		var near := Geometry3D.get_closest_points_between_segments(from, to, feet, feet + Vector3.UP * (1.4 + f.extra))
+		if near[0].distance_to(near[1]) > 0.8 + f.girth or a._ray(a.center(), f.center(), Fighter.WORLD):
 			continue
 		done.append(f)
 		strike(a, f, a.damage_out() * power, a.global_position, a.st.knock * mods[3] * power, _pierce(a, f), a.st.guard + mods[4])
@@ -246,8 +297,11 @@ func strike(a: Fighter, f: Fighter, dmg: float, from: Vector3, knock: float, pie
 		dmg *= 1.6
 		note = "BACKSTAB!"
 	if a and a.st.ranged <= 0.0 and a.is_falling_attack():
-		dmg *= 1.5
-		note = "DEATH FROM ABOVE!"
+		dmg *= 2.2 if Game.twist == "heads" else 1.5
+		note = "BONK!" if Game.twist == "heads" else "DEATH FROM ABOVE!"
+	elif Game.twist == "heads" and a and a.st.ranged <= 0.0 and a.dir == Fighter.CHOP:
+		dmg *= 1.35
+		note = "BONK!"
 	var r := _hurt(f, dmg, from, knock, pierce, guard, note, true, a if a and a.st.ranged <= 0.0 else null)
 	if a and r == "kill":
 		_credit(a.id, f)
@@ -295,8 +349,10 @@ func _hurt(f: Fighter, dmg: float, from: Vector3, knock: float, pierce: float, g
 
 
 ## The defeated drop a healing flask on the ground for whoever gets there first.
-func _drop_flask(f: Fighter) -> void:
-	var q := PhysicsRayQueryParameters3D.create(f.center(), f.center() + Vector3.DOWN * 6.0, Fighter.WORLD)
+func _drop_flask(f: Fighter, beside := Vector3.ZERO) -> void:
+	if Game.boss_fight and not f.info.has("foe"): # they can be helped up instead
+		return
+	var q := PhysicsRayQueryParameters3D.create(f.center() + beside, f.center() + beside + Vector3.DOWN * 8.0, Fighter.WORLD)
 	var hit := get_world_3d().direct_space_state.intersect_ray(q)
 	if not hit:
 		return
@@ -309,9 +365,9 @@ func _drink_flasks() -> void:
 		var at: Vector3 = flasks[id].global_position
 		for f: Fighter in fighters.values():
 			var to := f.global_position - at
-			if f.state != Fighter.DEAD and f.hp < Fighter.MAX_HP and Vector2(to.x, to.z).length() < 0.9 and absf(to.y) < 1.2:
+			if f.state != Fighter.DEAD and f.hp < f.max_hp and not f.info.has("foe") and Vector2(to.x, to.z).length() < 0.9 and absf(to.y) < 1.2:
 				var before := f.hp
-				f.hp = minf(Fighter.MAX_HP, f.hp + FLASK_HEAL)
+				f.hp = minf(f.max_hp, f.hp + FLASK_HEAL)
 				Game.event.rpc("drink", [id, f.id, f.hp - before])
 				break
 
@@ -320,7 +376,7 @@ func shove(a: Fighter) -> void:
 	var fwd := a.forward()
 	for f: Fighter in fighters.values():
 		var to := f.global_position - a.global_position
-		if not a.is_friend(f) and f.state != Fighter.DEAD and to.length() < 1.9 and fwd.dot(to.normalized()) > 0.4:
+		if not a.is_friend(f) and f.state != Fighter.DEAD and to.length() < 1.9 + f.girth and fwd.dot(to.normalized()) > 0.4:
 			var r := f.take_hit(3.0, a.global_position, 2.6, 0.0, 0.0, false)
 			if r != "miss":
 				_pushed(f, a)
@@ -337,6 +393,8 @@ func shove(a: Fighter) -> void:
 
 
 func _on_crushed(f: Fighter, p: Prop, speed: float) -> void:
+	if f is Boss and p.shover < 0: # crates falling on him are nothing
+		return
 	if fighters.has(p.shover) and f.is_friend(fighters[p.shover]):
 		return
 	_hurt(f, speed * 4.5, p.global_position, 1.6, 0.2, 0.0, "CRUSHED!", false)
@@ -346,7 +404,7 @@ func _on_crushed(f: Fighter, p: Prop, speed: float) -> void:
 
 func _dangers(dt: float) -> void:
 	for f: Fighter in fighters.values():
-		if f.state == Fighter.DEAD:
+		if f.state == Fighter.DEAD or f is Boss: # he does not even notice
 			continue
 		var by := f.pushed_by if f.pushed_age < 1.5 else -1
 		var z := arena.zone_at(f.global_position, ["spikes", "fire"], 0.1)
@@ -570,6 +628,8 @@ func _storm(dt: float) -> void:
 
 ## Something at this spot is about to go off: where it comes from, or INF.
 func threat(at: Vector3) -> Vector3:
+	if boss and boss.threat(at) != Vector3.INF:
+		return boss.threat(at)
 	for i in fuses:
 		if arena.props[i].global_position.distance_to(at) < BLAST + 0.6:
 			return arena.props[i].global_position
@@ -605,7 +665,7 @@ func _collapse(index: int) -> void:
 	if pos.y > 1.6 and pos.y < 3.0: # falling masonry hurts whoever is below
 		for f: Fighter in fighters.values():
 			var to := f.global_position - pos
-			if Vector2(to.x, to.z).length() < 1.5 and to.y < 0.0:
+			if Vector2(to.x, to.z).length() < 1.5 and to.y < 0.0 and not f is Boss:
 				_hurt(f, 18.0, pos, 1.0, 0.0, 0.0, "CRUSHED!", false)
 	if b.above >= 0:
 		_falling.append([b.above, clock + 0.25])
@@ -628,14 +688,14 @@ func _fall_decks() -> void:
 				var margin := -0.9 if f.id == d.by else 0.2
 				if f.id != d.by and fighters.has(d.by) and f.is_friend(fighters[d.by]):
 					continue
-				if f.state != Fighter.DEAD and arena.on_deck(d.deck, f.global_position, true, margin):
+				if f.state != Fighter.DEAD and not f is Boss and arena.on_deck(d.deck, f.global_position, true, margin):
 					_hurt(f, 24.0, Vector3(top.x, 0, top.z), 0.8, 0.1, 0.0, "CRUSHED!", false)
 
 
 func shoot(a: Fighter) -> void:
 	# Aim where the player's crosshair points, not where the body stands.
 	var look := Basis.from_euler(Vector3(a.in_pitch, a.in_yaw, 0))
-	var pivot := a.global_position + PlayerView.PIVOT_UP * Vector3.UP + look.x * PlayerView.SHOULDER
+	var pivot := a.global_position + PlayerView.seat_of().y * Vector3.UP + look.x * PlayerView.seat_of().x
 	var from := a.global_position + Vector3.UP * 1.4 - look.z * 0.6
 	var goal := pivot - look.z * 40.0
 	if not a.info.bot:
@@ -669,7 +729,7 @@ func _move_arrows(dt: float) -> void:
 			w.node.get_child(0).rotate_x(-dt * 25.0) # knives tumble
 		elif w.kind == 10:
 			w.node.get_child(0).rotate_y(dt * 40.0) # stars spin
-		w.vel.y -= 7.0 * dt
+		w.vel.y -= 7.0 * Twists.gravity() * dt
 		var next: Vector3 = w.node.global_position + w.vel * dt
 		if Game.is_host():
 			var skip: Array[RID] = []
@@ -702,7 +762,7 @@ func _send_back(w: Dictionary, at: Vector3, by: Fighter, to: Fighter) -> void:
 	var way := to.center() - at
 	var time := way.length() / speed
 	_arrow_id += 1
-	Game.event.rpc("arrow", [_arrow_id, by.id, at, way.normalized() * speed + Vector3.UP * 3.5 * time, w.dmg, w.kind])
+	Game.event.rpc("arrow", [_arrow_id, by.id, at, way.normalized() * speed + Vector3.UP * 3.5 * Twists.gravity() * time, w.dmg, w.kind])
 
 
 ## Walk over your own arrows (or knives) to get them back.
@@ -767,6 +827,9 @@ func _tell_all(text: String, time: float) -> void:
 
 
 func on_event(kind: String, d: Array) -> void:
+	if boss and kind.begins_with("boss_"):
+		boss.on_event(kind, d)
+		return
 	match kind:
 		"swing":
 			Sfx.play("swing", -12.0)
@@ -828,6 +891,8 @@ func on_event(kind: String, d: Array) -> void:
 			Sfx.play("clink", -14.0)
 		"hit":
 			_show_hit(d)
+		"boing":
+			Sfx.play("boing", -4.0)
 		"sizzle":
 			var f: Fighter = fighters.get(d[0])
 			if f:
@@ -957,6 +1022,8 @@ func _show_hit(d: Array) -> void:
 	Sfx.play("clang" if blocked else "hit", -6.0 if blocked else 0.0)
 	if d[2] == "kill":
 		Sfx.play("defeat", -2.0)
+	if Game.twist == "bouncy" and not blocked:
+		Sfx.play("boing", -4.0)
 	f.rig.hold(0.025) # a split-second freeze gives the blow weight
 	var push := (f.global_position - by.global_position).slide(Vector3.UP).normalized() if by else f.forward() * -1.0
 	var side := -1.0 if by and by.dir == Fighter.FROM_LEFT else 1.0
@@ -967,7 +1034,9 @@ func _show_hit(d: Array) -> void:
 			if v.fighter == by:
 				v.shake(0.1)
 	f.rig.flash(Color("ffe9a0") if blocked else Color("ff3020"))
-	if Game.blood and not blocked and d[1] >= 1.0:
+	if f is Boss: # snow and sparks, no blood
+		arena.burst((by.center() if by else f.center()) + push * 0.9, Gear.mat(Color.WHITE), 12, 0.09, 4.0)
+	elif Game.blood and not blocked and d[1] >= 1.0:
 		var away := (f.global_position - by.global_position).slide(Vector3.UP).normalized() if by else Vector3(randf_range(-1, 1), 0, randf_range(-1, 1)).normalized()
 		arena.bleed(f.center(), away, d[1])
 		if d[2] == "kill":
@@ -1032,7 +1101,7 @@ func _float_text(f: Fighter, text: String, col: Color) -> void:
 	l.pixel_size = 0.005
 	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	l.modulate = col
-	l.position = f.global_position + Vector3(randf_range(-0.3, 0.3), 2.1, 0)
+	l.position = f.global_position + Vector3(randf_range(-0.3, 0.3), 2.1 + f.extra * 0.6, 0)
 	add_child(l)
 	var tw := create_tween()
 	tw.tween_property(l, "position:y", l.position.y + 1.0, 0.9)

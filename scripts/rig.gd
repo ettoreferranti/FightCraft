@@ -89,6 +89,13 @@ var _look := {}
 # The other leg is half a stride later, so twice per stride both feet are in the air.
 const RUN := [[0.0, 24.0, 0.76], [0.3, -34.0, 0.8], [0.42, -36.0, 0.62], [0.57, -10.0, 0.4], [0.72, 22.0, 0.42], [0.86, 36.0, 0.58]]
 var _running := 0.0
+# Skating: one leg over a whole stroke as [time, forward, outward, lifted]: glide on it, push it out
+# to the side, lift it and bring it back. The other leg is half a stroke later.
+const SKATE := [[0.0, 12.0, 0.0, 0.0], [0.45, 4.0, 7.0, 0.0], [0.74, -20.0, 36.0, 0.0], [0.88, -26.0, 20.0, 1.0], [1.0, 12.0, 0.0, 0.0]]
+var on_ice := false # set by the fighter
+var _skating := 0.0
+var _pushing := 0.0 # else just coasting on both feet
+var _pace := 0.0
 var _hips := 0.0 # height of the hips while running
 var _hips_now := 0.0
 var _swinging := [0.0, 0.0] # which foot is off the ground while running
@@ -450,6 +457,16 @@ func flash(col: Color) -> void:
 	_cover()
 
 
+## 0 to 1.
+func skating() -> float:
+	return _skating
+
+
+## Everything on it grows too: hair, hats, beards.
+func big_head() -> void:
+	_head.scale = Vector3.ONE * 2.3
+
+
 ## How much blood covers the body, 0 to 1.
 func bloody(amount: float) -> void:
 	if absf(amount - _blood) < 0.005:
@@ -758,9 +775,15 @@ func _set_pose(state: int, t: float, heavy: bool, speed: float, grounded: bool, 
 		_skin.set_shader_parameter("flash", Color(_flash_col, maxf(_flash, 0.0) * 0.7))
 		if _flash <= 0.0:
 			_cover()
-	var sprint := smoothstep(1.06, 1.25, speed / maxf(st.speed, 1.0)) * (1.0 - _crouch)
+	var skate := smoothstep(0.4, 1.8, speed) * (1.0 - _crouch) if on_ice and grounded else 0.0
+	_skating = lerpf(_skating, skate, 1.0 - exp(-dt * 8.0))
+	if dt > 0.0: # whoever gets slower is not pushing
+		_pushing = lerpf(_pushing, 0.0 if speed < _pace - 0.4 * dt else 1.0, 1.0 - exp(-dt * 7.0))
+		_pace = lerpf(_pace, speed, 1.0 - exp(-dt * 20.0))
+	var sprint := smoothstep(1.06, 1.25, speed / maxf(st.speed, 1.0)) * (1.0 - _crouch) * (1.0 - skate)
 	_running = lerpf(_running, sprint, 1.0 - exp(-dt * 9.0))
-	_walk += speed * dt * lerpf(2.3, 1.5, _running) # runners take longer steps
+	# runners take longer steps, skaters much longer ones
+	_walk += dt * lerpf(speed * lerpf(2.3, 1.5, _running), (3.2 + 0.45 * speed) * _pushing, _skating)
 	_gait = lerpf(_gait, clampf(speed / 5.0, 0.0, 1.3), 1.0 - exp(-dt * 12.0))
 	var run := minf(_gait, 1.0)
 	var fast := _running
@@ -781,6 +804,8 @@ func _set_pose(state: int, t: float, heavy: bool, speed: float, grounded: bool, 
 	_aim_weapon(36 - swing * (20 + 14 * fast) + breath * 1.5 * calm, 55 - swing * 6)
 	if st.ranged > 0.0:
 		_aim_weapon(50, 60)
+	if _skating > 0.01:
+		_skate(speed)
 	if _crouch > 0.01:
 		_body.rotation_degrees.x -= 34 * _crouch
 	if _dip > 0.0: # landing: fold at the hips, arms drop
@@ -871,6 +896,39 @@ func _legs_walk(run: float, fast: float) -> void:
 		_reach[2 + i] = maxf(low - lift, 0.3)
 		if fast > 0.01:
 			_leg_run(i, leg, way, fast)
+
+
+## Low and leaning forward, the weight going from one leg to the other, arms swinging across.
+func _skate(speed: float) -> void:
+	var local := (global_basis.inverse() * _lean if is_inside_tree() else Vector3.FORWARD) * Vector3(1, 0, 1)
+	var ahead := -local.normalized().z if local.length() > 0.6 else 1.0
+	var low := 0.7 - 0.03 * smoothstep(3.0, 7.0, speed) - _dip # height of the hips
+	for i in 2:
+		var leg: Node3D = [_leg_r, _leg_l][i]
+		var out := 1.0 if i == 0 else -1.0
+		var t := fposmod(_walk / TAU + 0.5 * i, 1.0)
+		var k := 0
+		while SKATE[k + 1][0] < t:
+			k += 1
+		var w := smoothstep(SKATE[k][0], SKATE[k + 1][0], t)
+		var at := []
+		for what in [1, 2, 3]:
+			at.append(lerpf(SKATE[k][what], SKATE[k + 1][what], w))
+		# coasting: both feet down, one a little ahead
+		var fore := lerpf(out * 9.0, at[0], _pushing) * ahead
+		var side := lerpf(7.0, at[1], _pushing)
+		var lift: float = at[2] * _pushing
+		var goal := Vector3(fore, -out * lerpf(8.0, 10.0 + side * 0.6, _pushing), out * side)
+		leg.rotation_degrees = leg.rotation_degrees.lerp(goal, _skating)
+		var down := cos(deg_to_rad(fore)) * cos(deg_to_rad(side))
+		_reach[2 + i] = lerpf(_reach[2 + i], clampf(low / down, 0.3, LEG) - 0.2 * lift, _skating)
+	var sway := cos(_walk - 0.9) * _pushing * _skating # 1: all weight on the right leg
+	position.x = 0.09 * sway
+	rotation.z -= 0.09 * sway
+	_body.rotation_degrees = _body.rotation_degrees.lerp(Vector3(-20 - 6 * smoothstep(3.0, 7.0, speed), 13 * sway, 4 * sway), _skating)
+	_head.rotation_degrees = _head.rotation_degrees.lerp(Vector3(16, -10 * sway, 0), _skating)
+	_reach[1] = lerpf(_reach[1], 0.5, _skating)
+	_arm_l.rotation_degrees = _arm_l.rotation_degrees.lerp(Vector3(8 + 34 * sway, 0, -24 - 12 * absf(sway)), _skating)
 
 
 func _leg_run(i: int, leg: Node3D, way: Vector3, fast: float) -> void:

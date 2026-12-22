@@ -35,6 +35,7 @@ var _running := false
 var _switch_wait := 0.0
 var target: Fighter = null # who it is after
 var _taste := {} # fighter id -> how little it feels like fighting them, in metres
+var _ring_at := Vector3.INF # the last shockwave it thought about
 var _drawing := 0.0 # seconds the bow has been held
 
 
@@ -66,7 +67,7 @@ func update(dt: float, fighters: Array) -> void:
 		return
 	var aware := _notices(foe)
 	var to: Vector3 = _known[foe.id] - _f.global_position
-	var flat := Vector2(to.x, to.z).length()
+	var flat := maxf(0.0, Vector2(to.x, to.z).length() - foe.girth)
 	if not aware and flat < 2.5: # gone: look somewhere else
 		_known[foe.id] = Vector3(randf_range(-1, 1), 0.0, randf_range(-1, 1)) * (_f.arena.half - 5.0)
 	var yaw := atan2(-to.x, -to.z)
@@ -88,12 +89,21 @@ func update(dt: float, fighters: Array) -> void:
 		var tf := flask - _f.global_position
 		yaw = atan2(-tf.x, -tf.z)
 		move = Vector2(0, -1)
+	var mate := _to_help(foe)
+	var helping := false
+	if mate:
+		var tm := (mate.global_position - _f.global_position).slide(Vector3.UP)
+		yaw = atan2(-tm.x, -tm.z)
+		helping = tm.length() < 1.2
+		move = Vector2.ZERO if helping else Vector2(0, -1)
+		if helping:
+			_think = maxf(_think, 0.1)
 	var pitch := atan2(to.y, flat)
 	if ranged: # at the chest, a little higher for what the shot will drop (see Match.shoot and _move_arrows)
 		var fly := flat / float(_f.st.ranged)
-		pitch = atan2(to.y - 0.3 + 3.5 * fly * fly - 0.6 * fly, flat)
+		pitch = atan2(to.y - 0.3 + 3.5 * Twists.gravity() * fly * fly - 0.6 * fly, flat)
 	# Walking into something: jump (which also climbs), then try going around it.
-	if flat > want and _f.state == Fighter.IDLE and _f.global_position.distance_to(_last_pos) < dt * 1.5:
+	if flat > want and not helping and _f.state == Fighter.IDLE and _f.global_position.distance_to(_last_pos) < dt * 1.5:
 		_stuck += dt
 	else:
 		_stuck = maxf(0.0, _stuck - dt)
@@ -148,6 +158,12 @@ func update(dt: float, fighters: Array) -> void:
 		elif near and randf() < skill.attack:
 			_press([Dev.LIGHT, Dev.LIGHT, Dev.LIGHT, Dev.HEAVY, Dev.SHOVE].pick_random())
 	var bang: Vector3 = _f.match_ref.threat(_f.global_position) if skill.defend > 0.3 else Vector3.INF
+	if _f.match_ref.boss: # jump over the ring on the ground
+		var ring: Array = _f.match_ref.boss.wave_near(_f)
+		if ring and ring[0] != _ring_at:
+			_ring_at = ring[0]
+			if randf() < skill.defend + 0.15:
+				_press(Dev.JUMP)
 	if bang != Vector3.INF: # get away from it, still facing the enemy
 		var off := (_f.global_position - bang).slide(Vector3.UP).rotated(Vector3.UP, -yaw)
 		move = Vector2(off.x, off.z).normalized() if off.length() > 0.1 else Vector2(1, 0)
@@ -161,6 +177,23 @@ func update(dt: float, fighters: Array) -> void:
 		held |= (1 << Dev.LIGHT) | (1 << Dev.HEAVY)
 	move = _mind_step(move, yaw, dt)
 	_f.set_input(move, yaw + (_off if ranged else 0.0), pitch, held, _presses)
+
+
+## Somebody on our side who fell, if it is our turn to help and the enemy leaves us the time.
+func _to_help(foe: Fighter) -> Fighter:
+	if not _f.match_ref.boss or _f.info.has("foe"):
+		return null
+	var best: Fighter = null
+	var least := 30.0
+	for f: Fighter in _f.match_ref.fighters.values():
+		if not _f.match_ref.can_be_helped(f) or f.global_position.distance_to(foe.global_position) < 2.2 + foe.girth:
+			continue
+		var d := f.global_position.distance_to(_f.global_position)
+		var others: Array = _f.match_ref.bots.filter(func(b): return b != self and b._f.state != Fighter.DEAD and b._f.is_friend(f) and b._f.global_position.distance_to(f.global_position) < d)
+		if d < least and others.is_empty():
+			best = f
+			least = d
+	return best
 
 
 ## Walks around spikes and fire instead of into them.
@@ -215,7 +248,7 @@ func _cost(f: Fighter) -> float:
 ## Better fighters see a blow coming, answer it and strike back.
 func _watch(foe: Fighter, flat: float, skill: Dictionary, dt: float) -> void:
 	_tired = _f.stamina < (45.0 if _tired else 18.0)
-	var danger := foe.state == Fighter.ATTACK and flat < float(foe.st.reach) + 1.0
+	var danger: bool = foe.state == Fighter.ATTACK and not (foe is Boss and foe.act != Boss.SWING) and flat < float(foe.st.reach) + 1.0
 	if danger and not _saw:
 		_saw = true
 		if randf() < skill.defend and _f.state in [Fighter.IDLE, Fighter.BLOCK]:
