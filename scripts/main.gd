@@ -4,7 +4,9 @@ extends Node
 var _ui := Control.new()
 var _shown := ""
 var _screen: Control
-var _players: HBoxContainer # the lobby's four places
+var _players: HBoxContainer # the lobby's places
+var _hint: Label # why something in the lobby did not work
+var _rules: Dictionary = {} # the lobby's buttons for teams and arena size
 var _joins := {} # the lobby's pictures of input devices
 var _backdrop: Backdrop
 var _back := Callable() # what B, E, M and Esc do on this page
@@ -59,7 +61,12 @@ func _on_changed() -> void:
 		_refresh_lobby()
 	elif Game.phase == "craft":
 		var parts := []
-		for s in Game.slots:
+		if Game.teams:
+			for t in Game.TEAMS:
+				var team := Game.slots.filter(func(s): return s.team == t)
+				if team:
+					parts.append("%s: %d win%s (%d of %d ready)" % [Game.side_name(team[0]), team[0].wins, "" if team[0].wins == 1 else "s", team.filter(func(s): return s.ready).size(), team.size()])
+		for s in ([] if Game.teams else Game.slots):
 			parts.append("%s: %d win%s%s" % [Game.slot_name(s), s.wins, "" if s.wins == 1 else "s", "  READY" if s.ready else ""])
 		_craft_status.text = "     ".join(parts)
 
@@ -280,8 +287,11 @@ func _lobby() -> void:
 	v.add_theme_constant_override("separation", 9)
 	if Game.online:
 		v.add_child(Ui.label("Hosting. Others can join at:  " + Game.lan_ip() if Game.is_host() else "Connected to the host, who starts the fight", 20, Color("9fd08a")))
-	_players = Ui.row()
+	_players = Ui.row(8)
 	v.add_child(_players)
+	_hint = Ui.label("", 17, Color("ffb08a"))
+	v.add_child(_hint)
+	_rules = {}
 	var who := Ui.row(8) # everybody who can still be added
 	v.add_child(who)
 	who.add_child(Ui.label("Add  ", 24, Color("f0dfc0")))
@@ -307,9 +317,21 @@ func _lobby() -> void:
 			Sfx.play("clang" if Game.add_bot_of(i) else "thud", -10.0), Vector2(122, 146)))
 	_weather_row(v)
 	v.add_child(h)
-	var start := Ui.card("Start", "fight", Game.begin, Vector2(190, 140))
+	var start := Ui.card("Start", "fight", Game.begin, Vector2(170, 140))
 	h.add_child(start)
-	h.add_child(Ui.card("Menu", "return", func(): Game.leave(), Vector2(150, 140)))
+	h.add_child(Ui.card("Menu", "return", func(): Game.leave(), Vector2(130, 140)))
+	for r in [["alone", "Each alone", "alone", func(): Game.set_teams(false)], ["teams", "Teams", "teams", func(): Game.set_teams(true)],
+			["small", "Small arena", "small_arena", func():
+				if not Game.set_big(false):
+					Sfx.play("thud")
+					_hint.text = "The small arena is for up to %d fighters." % Game.SMALL_ARENA],
+			["big", "Big arena", "big_arena", func(): Game.set_big(true)]]:
+		if r[0] in ["alone", "small"]:
+			var space := Control.new()
+			space.custom_minimum_size.x = 6
+			h.add_child(space)
+		_rules[r[0]] = Ui.card(r[1], r[2], r[3], Vector2(122, 140))
+		h.add_child(_rules[r[0]])
 	var arena := VBoxContainer.new()
 	arena.alignment = BoxContainer.ALIGNMENT_CENTER
 	h.add_child(arena)
@@ -345,21 +367,32 @@ func _free_pad() -> String:
 	return ""
 
 
-## Four places: who sits there (press to remove them), or how to get in.
+## Four or eight places: who sits there (press to remove them), or how to get in.
 func _refresh_lobby() -> void:
 	var focus := get_viewport().gui_get_focus_owner()
-	var at := focus.get_index() if focus and focus.get_parent() == _players else -1
+	var at := focus.get_parent().get_index() if focus and _players.is_ancestor_of(focus) else -1
+	var deep := focus.get_index() if at >= 0 else 0 # the picture or the team below it
 	for c in _players.get_children():
 		_players.remove_child(c) # not free(): one of them may be the button being pressed
 		c.queue_free()
-	for i in Game.MAX_PLAYERS:
+	var places := Game.MAX_PLAYERS if Game.big else Game.SMALL_ARENA
+	var wide := 166.0 if Game.big else 210.0
+	_hint.text = ""
+	for r in _rules: # the chosen ones are lit
+		var on: bool = {"alone": not Game.teams, "teams": Game.teams, "small": not Game.big, "big": Game.big}[r]
+		var look: StyleBoxFlat = _rules[r].get_theme_stylebox("normal").duplicate()
+		look.bg_color = Color(0.36, 0.25, 0.15, 0.96) if on else Color(0.16, 0.125, 0.1, 0.88)
+		look.border_color = Color("b98f4a") if on else Color(1, 1, 1, 0.14)
+		look.set_border_width_all(3 if on else 1)
+		_rules[r].add_theme_stylebox_override("normal", look)
+	for i in places:
 		var s: Dictionary = Game.slots[i] if i < Game.slots.size() else {}
 		var may: bool = not s.is_empty() and (Game.is_host() or s.peer == multiplayer.get_unique_id())
 		var p := Button.new()
 		p.disabled = not may
 		p.focus_mode = Control.FOCUS_ALL if may and Game.is_host() else Control.FOCUS_NONE
 		for state in ["normal", "hover", "pressed", "disabled", "focus"]:
-			var look := Ui.panel(Game.COLORS[s.color] if s else Color(1, 1, 1, 0.16))
+			var look := Ui.panel(Game.color_of(s) if s else Color(1, 1, 1, 0.16))
 			look.bg_color.a = 0.88 if s else 0.5
 			if state == "hover":
 				look.bg_color = Color(0.42, 0.13, 0.1, 0.95)
@@ -368,8 +401,13 @@ func _refresh_lobby() -> void:
 				look.border_color = Color("ffd75e")
 				look.set_border_width_all(5)
 			p.add_theme_stylebox_override(state, look)
-		p.custom_minimum_size = Vector2(210, 206)
-		_players.add_child(p)
+		p.custom_minimum_size = Vector2(wide, 190)
+		var place := VBoxContainer.new()
+		place.add_theme_constant_override("separation", 4)
+		_players.add_child(place)
+		place.add_child(p)
+		if Game.teams:
+			place.add_child(_team_button(s))
 		var v := VBoxContainer.new()
 		v.set_anchors_preset(Control.PRESET_FULL_RECT)
 		v.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -385,25 +423,55 @@ func _refresh_lobby() -> void:
 			Game.remove_slot(s.id))
 		var pic := TextureRect.new()
 		pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		pic.texture = Icons.fighter(s.loadout, s.color, Game.costume(s))
+		pic.texture = Icons.fighter(s.loadout, Game.color_no(s), Game.costume(s))
 		pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		pic.custom_minimum_size.y = 138
+		pic.custom_minimum_size.y = 126
 		v.add_child(pic)
-		v.add_child(Ui.label(Game.slot_name(s), 20, Game.COLORS[s.color].lightened(0.45)))
+		v.add_child(Ui.label(Game.slot_name(s), 20, Game.color_of(s).lightened(0.45)))
 		var where := "" if s.bot or not Game.online or s.peer == multiplayer.get_unique_id() else "  (network)"
 		v.add_child(Ui.label(_level_name(s.level) if s.bot else Dev.label(s.dev) + where, 14, Color("c9b79a")))
 		if may:
 			var cross := Ui.label("x", 24, Color("ff8a70")) # says: pressing this removes them
-			cross.position = Vector2(184, 2)
+			cross.position = Vector2(wide - 26, 2)
 			p.add_child(cross)
 	_shade_joins()
 	if at >= 0: # stay in the row while somebody is left there
 		var left := mini(at, Game.slots.size() - 1)
-		if left >= 0 and _players.get_child(left).focus_mode == Control.FOCUS_ALL:
-			_players.get_child(left).grab_focus()
+		var to: Control = _players.get_child(left).get_child(deep) if left >= 0 else null
+		if to and to.focus_mode == Control.FOCUS_ALL:
+			to.grab_focus()
 		else:
 			_focus_start()
+
+
+## The team's name under a fighter; pressing it moves them to the next team.
+func _team_button(s: Dictionary) -> Button:
+	var b := Button.new()
+	b.custom_minimum_size.y = 34
+	if s.is_empty():
+		b.focus_mode = Control.FOCUS_NONE
+		b.disabled = true
+		b.modulate.a = 0.0
+		return b
+	var may: bool = Game.is_host() or s.peer == multiplayer.get_unique_id()
+	b.focus_mode = Control.FOCUS_ALL if may else Control.FOCUS_NONE
+	b.disabled = not may
+	b.text = Game.side_name(s)
+	for state in ["normal", "hover", "pressed", "disabled", "focus"]:
+		var look := StyleBoxFlat.new()
+		look.bg_color = Game.color_of(s).lightened(0.15 if state == "hover" else 0.0)
+		look.set_corner_radius_all(8)
+		if state == "focus":
+			look.draw_center = false
+			look.border_color = Color("ffd75e")
+			look.set_border_width_all(4)
+		b.add_theme_stylebox_override(state, look)
+	b.add_theme_color_override("font_disabled_color", Color.WHITE)
+	b.pressed.connect(func():
+		Sfx.play("clink", -12.0)
+		Game.next_team(s.id))
+	return b
 
 
 ## Dark: already playing, or no (other) controller connected.
@@ -660,7 +728,11 @@ func _fill_next_round(v: VBoxContainer, back: Callable) -> void:
 	_level_row(v)
 	_pick_row(v, "Arena", [{"icon": Icons.of("dice"), "name": "A new one"}, {"icon": Icons.of("same_arena"), "name": "This again", "note": "number %d" % Game.arena_seed}],
 		int(Game.fixed_seed == Game.arena_seed), func(i): Game.fixed_seed = Game.arena_seed if i == 1 else -1)
-	v.add_child(_centred(Ui.card("Back", "return", back, Vector2(130, 130))))
+	var sizes := _pick_row(v, "Size", [{"icon": Icons.of("small_arena"), "name": "Small"}, {"icon": Icons.of("big_arena"), "name": "Big"}], int(Game.big), func(_i): pass)
+	sizes.picked.connect(func(i):
+		if not Game.set_big(i == 1): # too many for the small one
+			sizes.at = 1)
+	v.add_child(_centred(Ui.card("Back", "return", back, Vector2(110, 110))))
 	first.grab_focus()
 
 

@@ -57,6 +57,17 @@ func setup(name_label: Label, text_label: Label) -> void:
 		l.position = pos + Vector3(0, -0.15, -0.75)
 		l.rotation_degrees.y = 180
 		_world.add_child(l)
+		if not open: # a padlock says it, so that the thing itself can be seen in full
+			var lock := Node3D.new()
+			lock.position = pos + Vector3(0.42, 0.1, -0.42)
+			lock.rotation_degrees.y = -20
+			_ground.add_child(lock)
+			Gear.add(lock, Gear.box(0.22, 0.18, 0.09), Vector3.ZERO, Gear.mat(Color("d9a520"), 0.6))
+			var bow := TorusMesh.new()
+			bow.inner_radius = 0.055
+			bow.outer_radius = 0.085
+			Gear.add(lock, bow, Vector3(0, 0.1, 0), Gear.mat(Color("aab2bd"), 0.6), Vector3(90, 0, 0))
+			Gear.add(lock, Gear.box(0.03, 0.07, 0.02), Vector3(0, -0.01, -0.05), Gear.mat(Color("2b2524")))
 	at = mini(done, Glory.ROAD.size() - 1)
 	_x = -at * GAP
 	_show()
@@ -103,20 +114,23 @@ func _process(dt: float) -> void:
 
 func _figure(i: int) -> Rig:
 	var row: String = Glory.ROAD[i][0]
-	var l := {"handle": 0, "head": 0, "material": 2, "extra": 0, "offhand": 0, "armor": 1, "ranged": 0, "look": Wardrobe.DEFAULT.duplicate()}
+	var l := {"handle": 0, "head": 0, "material": 2, "extra": 0, "offhand": 0, "armor": 0, "ranged": 0, "look": Wardrobe.DEFAULT.duplicate()}
+	l.look.hat = 0 if row == "armor" else 1
+	l.look.back = 1
 	if row in Gear.SLOTS:
 		l[row] = Glory.ROAD[i][1]
 	else:
-		l.look.hat = 1
 		l.look[row] = Glory.ROAD[i][1]
-		l.look.hair = 4 if row == "hair_color" else 1
+		if row == "hair_color":
+			l.look.hair = 4
+		elif row == "color":
+			l.look.outfit = 4
 	var r := Rig.new()
 	_world.add_child(r)
-	r.setup(l, Game.COLORS[i % Game.COLORS.size()])
+	r.setup(l, Game.COLORS[i % 4], row)
 	if row == "ranged":
 		r.equip(true)
-	if i >= Glory.reached():
-		r.shade(Color(0.05, 0.06, 0.1, 0.72))
+		r._main_w.visible = false
 	return r
 
 

@@ -15,6 +15,8 @@ extends Node
 ##   wardrobe       every look can be worn, saved and chosen on the workbench
 ##   dressup dir=.. pictures of all hats, hair, clothes and wings (needs a window)
 ##   feel [dir=]    striking where you push, climbing limits, bloody bodies, watching others
+##   teams          teams: who can hurt whom, who wins, eight fighters in the big arena
+##   asia           nunchaku, sai, bo, naginata and throwing stars (dir=DIR saves pictures)
 ##   padmenu        every menu with nothing but a controller
 ##   menus dir=...  pictures of every menu and of all icons (needs a window)
 ##   plunge [dir=]  attacks from the air: they wait for the landing and hit below (pictures need a window)
@@ -69,6 +71,7 @@ func _start(gear_a: Dictionary, gear_b: Dictionary) -> Array:
 	Game.start_local()
 	Game._req_add("test1", gear_a)
 	Game._req_add("test2", gear_b)
+	Game.big = _args.has("big")
 	Game.begin()
 	for s in Game.slots.duplicate():
 		Game._req_loadout(s.id, s.loadout, true)
@@ -443,6 +446,9 @@ func _bots() -> void:
 	Game.start_local()
 	for i in int(_args.get("n", "2")):
 		Game.add_bot()
+	if _args.has("big"):
+		Game.set_big(true)
+	Game.set_teams(_args.has("teams"))
 	for r in int(_args.get("rounds", "3")):
 		Game.start_fight()
 		var m: Match = Game.match_node
@@ -799,6 +805,7 @@ func _arenas() -> void:
 			v.dev = ""
 		var stamp := _stamp(m.arena)
 		var twin := Arena.new()
+		twin.big = Game.big
 		twin.seed_no = number
 		twin.look = Game.look
 		twin.position.y = -200
@@ -821,8 +828,9 @@ func _arenas() -> void:
 		q.shape = cap
 		q.collision_mask = Fighter.WORLD
 		var free_cells := {}
-		for x in range(-41, 42):
-			for z in range(-41, 42):
+		var far := int(m.arena.half * 2) - 3
+		for x in range(-far, far + 1):
+			for z in range(-far, far + 1):
 				q.transform.origin = Vector3(x * 0.5, 0.95, z * 0.5)
 				if m.get_world_3d().direct_space_state.intersect_shape(q, 1).is_empty():
 					free_cells[Vector2i(x, z)] = true
@@ -853,7 +861,9 @@ func _arenas() -> void:
 			m._damage_block(i, 99.0, fs[0].id)
 			await _steps(100)
 			if fs[1].hp > 85 or fs[1].hp <= 0 or loads.any(func(p): return p.global_position.y > 2.2):
-				print("  note  platform %d at %s: hp %.0f, crates at %s" % [block.deck, n.position, fs[1].hp, loads.map(func(p): return p.global_position.snapped(Vector3.ONE * 0.1))])
+				print("  note  platform %d at %s: hp %.0f, crates at %s" % [block.deck, n.position, fs[1].hp, loads.map(func(p):
+					var under: Dictionary = fs[0]._ray(p.global_position + Vector3.DOWN * 0.6, p.global_position + Vector3.DOWN * 4.0, 7)
+					return [p.global_position.snapped(Vector3.ONE * 0.1), under.get("position"), under.collider.get_child(0).get_class() if under else ""])])
 				bad += 1
 			if fs[1].hp <= 0:
 				break
@@ -1786,6 +1796,134 @@ func _road() -> void:
 	print("  note  workbench needs %.0f" % get_tree().root.find_children("*", "CraftPanel", true, false)[0].get_combined_minimum_size().y)
 
 
+func _teams() -> void:
+	Game.start_local()
+	Game._req_add("pad5", Gear.PRESETS[0])
+	Game._req_add("pad6", Gear.PRESETS[0])
+	Game.add_bot()
+	Game.add_bot()
+	Game.set_teams(true)
+	_check(Game.slots.map(func(s): return s.team) == [0, 0, 1, 1], "people against computers to begin with")
+	_check(Game.slot_name(Game.slots[1]) == "Red 2" and Game.slot_name(Game.slots[2]) == "Blue 1 (bot)", "named after their team")
+	for s in Game.slots.duplicate():
+		while Game.slot(s.id).team != 0:
+			Game.next_team(s.id)
+	Game.begin()
+	_check(Game.phase == "lobby", "no fight with everybody in one team")
+	Game.next_team(Game.slots[2].id)
+	Game.next_team(Game.slots[3].id)
+	_check(not Game.big and Game.set_big(false), "four fit into the small arena")
+	Game.begin()
+	for s in Game.my_slots():
+		Game._req_loadout(s.id, s.loadout, true)
+	await _steps(3)
+	var m: Match = Game.match_node
+	m.bots.clear()
+	m.clock = 10.0
+	for v in m.views:
+		v.dev = ""
+	var fs: Array = m.fighters.values()
+	_check(fs[0].global_position.distance_to(fs[1].global_position) < 3.0 and fs[0].global_position.distance_to(fs[2].global_position) > 15.0, "teams start together, opposite each other")
+	_put(fs[0], Vector3(-16, 0.05, 1.4), 0)
+	_put(fs[1], Vector3(-16, 0.05, 0), 0)
+	_put(fs[2], Vector3(-15.2, 0.05, 0), 0)
+	_put(fs[3], Vector3(16, 0.05, 0), 0)
+	await _steps(3)
+	_press(fs[0], Dev.LIGHT)
+	await _steps(40)
+	_check(fs[1].hp == 100 and fs[2].hp < 100, "a blow hurts the enemy, not the friend beside them")
+	_put(fs[1], Vector3(-16, 0.05, 0), 0)
+	_put(fs[2], Vector3(-16, 0.05, -3), 0)
+	fs[2].hp = 100
+	Game.event.rpc("arrow", [900, fs[0].id, Vector3(-16, 1.3, 1.2), Vector3(0, 0.6, -30), 20.0, 6])
+	await _steps(20)
+	_check(fs[1].hp == 100 and fs[2].hp < 100, "arrows fly past friends")
+	fs[1].die()
+	await _steps(5)
+	_check(not m.over, "one of the team fell, the round goes on")
+	fs[2].die()
+	fs[3].die()
+	while Game.phase == "fight":
+		await get_tree().physics_frame
+	_check(Game.slots.map(func(s): return s.wins) == [1, 1, 0, 0] and "Red team won" in Game.info, "the whole team wins: " + Game.info)
+	_check(Game.slots[0].glory == Game.slots[1].glory and Game.slots[1].glory > 10, "and earns the glory for it, also whoever fell (%d)" % Game.slots[1].glory)
+	Game.leave()
+	await _steps(3)
+	Game.start_local()
+	for i in 6:
+		Game._req_add("pad%d" % i, Gear.PRESETS[0])
+	_check(Game.slots.size() == 4, "four people at most on one computer")
+	for i in 6:
+		Game.add_bot()
+	_check(Game.slots.size() == 8 and Game.big and not Game.set_big(false), "eight fighters, in the big arena by itself")
+	_check(Game.slots.map(func(s): return s.color) == range(8), "everybody has a colour of their own")
+	Game.fixed_seed = -1
+	for in_teams in [false, true]:
+		Game.phase = "lobby"
+		Game.set_teams(in_teams)
+		if in_teams:
+			for i in 8:
+				Game.slots[i].team = i % 4 if i < 6 else 0
+		Game.start_fight()
+		await _steps(3)
+		m = Game.match_node
+		m.bots.clear()
+		await _steps(60)
+		fs = m.fighters.values()
+		var near := 99.0
+		for a in fs:
+			for b in fs:
+				if a.id < b.id and not a.is_friend(b):
+					near = minf(near, a.global_position.distance_to(b.global_position))
+		_check(near > 12.0 and fs.all(func(f): return f.grounded and f.hp == 100 and f.global_position.y < 0.2), "%s start %.0f m apart, on free ground" % ["four teams" if in_teams else "eight alone", near])
+
+
+func _asia() -> void:
+	for head in [11, 12, 13, 14]:
+		var l := {"handle": 2 if head == 14 else 0, "head": head, "material": 2, "extra": 0, "offhand": 0, "armor": 1, "ranged": 4}
+		var fs := await _start(l, Gear.PRESETS[0])
+		var m: Match = Game.match_node
+		for v in m.views:
+			v.dev = ""
+		var name := Gear.weapon_name(l)
+		var worked := 0
+		var most := 0.0
+		for way in [Vector2.ZERO, Vector2.LEFT, Vector2.RIGHT, Vector2.UP, Vector2.DOWN]:
+			_put(fs[0], Vector3(-16, 0.05, 1.5), 0)
+			_put(fs[1], Vector3(-16, 0.05, 0), 0)
+			fs[1].rotation.y = PI
+			fs[1].hp = 100
+			fs[0].stamina = 100
+			await _steps(20)
+			fs[0].in_move = way
+			_press(fs[0], Dev.LIGHT)
+			for i in 45:
+				await _steps(1)
+				if _args.has("dir") and way in [Vector2.LEFT, Vector2.UP] and i == int((fs[0].st.windup + fs[0].st.active * 0.5) * 60):
+					await _shot("asia_%d_%s" % [head, "side" if way == Vector2.LEFT else "chop"])
+			fs[0].in_move = Vector2.ZERO
+			if fs[1].hp < 100:
+				worked += 1
+			most = maxf(most, 100 - fs[1].hp)
+		_check(worked == 5, "%s hits in every direction (%d of 5, up to %.0f damage, swing %.2f s)" % [name, worked, most, fs[0].st.windup + fs[0].st.active + fs[0].st.recover])
+		if head == 12:
+			_check(fs[0].st.block > 0.75, "sai block well without a shield")
+		if head == 11:
+			_put(fs[0], Vector3(-16, 0.05, 6), 0)
+			_put(fs[1], Vector3(-16, 0.05, 0), 0)
+			fs[1].hp = 100
+			fs[0].equip(true)
+			fs[0].in_yaw = 0.0
+			fs[0].in_pitch = 0.02
+			for i in 3:
+				await _steps(5)
+				_press(fs[0], Dev.LIGHT)
+				await _steps(25)
+			_check(fs[0].ammo == 5 and fs[1].hp < 85, "three throwing stars in a row (%d left, %.0f damage)" % [fs[0].ammo, 100 - fs[1].hp])
+		Game.leave()
+		await _steps(3)
+
+
 ## From the title to a fight and back with nothing but a controller.
 func _padmenu() -> void:
 	var main := get_parent()
@@ -1852,8 +1990,7 @@ func _padmenu() -> void:
 		await _pad_press(JOY_BUTTON_DPAD_RIGHT)
 	await _pad_press(JOY_BUTTON_A)
 	await _pad_press(JOY_BUTTON_A)
-	await _pad_press(JOY_BUTTON_A)
-	_check(Game.slots.map(func(x): return x.level if x.bot else -1) == [-1, 0, 2, 2], "each press adds one of that level, up to four fighters")
+	_check(Game.slots.map(func(x): return x.level if x.bot else -1) == [-1, 0, 2, 2], "each press adds one of that level")
 	await _pad_press(JOY_BUTTON_DPAD_UP)
 	for i in 3:
 		await _pad_press(JOY_BUTTON_DPAD_LEFT)
@@ -1869,6 +2006,15 @@ func _padmenu() -> void:
 	await _pad_press(JOY_BUTTON_B)
 	_check(Game.slots.is_empty() and Game.phase == "lobby", "B leaves the fight, not the lobby")
 	await _pad_press(JOY_BUTTON_A)
+	for i in 3:
+		await _pad_press(JOY_BUTTON_DPAD_RIGHT)
+	await _pad_press(JOY_BUTTON_A)
+	_check(Game.teams and focus.call() == "Teams", "to the right of Start: teams")
+	for i in 3:
+		await _pad_press(JOY_BUTTON_DPAD_UP)
+	_check(focus.call() == "Red team", "up: the team under your picture (%s)" % focus.call())
+	await _pad_press(JOY_BUTTON_A)
+	_check(Game.slots[0].team == 1 and focus.call() == "Blue team", "A changes it")
 	await _pad_press(JOY_BUTTON_START)
 	_check(Game.phase == "craft", "Start begins")
 	var panel: CraftPanel = get_tree().root.find_children("*", "CraftPanel", true, false)[0]
@@ -1878,7 +2024,7 @@ func _padmenu() -> void:
 	await _pad_press(JOY_BUTTON_DPAD_LEFT)
 	for i in 1:
 		await _pad_press(JOY_BUTTON_DPAD_LEFT)
-	_check(panel.loadout.head == 8, "left from the first choice is the last one, without the bows")
+	_check(panel.loadout.head == 14, "left from the first choice is the last one, without the bows")
 	await _pad_press(JOY_BUTTON_DPAD_RIGHT)
 	await _pad_press(JOY_BUTTON_A)
 	_check(Game.phase == "fight" and main._backdrop == null, "A is ready, the fight starts and the menu's arena is gone")
@@ -1937,6 +2083,11 @@ func _menus() -> void:
 	_button("Legendary").pressed.emit()
 	await _wait(0.8)
 	await _shot("lobby")
+	for i in 3:
+		_button("Normal").pressed.emit()
+	_button("Teams").pressed.emit()
+	await _wait(1.2)
+	await _shot("lobby_teams")
 	Game.begin()
 	await _wait(1.0)
 	var panels := get_tree().root.find_children("*", "CraftPanel", true, false)
@@ -1970,7 +2121,7 @@ func _menus() -> void:
 		keys.append("bot:%d" % i)
 	for l in Looks.ALL:
 		keys.append("weather:" + l)
-	keys.append_array(["fight", "host", "join", "road", "settings", "quit", "return", "dice", "dev_kbm", "dev_keys", "dev_pad", "sound0", "sound1", "sound2", "mouse2", "blood0", "blood1"])
+	keys.append_array(["alone", "teams", "small_arena", "big_arena", "fight", "host", "join", "road", "settings", "quit", "return", "dice", "dev_kbm", "dev_keys", "dev_pad", "sound0", "sound1", "sound2", "mouse2", "blood0", "blood1"])
 	for k in keys:
 		Icons.of(k)
 	while Icons.waiting():

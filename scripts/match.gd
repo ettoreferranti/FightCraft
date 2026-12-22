@@ -29,17 +29,25 @@ func _ready() -> void:
 	arena = Arena.new()
 	arena.seed_no = Game.arena_seed
 	arena.look = Game.look
+	arena.big = Game.big
 	add_child(arena)
+	var camps := [] # teams in the order they appear, so that the first two start opposite each other
+	var members := {}
 	for i in Game.slots.size():
 		var s: Dictionary = Game.slots[i]
 		var f := Fighter.new()
-		f.setup(s, Game.COLORS[s.color])
+		f.setup(s, Game.color_of(s))
 		if Game.look == "christmas":
 			f.rig.dress_up(Game.costume(s))
 		f.arena = arena
 		f.match_ref = self
 		add_child(f)
-		var p: Vector3 = arena.spawns[i]
+		var p := arena.start_of(i)
+		if Game.teams:
+			if s.team not in camps:
+				camps.append(s.team)
+			p = arena.start_of(members.get(s.team, 0), camps.find(s.team))
+			members[s.team] = members.get(s.team, 0) + 1
 		f.place(p, atan2(p.x, p.z))
 		fighters[s.id] = f
 		if s.bot and Game.is_host():
@@ -85,7 +93,7 @@ func _physics_process(dt: float) -> void:
 	_fall_decks()
 	_drink_flasks()
 	var alive := fighters.values().filter(func(f): return f.state != Fighter.DEAD)
-	if not over and alive.size() <= 1:
+	if not over and _one_side(alive):
 		over = true
 		_over_t = 0.0
 		Game.event.rpc("over", [alive[0].id if alive else -1])
@@ -101,6 +109,10 @@ func _physics_process(dt: float) -> void:
 		_send_snapshot()
 
 
+func _one_side(alive: Array) -> bool:
+	return alive.is_empty() or alive.all(func(f): return Game.same_side(f.info, alive[0].info))
+
+
 # --- rules (host only) ------------------------------------------------------------
 
 ## Can a weapon driven straight down reach this fighter?
@@ -113,7 +125,7 @@ func melee(a: Fighter, done: Array, first: bool) -> void:
 	var fwd := a.forward()
 	var mods := a.strike_mods()
 	for f: Fighter in fighters.values():
-		if f == a or f in done or f.state == Fighter.DEAD:
+		if a.is_friend(f) or f in done or f.state == Fighter.DEAD:
 			continue
 		var to := f.global_position - a.global_position
 		var flat := Vector3(to.x, 0, to.z)
@@ -171,7 +183,7 @@ func chain_sweep(a: Fighter, from: Vector3, to: Vector3, dt: float, done: Array)
 	var power := clampf(speed / 17.0, 0.5, 1.2)
 	var mods := a.strike_mods()
 	for f: Fighter in fighters.values():
-		if f == a or f in done or f.state == Fighter.DEAD:
+		if a.is_friend(f) or f in done or f.state == Fighter.DEAD:
 			continue
 		var feet := f.global_position + Vector3.UP * 0.3
 		var near := Geometry3D.get_closest_points_between_segments(from, to, feet, feet + Vector3.UP * 1.4)
@@ -259,7 +271,7 @@ func shove(a: Fighter) -> void:
 	var fwd := a.forward()
 	for f: Fighter in fighters.values():
 		var to := f.global_position - a.global_position
-		if f != a and f.state != Fighter.DEAD and to.length() < 1.9 and fwd.dot(to.normalized()) > 0.4:
+		if not a.is_friend(f) and f.state != Fighter.DEAD and to.length() < 1.9 and fwd.dot(to.normalized()) > 0.4:
 			var r := f.take_hit(3.0, a.global_position, 2.6, 0.0, 0.0, false)
 			if r != "miss":
 				Game.event.rpc("hit", [f.id, 3.0, r, "", a.id])
@@ -271,6 +283,8 @@ func shove(a: Fighter) -> void:
 
 
 func _on_crushed(f: Fighter, p: Prop, speed: float) -> void:
+	if fighters.has(p.shover) and f.is_friend(fighters[p.shover]):
+		return
 	_hurt(f, speed * 4.5, p.global_position, 1.6, 0.2, 0.0, "CRUSHED!", false)
 
 
@@ -318,6 +332,8 @@ func _fall_decks() -> void:
 			for f: Fighter in fighters.values():
 				# the swing pulls you towards the pole, so the edge is safe for whoever broke it
 				var margin := -0.9 if f.id == d.by else 0.2
+				if f.id != d.by and fighters.has(d.by) and f.is_friend(fighters[d.by]):
+					continue
 				if f.state != Fighter.DEAD and arena.on_deck(d.deck, f.global_position, true, margin):
 					_hurt(f, 24.0, Vector3(top.x, 0, top.z), 0.8, 0.1, 0.0, "CRUSHED!", false)
 
@@ -357,12 +373,17 @@ func _move_arrows(dt: float) -> void:
 			continue
 		if w.kind == 9:
 			w.node.get_child(0).rotate_x(-dt * 25.0) # knives tumble
+		elif w.kind == 10:
+			w.node.get_child(0).rotate_y(dt * 40.0) # stars spin
 		w.vel.y -= 7.0 * dt
 		var next: Vector3 = w.node.global_position + w.vel * dt
 		if Game.is_host():
 			var skip: Array[RID] = []
 			if fighters.has(w.owner):
 				skip.append(fighters[w.owner].get_rid())
+				for f: Fighter in fighters.values(): # shots fly past your own team
+					if f.is_friend(fighters[w.owner]):
+						skip.append(f.get_rid())
 			var q := PhysicsRayQueryParameters3D.create(w.node.global_position, next, 7, skip)
 			var hit := get_world_3d().direct_space_state.intersect_ray(q)
 			if hit:
@@ -473,6 +494,10 @@ func on_event(kind: String, d: Array) -> void:
 				knife.rotation_degrees.x = -90
 				knife.position.z = 0.15
 				look.add_child(knife)
+			elif shot == 10: # star, flying flat
+				var star := Gear.build_weapon({"handle": 0, "head": 10, "material": 3, "extra": 0, "offhand": 0, "armor": 0, "ranged": 0})
+				star.rotation_degrees.z = 90
+				look.add_child(star)
 			else:
 				var long := 0.8 if shot == 6 else 0.5
 				Gear.add(look, Gear.cyl(0.015, 0.015, long, 6) if shot == 6 else Gear.cyl(0.025, 0.025, long, 6), Vector3.ZERO, Gear.mat(Color("8a6a45")), Vector3(90, 0, 0))
@@ -524,7 +549,7 @@ func on_event(kind: String, d: Array) -> void:
 			tw.tween_callback(Sfx.play.bind("champion" if champion else "win", -3.0))
 			for v in views:
 				if v.fighter:
-					v.message(("CHAMPION!" if champion else "VICTORY!") if v.fighter.id == d[0] else "DEFEATED", 4.0)
+					v.message(("CHAMPION!" if champion else "VICTORY!") if not s.is_empty() and Game.same_side(v.fighter.info, s) else "DEFEATED", 4.0)
 				else:
 					v.message("ROUND OVER", 4.0)
 

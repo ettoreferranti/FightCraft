@@ -27,6 +27,12 @@ const PARTS := {
 		{"name": "Crossbow", "side": true, "cost": 0, "w": 1.8, "dmg": 40.0, "ranged": 48.0, "windup": 0.2, "recover": 1.5, "struct": 0.4, "knock": 1.2, "desc": ""},
 		{"name": "Katana", "cost": 26, "w": 1.0, "armor_weak": 1.43, "dmg": 17.5, "reach": 1.0, "arc": 125.0, "struct": 0.25, "knock": 0.7, "slide": 1.5, "two_hands": true, "desc": "Razor sharp, deadly out of a slide. Weak against armour, best without a shield"},
 		{"name": "Throwing knives", "side": true, "cost": 0, "w": 0.3, "dmg": 18.0, "ranged": 24.0, "windup": 0.12, "recover": 0.35, "struct": 0.1, "knock": 0.4, "desc": ""},
+		# saved gear and the network use these numbers: only ever add at the end. 10 is a side weapon too
+		{"name": "Throwing stars", "side": true, "cost": 0, "w": 0.2, "dmg": 12.0, "ranged": 30.0, "windup": 0.08, "recover": 0.22, "struct": 0.1, "knock": 0.3, "desc": ""},
+		{"name": "Nunchaku", "cost": 20, "w": 0.5, "dmg": 15.0, "reach": 0.55, "arc": 150.0, "struct": 0.5, "knock": 0.9, "guard": 0.25, "loose": true, "desc": "Two sticks on a cord. Whirls around shields"},
+		{"name": "Sai", "cost": 18, "w": 0.4, "dmg": 14.0, "reach": 0.55, "arc": 85.0, "struct": 0.2, "knock": 0.6, "block": 0.8, "desc": "Quick stabs. The prongs catch blades: blocks well without a shield"},
+		{"name": "Bo staff", "cost": 16, "w": 0.7, "dmg": 14.5, "reach": 0.8, "arc": 160.0, "struct": 0.7, "knock": 1.7, "two_hands": true, "desc": "Sweeps wide and knocks people back. Best without a shield"},
+		{"name": "Naginata", "cost": 24, "w": 1.0, "dmg": 17.0, "reach": 0.7, "arc": 130.0, "struct": 0.4, "knock": 0.9, "two_hands": true, "desc": "A curved blade made for the pole: wide cuts from far away"},
 	],
 	"material": [
 		{"name": "Wood", "cost": 0, "w": 0.6, "dmg": 0.7, "col": Color("8a5a33"), "metal": 0.0, "desc": "Free and light, but weak"},
@@ -57,6 +63,7 @@ const PARTS := {
 		{"name": "Throwing knives", "cost": 10, "w": 0.3, "head": 9, "ammo": 4, "desc": "4 quick knives, 18 damage each"},
 		{"name": "Bow", "cost": 18, "w": 0.6, "head": 6, "ammo": 6, "desc": "6 arrows, 25 damage each"},
 		{"name": "Crossbow", "cost": 24, "w": 1.8, "head": 7, "ammo": 3, "desc": "3 bolts, 40 damage each, slow reload"},
+		{"name": "Throwing stars", "cost": 14, "w": 0.2, "head": 10, "ammo": 8, "desc": "8 very quick stars, 12 damage each"},
 	],
 }
 
@@ -67,10 +74,23 @@ const PRESETS := [
 	{"handle": 2, "head": 5, "material": 2, "extra": 0, "offhand": 0, "armor": 2, "ranged": 0},
 	{"handle": 1, "head": 4, "material": 1, "extra": 1, "offhand": 1, "armor": 1, "ranged": 1},
 	{"handle": 0, "head": 8, "material": 3, "extra": 4, "offhand": 0, "armor": 2, "ranged": 0},
+	{"handle": 0, "head": 11, "material": 2, "extra": 0, "offhand": 0, "armor": 1, "ranged": 4},
+	{"handle": 2, "head": 14, "material": 2, "extra": 0, "offhand": 0, "armor": 2, "ranged": 0},
+	{"handle": 0, "head": 12, "material": 3, "extra": 4, "offhand": 0, "armor": 1, "ranged": 4},
+	{"handle": 1, "head": 13, "material": 2, "extra": 0, "offhand": 0, "armor": 2, "ranged": 1},
 ]
 
 ## Santa's gear: big, strong and made to look like a candy cane by Rig.
 const SANTA := {"handle": 1, "head": 3, "material": 2, "extra": 0, "offhand": 0, "armor": 2, "ranged": 0}
+
+
+## Does the head hang loose, on a chain or a cord?
+static func is_loose(l: Dictionary) -> bool:
+	return l.extra == 2 or part(l, "head").has("loose")
+
+
+static func loose_length(l: Dictionary) -> float:
+	return CHAIN_LENGTH if l.extra == 2 else 0.42
 
 
 static func part(loadout: Dictionary, slot: String) -> Dictionary:
@@ -140,7 +160,7 @@ static func stats(l: Dictionary) -> Dictionary:
 	s.ranged = ranged * (1.0 + 0.1 * l.handle)
 	s.reach = 0.75 + ha.len + he.get("reach", 0.0) + ex.get("reach", 0.0)
 	s.arc = he.get("arc", 60.0)
-	s.chain = l.extra == 2 and ranged <= 0.0
+	s.chain = is_loose(l) and ranged <= 0.0
 	s.tip = ha.len + he.get("reach", 0.3)
 	var t := (0.34 + weapon_w * 0.13) * slow
 	s.windup = he.get("windup", t * 0.45) * (slow if ranged > 0.0 else 1.0)
@@ -153,9 +173,9 @@ static func stats(l: Dictionary) -> Dictionary:
 	s.knock = he.knock * ex.get("knock", 1.0)
 	s.pierce = he.get("pierce", 0.0)
 	s.slide = he.get("slide", 1.2) # damage of attacks out of a dodge
-	s.guard = ex.get("guard", 0.0)
+	s.guard = maxf(ex.get("guard", 0.0), he.get("guard", 0.0))
 	s.armor_weak = he.get("armor_weak", 1.0) # armour stops this much more
-	s.block = of.block
+	s.block = maxf(of.block, he.get("block", 0.0))
 	s.def = ar.def
 	s.weight = total_w
 	s.speed = clampf(6.2 * (1.0 - total_w * 0.026), 3.6, 6.2)
@@ -253,12 +273,21 @@ static func build_weapon(l: Dictionary) -> Node3D:
 		add(root, box(0.015, 0.24, 0.06), Vector3(0, 0.21, 0), metal)
 		add(root, cyl(0.0, 0.03, 0.06, 4), Vector3(0, 0.35, 0), metal).scale = Vector3(0.5, 1, 1)
 		return root
+	if l.head == 10: # throwing star: four points around a hole
+		var hole := TorusMesh.new()
+		hole.inner_radius = 0.022
+		hole.outer_radius = 0.055
+		add(root, hole, Vector3.ZERO, metal, Vector3(0, 0, 90)).scale.y = 0.5
+		for i in 4:
+			var out := Vector3.UP.rotated(Vector3.RIGHT, i * PI * 0.5)
+			add(root, cyl(0.0, 0.05, 0.13, 4), out * 0.1, metal, Vector3(i * 90, 0, 0)).scale = Vector3(0.25, 1, 1)
+		return root
 	add(root, cyl(0.03, 0.035, h + 0.25), Vector3(0, h * 0.5 - 0.12, 0), wood)
 	add(root, ball(0.05), Vector3(0, -0.25, 0), metal)
 	if l.extra == 4:
 		add(root, cyl(0.045, 0.045, 0.22), Vector3.ZERO, mat(Color("a0522d")))
 	var y := h
-	if l.extra == 2:
+	if is_loose(l):
 		for i in CHAIN_LINKS:
 			var ring := TorusMesh.new()
 			ring.inner_radius = 0.03
@@ -317,6 +346,32 @@ static func build_weapon(l: Dictionary) -> Node3D:
 				for i in 5:
 					for x in [-1.0, 1.0]:
 						add(root, box(0.01, 0.05, 0.05), Vector3(x * 0.036, y - 0.09 - i * 0.09, 0), mat(Color("efe9dc")), Vector3(45, 0, 0))
+		11: # nunchaku: the second stick
+			add(root, cyl(0.036, 0.03, 0.36), Vector3(0, 0.02, 0), wood)
+			for end in [-0.15, 0.19]:
+				add(root, cyl(0.041, 0.041, 0.045), Vector3(0, end, 0), metal)
+		12: # sai: a long prong and two short curved ones
+			add(root, cyl(0.045, 0.045, 0.05), Vector3(0, y, 0), metal)
+			add(root, cyl(0.008, 0.024, 0.56, 8), Vector3(0, y + 0.29, 0), metal)
+			for z in [-1.0, 1.0]:
+				add(root, cyl(0.016, 0.018, 0.12, 6), Vector3(0, y + 0.03, z * 0.055), metal, Vector3(z * 70, 0, 0))
+				add(root, cyl(0.004, 0.016, 0.2, 6), Vector3(0, y + 0.14, z * 0.115), metal, Vector3(z * 6, 0, 0))
+		13: # bo: one long staff, as far behind the hand as it can be without digging into the ground
+			add(root, cyl(0.03, 0.032, 1.25), Vector3(0, y + 0.175, 0), wood)
+			for end in [y + 0.78, -0.42]:
+				add(root, cyl(0.037, 0.037, 0.12), Vector3(0, end, 0), metal)
+			add(root, cyl(0.03, 0.03, 0.2), Vector3(0, -0.32, 0), wood)
+		14: # naginata: round guard and a blade that curves back
+			add(root, cyl(0.075, 0.075, 0.025, 16), Vector3(0, y, 0), mat(Color("c9a040"), 1.0))
+			add(root, cyl(0.036, 0.036, 0.1), Vector3(0, y - 0.07, 0), mat(Color("a3211f")))
+			var sharp := mat(Color("f4f8ff"), 0.6)
+			for i in 6:
+				var a := (i + 0.5) / 6.0
+				var lean := Vector3(a * 30, 0, 0)
+				var at := Vector3(0, y + 0.03 + a * 0.6, 0.17 * a * a)
+				add(root, box(0.024, 0.125, 0.06 + 0.03 * sin(a * PI)), at, metal, lean)
+				add(root, box(0.01, 0.125, 0.025), at + Vector3(0, 0, -0.045 - 0.012 * sin(a * PI)), sharp, lean)
+			add(root, cyl(0.0, 0.045, 0.14, 4), Vector3(0, y + 0.68, 0.19), sharp, Vector3(20, 0, 0)).scale = Vector3(0.3, 1, 1)
 	_add_extra(root, l, tip)
 	return whole
 

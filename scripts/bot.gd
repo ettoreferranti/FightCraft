@@ -45,7 +45,7 @@ func update(dt: float, fighters: Array) -> void:
 	var skill: Dictionary = LEVELS[level if level >= 0 else _f.info.get("level", Game.bot_level)]
 	var foe: Fighter = null
 	for f in fighters:
-		if f != _f and f.state != Fighter.DEAD:
+		if not _f.is_friend(f) and f.state != Fighter.DEAD:
 			if not _known.has(f.id) or _notices(f):
 				_known[f.id] = f.global_position
 			if not foe or _f.global_position.distance_to(_known[f.id]) < _f.global_position.distance_to(_known[foe.id]):
@@ -57,7 +57,7 @@ func update(dt: float, fighters: Array) -> void:
 	var to: Vector3 = _known[foe.id] - _f.global_position
 	var flat := Vector2(to.x, to.z).length()
 	if not aware and flat < 2.5: # gone: look somewhere else
-		_known[foe.id] = Vector3(randf_range(-17, 17), 0.0, randf_range(-17, 17))
+		_known[foe.id] = Vector3(randf_range(-1, 1), 0.0, randf_range(-1, 1)) * (_f.arena.half - 5.0)
 	var yaw := atan2(-to.x, -to.z)
 	# side weapon from afar, main weapon up close
 	_switch_wait -= dt

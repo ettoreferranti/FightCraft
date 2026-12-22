@@ -111,7 +111,8 @@ var holding_side := false
 var _trail_pts: Array = []
 
 
-func setup(l: Dictionary, color: Color) -> void:
+## `show`: a plain grey mannequin on which only this row of the workbench has its colours.
+func setup(l: Dictionary, color: Color, show := "") -> void:
 	for c in get_children():
 		c.free()
 	_points.clear()
@@ -133,6 +134,17 @@ func setup(l: Dictionary, color: Color) -> void:
 	var tone := Wardrobe.pick(_look, "skin")
 	var skin := Gear.mat(tone.col, tone.get("metal", 0.0))
 	var dark := Gear.mat(Color("352a24"))
+	var suit := color # what the clothes are dyed in
+	var grey := Gear.mat(Color("bdbab4"))
+	if show:
+		dark = Gear.mat(Color("a3a09a"))
+		if show != "armor":
+			armor = grey
+		if show != "skin":
+			skin = grey
+		if show not in ["armor", "outfit", "color"]:
+			suit = grey.albedo_color
+			cloth = grey
 	var bulk := 1.0 + tier * 0.06
 	var body: Vector3 = Wardrobe.pick(_look, "body").shape
 	var build: Vector3 = Wardrobe.pick(_look, "build").shape
@@ -148,7 +160,7 @@ func setup(l: Dictionary, color: Color) -> void:
 		Gear.add(_body, Gear.ball(wide.x * 0.72), Vector3(0, 0.42, -wide.x * 0.3), front).scale = Vector3(1, 0.62, 0.62)
 	if _look.build == 3: # a proud belly
 		Gear.add(_body, Gear.ball(wide.y * 1.12), Vector3(0, 0.2, -0.03), front).scale = Vector3(1, 0.9, 0.86)
-	Wardrobe.add_outfit(_body, _look, color, wide, 0.72 if _look.build != 3 else 0.88, _movers)
+	Wardrobe.add_outfit(_body, _look, suit, wide, 0.72 if _look.build != 3 else 0.88, _movers)
 	_cape = _pivot(_body, Vector3(0, 0.55, wide.x * 0.65))
 	Gear.add(_cape, Gear.box(0.4, 0.4, 0.03), Vector3(0, -0.19, 0), cloth)
 	_cape_low = _pivot(_cape, Vector3(0, -0.38, 0))
@@ -160,9 +172,11 @@ func setup(l: Dictionary, color: Color) -> void:
 	Gear.add(_head, Gear.cyl(0.075, 0.085, 0.12), Vector3(0, -0.01, 0), skin) # neck
 	var hat := Wardrobe.pick(_look, "hat")
 	if not hat.has("face"):
-		Wardrobe.add_face(_head, _look)
+		if show in ["", "face", "skin"]:
+			Wardrobe.add_face(_head, _look)
 		Wardrobe.add_beard(_head, _look, _movers)
-		Wardrobe.add_hair(_head, _look, hat.has("covers"), _movers)
+		if show in ["", "hair", "hair_color"]:
+			Wardrobe.add_hair(_head, _look, hat.has("covers"), _movers)
 	if _look.hat > 0:
 		Wardrobe.add_hat(_head, _look, color, _movers)
 	elif tier == 0:
@@ -177,13 +191,14 @@ func setup(l: Dictionary, color: Color) -> void:
 		Gear.add(_head, Gear.box(0.05, 0.22, 0.34), Vector3(0, 0.48, 0.04), cloth) # plume
 	_arm_r = _limb(_body, Vector3(wide.x + 0.05 * bulk, 0.52, 0), armor, skin, ARM, tier)
 	_arm_l = _limb(_body, Vector3(-wide.x - 0.05 * bulk, 0.52, 0), armor, skin, ARM, tier)
-	var boots := Gear.mat(Wardrobe.pick(_look, "color").col)
+	var boots := grey if show and show != "color" else Gear.mat(Wardrobe.pick(_look, "color").col)
 	var apart := 0.13 * lerpf(1.0, wide.z / (0.2 * bulk), 0.6)
 	_leg_r = _limb(self, Vector3(apart, 0.85, 0), armor, boots, LEG, 0)
 	_leg_l = _limb(self, Vector3(-apart, 0.85, 0), armor, boots, LEG, 0)
 	_grip = _pivot(_arm_r, Vector3(0, -0.56, 0))
 	var weapon := Gear.build_weapon(l)
 	_grip.add_child(weapon)
+	_grip.visible = show in ["", "handle", "head", "material", "extra", "ranged"]
 	_main_l = l
 	_main_w = weapon
 	_side_l = Gear.side_loadout(l)
@@ -645,7 +660,7 @@ func _swing_chain(dt: float) -> void:
 	if not _chain_head or not is_inside_tree():
 		return
 	var n := Gear.CHAIN_LINKS
-	var seg := Gear.CHAIN_LENGTH / n
+	var seg := Gear.loose_length(loadout) / n
 	var anchor := _chain_anchor()
 	if _points.is_empty() or _points[0].distance_to(anchor) > 3.0:
 		_points.clear()
@@ -954,7 +969,7 @@ func _pose_attack(t: float, heavy: bool, pitch: float, dir: int, slide: bool) ->
 		Fighter.PLUNGE: # raised high while falling, then driven into whatever is below
 			var low := -rad_to_deg(asin(clampf(0.95 / maxf(st.tip, 0.95), 0.0, 1.0))) # do not dig into the ground
 			var down := lerpf(-88.0, low, _planted)
-			var stab: bool = loadout.head in [0, 1, 5, 8] and not st.chain # points stab, heavy heads smash
+			var stab: bool = loadout.head in [0, 1, 5, 8, 12, 13, 14] and not st.chain # points stab, heavy heads smash
 			_body.rotation_degrees.x = lerpf(lerpf(0, 14, a), -42 * big, b) * (1 - c)
 			_reach[0] = lerpf(lerpf(0.5, 0.42, a), ARM, b)
 			_aim_weapon(lerpf(lerpf(lerpf(38, 150 if stab else 175, a), 48, b), 38, c),

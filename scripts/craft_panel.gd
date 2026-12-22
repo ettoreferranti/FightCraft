@@ -35,12 +35,12 @@ func setup(slot: Dictionary) -> void:
 	loadout = Glory.only_open(loadout)
 	size_flags_horizontal = SIZE_EXPAND_FILL
 	size_flags_vertical = SIZE_EXPAND_FILL
-	var col: Color = Game.COLORS[slot.color]
+	var col := Game.color_of(slot)
 	add_theme_stylebox_override("panel", Ui.panel(col))
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 5)
 	add_child(v)
-	_title.text = "%s's workbench  (%s)" % [Game.COLOR_NAMES[slot.color], Dev.label(dev)]
+	_title.text = "%s's workbench  (%s)" % [Game.slot_name(slot), Dev.label(dev)]
 	_title.add_theme_font_size_override("font_size", 24)
 	_title.add_theme_color_override("font_color", col.lightened(0.4))
 	v.add_child(_title)
@@ -237,7 +237,7 @@ func _toggle_ready() -> void:
 func _refresh() -> void:
 	if _built != loadout.hash():
 		_built = loadout.hash()
-		_rig.setup(loadout, Game.COLORS[Game.slot(slot_id).color])
+		_rig.setup(loadout, Game.color_of(Game.slot(slot_id)))
 	var st := Gear.stats(loadout)
 	for i in 2: # the open tab is bright and touches the line below it
 		var open := i == _page
