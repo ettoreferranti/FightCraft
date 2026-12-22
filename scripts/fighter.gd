@@ -147,6 +147,11 @@ func forward() -> Vector3:
 	return -global_basis.z
 
 
+## Yourself or somebody from your team: weapons pass them by.
+func is_friend(f: Fighter) -> bool:
+	return f == self or Game.same_side(info, f.info)
+
+
 func center() -> Vector3:
 	return global_position + Vector3.UP * (0.75 if sneaking else 1.1)
 
@@ -301,7 +306,7 @@ func _closest(way: Vector3, spread: float, reach: float) -> Fighter:
 	var best: Fighter = null
 	for f: Fighter in match_ref.fighters.values():
 		var to := (f.global_position - global_position).slide(Vector3.UP)
-		if f == self or f.state == DEAD or to.length() > reach or f.global_position.y - global_position.y > 2.0 or global_position.y - f.global_position.y > (2.0 if grounded else 7.0):
+		if is_friend(f) or f.state == DEAD or to.length() > reach or f.global_position.y - global_position.y > 2.0 or global_position.y - f.global_position.y > (2.0 if grounded else 7.0):
 			continue
 		if to.length() > 0.3 and rad_to_deg(way.angle_to(to)) > spread or _ray(center(), f.center(), WORLD):
 			continue
@@ -441,7 +446,7 @@ func _plunge_lands() -> bool:
 	if velocity.y > -2.0:
 		return false
 	for f: Fighter in match_ref.fighters.values():
-		if f != self and f.state != DEAD and match_ref.below(self, f):
+		if not is_friend(f) and f.state != DEAD and match_ref.below(self, f):
 			return true
 	return not _ray(global_position + Vector3.UP * 0.1, global_position + Vector3.DOWN * 0.6, WORLD | PROPS).is_empty()
 

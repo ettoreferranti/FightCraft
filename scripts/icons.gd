@@ -173,11 +173,12 @@ func _weapon(stage: Node3D, l: Dictionary, middle: float, lean := -42.0, at := V
 	w.rotation_degrees.y = 68
 	w.position.y = -middle
 	holder.add_child(w)
-	if l.extra == 2: # lay the loose chain out
+	if Gear.is_loose(l): # lay the loose chain out
+		var link := Gear.loose_length(l) / Gear.CHAIN_LINKS * 0.9
 		var from: float = Gear.part(l, "handle").len
 		for k in Gear.CHAIN_LINKS:
-			w.get_node("Link%d" % k).position.y = from + (k + 0.5) * 0.09
-		w.get_node("Head").position.y = from + Gear.CHAIN_LINKS * 0.09
+			w.get_node("Link%d" % k).position.y = from + (k + 0.5) * link
+		w.get_node("Head").position.y = from + Gear.CHAIN_LINKS * link
 	return holder
 
 
@@ -189,8 +190,10 @@ func _gear(stage: Node3D, row: String, i: int) -> void:
 			_weapon(stage, l, 0.95 * [0.45, 0.7, 1.0][i])
 			_look_at(0, 2.0)
 		"head":
-			_weapon(stage, l, 0.5 if i in [0, 1, 8] else 0.22)
-			_look_at(0, 1.5 if i == 8 else 1.35 if i in [0, 1, 8] else 0.95)
+			if i == 14: # a naginata belongs on a pole
+				l.handle = 1
+			_weapon(stage, l, {0: 0.5, 1: 0.5, 8: 0.5, 11: 0.35, 12: 0.28, 13: 0.32, 14: 0.75}.get(i, 0.22))
+			_look_at(0, {0: 1.35, 1: 1.35, 8: 1.5, 11: 1.0, 12: 1.0, 13: 1.6, 14: 1.35}.get(i, 0.95))
 		"material":
 			_weapon(stage, l, 0.5)
 			_look_at(0, 1.3)
@@ -224,6 +227,11 @@ func _gear(stage: Node3D, row: String, i: int) -> void:
 				for k in 3:
 					_weapon(stage, l, 0.13, -42.0 + (k - 1) * 28.0, Vector3((1 - k) * 0.12, 0, k * 0.05))
 				_look_at(0, 0.62)
+			elif i == 4:
+				for k in 3:
+					var star := _weapon(stage, l, 0.0, k * 25.0, Vector3([0.17, -0.17, 0.0][k], [-0.1, -0.1, 0.17][k], k * 0.05))
+					star.get_child(0).rotation_degrees.y = 90
+				_look_at(0, 0.72)
 			elif i == 2:
 				_weapon(stage, l, 0.0, -30.0)
 				_look_at(0, 1.5)
@@ -377,6 +385,30 @@ func _thing(stage: Node3D, what: String) -> void:
 				var r := _person(stage, l, 1 - k, 0.35 - k * 0.7)
 				r.position.x = 0.38 - k * 0.76
 			_look_at(1.12, 1.9)
+		"alone", "teams":
+			for k in 4: # each a colour of their own, or two and two
+				var l: Dictionary = Gear.PRESETS[0].merged({"offhand": 0, "ranged": 0, "look": Wardrobe.DEFAULT}, true)
+				var r := _person(stage, l, k if what == "alone" else k / 2, 0.0)
+				r._grip.visible = false
+				r.position.x = [1.05, 0.38, -0.38, -1.05][k] if what == "teams" else 1.05 - k * 0.7
+				r.position.z = 0.4 if k in [1, 2] and what == "alone" else 0.0
+			_look_at(1.0, 2.75)
+		"small_arena", "big_arena": # walls from above, with room for few or many
+			var turned := Node3D.new()
+			turned.rotation_degrees.x = -48
+			stage.add_child(turned)
+			var wall := Gear.mat(Color("a8a29a"))
+			var r := 0.24 if what == "small_arena" else 0.4
+			Gear.add(turned, Gear.box(r * 2, 0.04, r * 2), Vector3.ZERO, Gear.mat(Color("7fae57")))
+			for side in [-1.0, 1.0]:
+				Gear.add(turned, Gear.box(r * 2, 0.12, 0.05), Vector3(0, 0.05, side * r), wall)
+				Gear.add(turned, Gear.box(0.05, 0.12, r * 2), Vector3(side * r, 0.05, 0), wall)
+				for z in [-1.0, 1.0]:
+					Gear.add(turned, Gear.box(0.11, 0.22, 0.11), Vector3(side * r, 0.1, z * r), wall)
+			var n := 2 if what == "small_arena" else 8
+			for k in n:
+				var a := (k + 0.25) * TAU / n
+				Gear.add(turned, Gear.ball(0.055), Vector3(cos(a), 0.18, sin(a)) * Vector3(r * 0.6, 0.4, r * 0.6), Gear.mat(Game.COLORS[k]))
 		"road": # a cup
 			Gear.add(stage, Gear.cyl(0.27, 0.13, 0.36, 20), Vector3(0, 0.16, 0), gold)
 			Gear.add(stage, Gear.cyl(0.045, 0.06, 0.2, 12), Vector3(0, -0.1, 0), gold)

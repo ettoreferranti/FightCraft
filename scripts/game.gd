@@ -9,11 +9,15 @@ signal notice(text: String)
 const PORT := 24545
 const DISCOVERY_PORT := 24546
 const ASK_PORT := 24549 # hosts answer here
-const DISCOVERY_TAG := "FIGHTCRAFT6" # change it when old versions can no longer join
-const MAX_PLAYERS := 4
+const DISCOVERY_TAG := "FIGHTCRAFT7" # change it when old versions can no longer join
+const MAX_PLAYERS := 8 # in the big arena
+const SMALL_ARENA := 4 # how many fit into the small one
+const MAX_HERE := 4 # split-screen players on one computer
+const TEAMS := 4
 const WINS_NEEDED := 3
-const COLORS := [Color("c0392b"), Color("2e6fc9"), Color("2f9e54"), Color("d9a520")]
-const COLOR_NAMES := ["Red", "Blue", "Green", "Gold"]
+const COLORS := [Color("c0392b"), Color("2e6fc9"), Color("2f9e54"), Color("d9a520"),
+	Color("8644b8"), Color("e0701c"), Color("27a7a7"), Color("e06aa8")] # teams wear the first four
+const COLOR_NAMES := ["Red", "Blue", "Green", "Gold", "Purple", "Orange", "Teal", "Pink"]
 
 var save_path := "user://loadouts.cfg"
 var settings_path := "user://settings.cfg"
@@ -24,7 +28,9 @@ var blood := true
 var sound := 2
 var mouse := 1
 var bot_level := 1 # of the computer fighter added last, see Bot.LEVELS; each has its own in its slot
-var slots: Array = [] # {id, peer, dev, bot, loadout, ready, wins, color, level, glory, why}
+var slots: Array = [] # {id, peer, dev, bot, loadout, ready, wins, color, team, level, glory, why}
+var teams := false # else everybody fights alone
+var big := false # the big arena
 var phase := "menu" # menu, lobby, craft, fight
 var round_no := 0
 var arena_seed := 0 # this round's arena
@@ -74,9 +80,37 @@ func slot(id: int) -> Dictionary:
 
 
 func slot_name(s: Dictionary) -> String:
+	var n: String = COLOR_NAMES[color_no(s)]
+	if teams: # Red 1, Red 2 ...
+		n += " %d" % (slots.filter(func(x): return x.team == s.team and x.id < s.id).size() + 1)
 	if s.bot:
-		return {"santa": "Santa", "elf": "%s elf" % COLOR_NAMES[s.color]}.get(costume(s), COLOR_NAMES[s.color] + " (bot)")
-	return COLOR_NAMES[s.color]
+		return {"santa": "Santa", "elf": n + " elf"}.get(costume(s), n + " (bot)")
+	return n
+
+
+## Teams share a colour, otherwise everybody has their own.
+func color_no(s: Dictionary) -> int:
+	return s.team if teams else s.color
+
+
+func color_of(s: Dictionary) -> Color:
+	return COLORS[color_no(s)]
+
+
+func same_side(a: Dictionary, b: Dictionary) -> bool:
+	return a.id == b.id or (teams and a.team == b.team)
+
+
+## How many parties would fight each other.
+func sides() -> int:
+	var seen := {}
+	for s in slots:
+		seen[s.team if teams else s.id] = true
+	return seen.size()
+
+
+func side_name(s: Dictionary) -> String:
+	return COLOR_NAMES[s.team] + " team" if teams else slot_name(s)
 
 
 ## At Christmas the first computer fighter is Santa and the others are his elves.
@@ -140,6 +174,8 @@ func _reset() -> void:
 	online = false
 	_last_phase = ""
 	slots = []
+	teams = false
+	big = false
 	round_no = 0
 	info = ""
 	_next_id = 1
@@ -220,7 +256,7 @@ func _process(dt: float) -> void:
 
 func _on_peer_connected(id: int) -> void:
 	if is_host():
-		_sync.rpc_id(id, slots, phase, round_no, info, arena_seed, look)
+		_sync.rpc_id(id, slots, phase, round_no, info, arena_seed, look, teams, big)
 
 
 func _on_peer_disconnected(id: int) -> void:
@@ -230,7 +266,7 @@ func _on_peer_disconnected(id: int) -> void:
 		if match_node:
 			match_node.drop_fighter(s.id)
 	slots = slots.filter(func(x): return x.peer != id)
-	if phase == "craft" and slots.size() < 2:
+	if phase == "craft" and sides() < 2:
 		phase = "lobby"
 	_push()
 	if phase == "craft":
@@ -240,14 +276,16 @@ func _on_peer_disconnected(id: int) -> void:
 func _push() -> void:
 	if online:
 		multiplayer.multiplayer_peer.refuse_new_connections = phase != "lobby"
-	_sync.rpc(slots, phase, round_no, info, arena_seed, look)
+	_sync.rpc(slots, phase, round_no, info, arena_seed, look, teams, big)
 
 
 @rpc("authority", "call_local", "reliable")
-func _sync(s: Array, p: String, r: int, i: String, a: int, l: String) -> void:
+func _sync(s: Array, p: String, r: int, i: String, a: int, l: String, in_teams: bool, large: bool) -> void:
 	var ended := _last_phase == "fight" and p == "craft" # the host has changed phase already
 	_last_phase = p
 	slots = s
+	teams = in_teams
+	big = large
 	phase = p
 	if ended:
 		_collect_glory()
@@ -284,6 +322,8 @@ func send_loadout(id: int, loadout: Dictionary, ready: bool) -> void:
 func _req_add(dev: String, loadout: Dictionary) -> void:
 	var who := _sender()
 	if phase != "lobby" or slots.any(func(s): return s.peer == who and s.dev == dev and not s.bot):
+		return
+	if slots.filter(func(s): return s.peer == who and not s.bot).size() >= MAX_HERE:
 		return
 	if not Gear.is_valid(loadout):
 		loadout = Gear.PRESETS[0].duplicate()
@@ -324,13 +364,60 @@ func _req_loadout(id: int, loadout: Dictionary, ready: bool) -> void:
 func _add_slot(peer: int, dev: String, loadout: Dictionary, bot: bool) -> void:
 	if slots.size() >= MAX_PLAYERS:
 		return
+	if slots.size() >= SMALL_ARENA:
+		big = true
 	var color := 0
 	while slots.any(func(s): return s.color == color):
 		color += 1
 	slots.append({"id": _next_id, "peer": peer, "dev": dev, "bot": bot, "loadout": loadout,
-		"ready": bot, "wins": 0, "color": color, "level": bot_level})
+		"ready": bot, "wins": 0, "color": color, "team": _short_team(), "level": bot_level})
 	_next_id += 1
 	_push()
+
+
+## Whoever joins goes where fewer are, among the teams there are.
+func _short_team() -> int:
+	var best := 0
+	var size := 99
+	for t in TEAMS:
+		var n := slots.filter(func(s): return s.team == t).size()
+		if (n > 0 or t < 2) and n < size:
+			best = t
+			size = n
+	return best
+
+
+## Teams or everybody alone. People against computers if there are both, else in turns.
+func set_teams(on: bool) -> void:
+	if not is_host() or phase != "lobby" or teams == on:
+		return
+	teams = on
+	var mixed := slots.any(func(s): return s.bot) and slots.any(func(s): return not s.bot)
+	for i in slots.size():
+		slots[i].team = int(slots[i].bot) if mixed else i % 2
+	_push()
+
+
+func next_team(id: int) -> void:
+	_req_next_team.rpc_id(1, id)
+
+
+@rpc("any_peer", "call_local", "reliable")
+func _req_next_team(id: int) -> void:
+	var s := slot(id)
+	if phase == "lobby" and not s.is_empty() and (_sender() == 1 or s.peer == _sender()):
+		s.team = (s.team + 1) % TEAMS
+		_push()
+
+
+## The small arena is too tight for more than four.
+func set_big(on: bool) -> bool:
+	if not is_host() or (not on and slots.size() > SMALL_ARENA):
+		return false
+	big = on
+	if phase == "lobby":
+		_push()
+	return true
 
 
 ## A computer fighter of this level joins. The next one that joins by itself is like it.
@@ -358,6 +445,9 @@ func begin() -> void:
 		return
 	if slots.size() == 1:
 		add_bot()
+	if sides() < 2:
+		notice.emit("Everybody is in the same team! Press a team's name to change it.")
+		return
 	to_craft("")
 
 
@@ -372,7 +462,7 @@ func to_craft(message: String) -> void:
 
 
 func _check_all_ready() -> void:
-	if phase == "craft" and slots.size() > 1 and slots.all(func(s): return s.ready):
+	if phase == "craft" and sides() > 1 and slots.all(func(s): return s.ready):
 		start_fight()
 
 
@@ -417,7 +507,7 @@ func _collect_glory() -> void:
 	var why := []
 	for s in my_slots():
 		sum += int(s.get("glory", 0))
-		why.append("%s %s" % [COLOR_NAMES[s.color], s.get("why", "")])
+		why.append("%s %s" % [slot_name(s), s.get("why", "")])
 	if sum > 0:
 		Glory.earn(sum, "   ".join(why))
 
@@ -426,6 +516,7 @@ func _collect_glory() -> void:
 func _share_glory(winner_id: int, beaten: Dictionary) -> void:
 	var worth := func(x: Dictionary) -> float: # tougher computer fighters bring more
 		return Bot.LEVELS[x.level].glory if x.get("bot", false) else 1.0
+	var winner := slot(winner_id)
 	for s in slots:
 		s.glory = 0
 		s.why = ""
@@ -439,11 +530,11 @@ func _share_glory(winner_id: int, beaten: Dictionary) -> void:
 		if points > 0.0:
 			parts.append("+%d for enemies" % roundi(points))
 			s.glory += roundi(points)
-		if s.id == winner_id:
-			var alone := slots.all(func(x): return x.bot or x.id == s.id)
+		if not winner.is_empty() and same_side(s, winner): # also those who fell for their team
+			var foes := slots.filter(func(x): return not same_side(x, s))
+			var alone := foes.all(func(x): return x.bot)
 			var level := 1.0
 			if alone: # on average, so that one legendary among easy ones is not worth a legendary win
-				var foes := slots.filter(func(x): return x.id != s.id)
 				level = foes.reduce(func(sum, x): return sum + worth.call(x), 0.0) / maxi(1, foes.size())
 			var win := roundi(Glory.WIN * level)
 			if s.wins + 1 >= WINS_NEEDED:
@@ -454,7 +545,7 @@ func _share_glory(winner_id: int, beaten: Dictionary) -> void:
 
 
 func finish_round(winner_id: int) -> void:
-	if slots.size() < 2:
+	if sides() < 2:
 		phase = "lobby"
 		info = "Not enough players left"
 		_push()
@@ -463,10 +554,12 @@ func finish_round(winner_id: int) -> void:
 	var message := "Nobody survived that round!"
 	var w := slot(winner_id)
 	if not w.is_empty():
-		w.wins += 1
-		message = "%s won the round" % slot_name(w)
+		for s in slots:
+			if same_side(s, w):
+				s.wins += 1
+		message = "%s won the round" % side_name(w)
 		if w.wins >= WINS_NEEDED:
-			message = "%s IS THE CHAMPION!  New match:" % slot_name(w).to_upper()
+			message = "%s IS THE CHAMPION!  New match:" % side_name(w).to_upper()
 			for s in slots:
 				s.wins = 0
 	to_craft(message)

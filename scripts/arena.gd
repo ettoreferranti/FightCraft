@@ -9,6 +9,8 @@ const BULBS := [Color("ff3b30"), Color("ffd02e"), Color("35d65a"), Color("3fa2ff
 
 var look := "snow"
 var seed_no := 0
+var big := false # room for eight
+var half := 22.0 # from the middle to the outside of the walls
 var spawns := [Vector3(-16, 0.1, 0), Vector3(16, 0.1, 0), Vector3(0, 0.1, -11.5), Vector3(0, 0.1, 11.5)]
 
 var blocks: Array = [] # {node, hp, min, above, col}
@@ -25,26 +27,34 @@ var _mats := {}
 
 func _ready() -> void:
 	_rng.seed = seed_no
+	if big:
+		half = 34.0
 	_environment()
-	_box(Vector3(0, -0.5, 0), Vector3(44, 1, 44), "ground")
+	_box(Vector3(0, -0.5, 0), Vector3(half * 2, 1, half * 2), "ground")
 	for s in [-1.0, 1.0]:
-		_box(Vector3(s * 21.5, 3, 0), Vector3(1, 6, 44), "stone")
-		_box(Vector3(0, 3, s * 21.5), Vector3(44, 6, 1), "stone")
-		for i in range(-10, 11):
-			_box(Vector3(s * 21.5, 6.4, i * 2.1), Vector3(1.1, 0.8, 1.0), "stone")
-			_box(Vector3(i * 2.1, 6.4, s * 21.5), Vector3(1.0, 0.8, 1.1), "stone")
-		_fence(Vector3(s * 21.5, 13, 0), Vector3(1, 14, 44))
-		_fence(Vector3(0, 13, s * 21.5), Vector3(44, 14, 1))
+		var wall: float = s * (half - 0.5)
+		_box(Vector3(wall, 3, 0), Vector3(1, 6, half * 2), "stone")
+		_box(Vector3(0, 3, wall), Vector3(half * 2, 6, 1), "stone")
+		var teeth := int(half / 2.1)
+		for i in range(-teeth, teeth + 1):
+			_box(Vector3(wall, 6.4, i * 2.1), Vector3(1.1, 0.8, 1.0), "stone")
+			_box(Vector3(i * 2.1, 6.4, wall), Vector3(1.0, 0.8, 1.1), "stone")
+		_fence(Vector3(wall, 13, 0), Vector3(1, 14, half * 2))
+		_fence(Vector3(0, 13, wall), Vector3(half * 2, 14, 1))
 		for t in [-1.0, 1.0]:
-			_tower(Vector3(s * 20, 0, t * 20))
-			_fence(Vector3(s * 20, 14, t * 20), Vector3(4, 12, 4))
-	if seed_no == 0:
+			_tower(Vector3(s, 0, t) * (half - 2))
+			_fence(Vector3(s * (half - 2), 14, t * (half - 2)), Vector3(4, 12, 4))
+	if seed_no == 0 and not big:
 		_classic()
 	else:
 		_generate()
 	_frame = Transform3D.IDENTITY
 	var falling := Looks.weather(look)
 	if falling:
+		if big: # the same density over more ground
+			falling.emission_box_extents.x *= half / 22.0
+			falling.emission_box_extents.z *= half / 22.0
+			falling.amount = int(falling.amount * 1.8)
 		add_child(falling)
 	if look == "christmas":
 		_festoon()
@@ -85,16 +95,22 @@ func _classic() -> void:
 # way around and nobody can be walled in.
 
 func _generate() -> void:
-	for x in [-20.0, 20.0]:
-		for z in [-20.0, 20.0]:
+	for x in [2.0 - half, half - 2.0]:
+		for z in [2.0 - half, half - 2.0]:
 			_taken.append(Rect2(x - 2, z - 2, 4, 4))
-	var side := Vector3(13.5, 0.1, _rng.randi_range(-12, 12) * 0.5)
+	var out := 25.0 if big else 13.5
+	var side := Vector3(out, 0.1, _rng.randi_range(-12, 12) * 0.5)
 	if _rng.randi() % 2:
-		side = Vector3(side.z, 0.1, 13.5)
+		side = Vector3(side.z, 0.1, out)
 	spawns = [-side, side, Vector3(-side.z, 0.1, side.x), Vector3(side.z, 0.1, -side.x)]
+	if big: # four more, between the others
+		var lean := _rng.randi_range(-4, 4)
+		var more := Vector3(16 + lean, 0.1, 16 - lean)
+		spawns.append_array([-more, more, Vector3(-more.z, 0.1, more.x), Vector3(more.z, 0.1, -more.x)])
 	for i in spawns.size():
 		spawns[i].y = 0.1
-		_taken.append(Rect2(spawns[i].x - 1.5, spawns[i].z - 1.5, 3, 3))
+		var room := 2.3 if big and i < 4 else 1.5 # the first four have space for a team
+		_taken.append(Rect2(spawns[i].x - room, spawns[i].z - room, room * 2, room * 2))
 
 	var middles: Array = [[_keep.bind(0.35), 4.9], [_lodge, 4.8], [_pyramid, 3.0], [_crossing, 5.4]]
 	var middle: Array = middles[_rng.randi() % 4]
@@ -105,27 +121,37 @@ func _generate() -> void:
 	middle[0].call()
 
 	var walkways := _rng.randi() % 3 # on two walls, the other two, or all four
+	# opposite walls alike, because every piece is only tested on one side of its mirror image
+	var along := [_rng.randi_range(-12, 8), _rng.randi_range(-12, 8)] if big else [0, 0]
 	for q in 4:
 		if walkways == 2 or q % 2 == walkways:
 			_frame = _turned(Vector3.ZERO, q)
+			if big:
+				_frame = _frame.translated_local(Vector3(along[q % 2], 0, half - 22))
 			_taken.append(_footprint(_frame, Vector2(14.3, 2.6), Vector3(2.1, 0, 18.5)))
 			_balcony()
 
 	_theme()
-	var big := [[_scaffold, 1.9, 1.9], [_bridge, 4.0, 0.9], [_lookout, 1.6, 2.0], [_steps, 2.3, 1.4], [_corner.bind("brick"), 2.4, 2.4], [_corner.bind("wood"), 2.4, 2.4]]
+	if big: # two more of the large buildings
+		var extra: Array = middles.filter(func(m): return m[0] != middle[0])
+		for i in 2:
+			var m: Array = extra.pop_at(_rng.randi() % extra.size())
+			_scatter(m[0], Vector2(m[1], m[1]), GAP)
+	var kinds := [[_scaffold, 1.9, 1.9], [_bridge, 4.0, 0.9], [_lookout, 1.6, 2.0], [_steps, 2.3, 1.4], [_corner.bind("brick"), 2.4, 2.4], [_corner.bind("wood"), 2.4, 2.4]]
 	for cols in [2, 3, 4]:
-		big.append([_wall.bind(Vector3.ZERO, false, cols, 2, "brick"), float(cols), 0.4])
-		big.append([_wall.bind(Vector3.ZERO, false, cols, 1, "wood"), float(cols), 0.4])
-	var plan: Array = [big[0], big[_rng.randi_range(1, 2)]] # always something to bring down and to climb
-	for i in 6:
-		plan.append(big[_rng.randi() % big.size()])
+		kinds.append([_wall.bind(Vector3.ZERO, false, cols, 2, "brick"), float(cols), 0.4])
+		kinds.append([_wall.bind(Vector3.ZERO, false, cols, 1, "wood"), float(cols), 0.4])
+	var plan: Array = [kinds[0], kinds[_rng.randi_range(1, 2)]] # always something to bring down and to climb
+	for i in (15 if big else 6):
+		plan.append(kinds[_rng.randi() % kinds.size()])
 	plan.sort_custom(func(a, b): return a[1] * a[2] > b[1] * b[2] if a[1] * a[2] != b[1] * b[2] else a[1] > b[1])
 	for piece in plan:
 		_scatter(piece[0], Vector2(piece[1], piece[2]), GAP)
-	for i in _rng.randi_range(2, 3):
+	for i in _rng.randi_range(2, 3) * (2 if big else 1):
 		_scatter(_crates, Vector2(1.3, 0.7), 1.0)
-	_scatter(_barrel, Vector2(0.5, 0.5), 1.0)
-	for i in 4:
+	for i in (3 if big else 1):
+		_scatter(_barrel, Vector2(0.5, 0.5), 1.0)
+	for i in (10 if big else 4):
 		_scatter(_bush.bind(Vector3.ZERO), Vector2(1.4, 1.4), 0.2)
 
 
@@ -238,8 +264,8 @@ func _festoon() -> void:
 	for q in 4:
 		_frame = _turned(Vector3.ZERO, q)
 		var spots := []
-		for i in 90:
-			spots.append(_frame * Vector3(-19.8 + i * 0.445, 5.3 - absf(sin(i * 0.22)) * 0.8, 20.9))
+		for i in int((half - 2.2) / 0.22):
+			spots.append(_frame * Vector3(2.2 - half + i * 0.445, 5.3 - absf(sin(i * 0.22)) * 0.8, half - 1.1))
 		_lights(self, spots, 0.09)
 	_frame = Transform3D.IDENTITY
 	var santa := Looks.sleigh()
@@ -277,16 +303,26 @@ func _lights(parent: Node3D, spots: Array, size: float) -> void:
 		parent.add_child(mi)
 
 
+## Where fighter `i` starts. `camp`: which team's corner (-1: everybody on their own).
+func start_of(i: int, camp := -1) -> Vector3:
+	if camp < 0:
+		return spawns[i % spawns.size()]
+	var at: Vector3 = spawns[camp % spawns.size()]
+	var ahead := -at.slide(Vector3.UP).normalized()
+	return at + ahead.cross(Vector3.UP) * [0.0, 1.25, -1.25][i % 3] - ahead * (1.2 * (i / 3) - (0.6 if big else 0.0))
+
+
 ## Finds a free spot for a piece and its mirror image. Skips it if there is none.
 func _scatter(build: Callable, half: Vector2, gap: float) -> void:
+	var reach := int(self.half - 3) * 2 # `half` alone is the piece's size here
 	for attempt in 60:
-		var at := Vector3(_rng.randi_range(-38, 38) * 0.5, 0, _rng.randi_range(-38, 38) * 0.5)
+		var at := Vector3(_rng.randi_range(-reach, reach) * 0.5, 0, _rng.randi_range(-reach, reach) * 0.5)
 		var q := _rng.randi() % 4
 		var one := _turned(at, q)
 		var two := _turned(-at, q + 2)
 		var a := _footprint(one, half)
 		var b := _footprint(two, half)
-		var room := Rect2(-21, -21, 42, 42).grow(-gap)
+		var room := Rect2(1 - self.half, 1 - self.half, self.half * 2 - 2, self.half * 2 - 2).grow(-gap)
 		if not room.encloses(a) or a.grow(gap).intersects(b) or _taken.any(func(r): return r.intersects(a.grow(gap))):
 			continue
 		_taken.append(a)

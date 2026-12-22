@@ -85,7 +85,7 @@ func _nearest(limit: float) -> Fighter:
 		var d := f.global_position.distance_to(fighter.global_position)
 		if f.sneaking and d > 7.0 or Game.look == "fog" and d > 14.0:
 			continue
-		if f != fighter and f.state != Fighter.DEAD and d < limit and _sees(f):
+		if not fighter.is_friend(f) and f.state != Fighter.DEAD and d < limit and _sees(f):
 			best = f
 			limit = d
 	return best
@@ -134,6 +134,9 @@ func _physics_process(dt: float) -> void:
 ## Dead, but the others fight on: watch over their shoulder. Attack picks the next one.
 func _spectate(pressed: int) -> void:
 	var alive: Array = game_match.fighters.values().filter(func(f): return f.state != Fighter.DEAD)
+	var mates := alive.filter(func(f): return f.is_friend(fighter))
+	if mates: # your own team first
+		alive = mates
 	if game_match.over or alive.is_empty() or subject.state == Fighter.DEAD and subject.state_t < 1.8:
 		return
 	if subject.state == Fighter.DEAD:
@@ -216,24 +219,39 @@ func _draw_hud() -> void:
 		return
 	var s := _hud.size
 	var w := minf(s.x * 0.36, 340)
-	var col: Color = Game.COLORS[subject.info.color]
+	var col: Color = Game.color_of(subject.info)
 	_text(Vector2(24, s.y - 72), Game.slot_name(subject.info) + "  -  " + Gear.weapon_name(subject.info.loadout), 18, col.lightened(0.45), false)
 	_bar(Rect2(24, s.y - 60, w, 20), subject.hp / Fighter.MAX_HP, Color("c8342b"))
 	_bar(Rect2(24, s.y - 32, w * 0.8, 10), subject.stamina / 100.0, Color("6fbf4b"))
 	var x := s.x - 24.0
 	var y := 34.0
-	for f: Fighter in game_match.fighters.values():
+	var all: Array = game_match.fighters.values()
+	if Game.teams:
+		all.sort_custom(func(a, b): return a.info.team < b.info.team if a.info.team != b.info.team else a.id < b.id)
+	var shown_team := -1
+	for f: Fighter in all:
 		var slot := Game.slot(f.id)
 		if slot.is_empty():
 			continue
-		var c: Color = Game.COLORS[slot.color]
-		for i in Game.WINS_NEEDED:
+		var c: Color = Game.color_of(slot)
+		for i in (0 if Game.teams and slot.team == shown_team else Game.WINS_NEEDED): # wins once per team
 			var at := Vector2(x - i * 22 - 8, y)
 			_hud.draw_circle(at, 8, Color(0, 0, 0, 0.6))
 			_hud.draw_circle(at, 6, c if i < slot.wins else Color(1, 1, 1, 0.15))
 		if f != subject:
 			_bar(Rect2(x - 220, y - 5, 130, 9), f.hp / Fighter.MAX_HP, c)
+		shown_team = slot.team
 		y += 26
+	if Game.teams: # an arrow over everybody on your side, also behind walls
+		for f: Fighter in all:
+			var over := f.shown_position() + Vector3.UP * 2.25
+			if f == subject or f.state == Fighter.DEAD or not f.is_friend(subject) or _cam.is_position_behind(over):
+				continue
+			var at := _cam.unproject_position(over)
+			if not Rect2(Vector2.ZERO, s).has_point(at):
+				continue
+			_hud.draw_colored_polygon([at + Vector2(-11, -14), at + Vector2(11, -14), at], Color(0, 0, 0, 0.7))
+			_hud.draw_colored_polygon([at + Vector2(-7, -12), at + Vector2(7, -12), at + Vector2(0, -3)], Game.color_of(f.info).lightened(0.25))
 	if not subject.side_st.is_empty():
 		var side: String = Gear.part(subject.info.loadout, "ranged").name
 		var key: String = {"kbm": "R", "keys": "J"}.get(dev, "D-pad up")
@@ -249,7 +267,7 @@ func _draw_hud() -> void:
 			_hud.draw_circle(_cam.unproject_position(p), 5, Color("ffcf4a"))
 	if subject != fighter and not game_match.over:
 		var next: String = {"kbm": "Left click", "keys": ","}.get(dev, "X")
-		_text(Vector2(s.x * 0.5, 40), "Watching " + Game.slot_name(subject.info), 26, Game.COLORS[subject.info.color].lightened(0.45))
+		_text(Vector2(s.x * 0.5, 40), "Watching " + Game.slot_name(subject.info), 26, Game.color_of(subject.info).lightened(0.45))
 		_text(Vector2(s.x * 0.5, 66), "%s: next player" % next, 16, Color(1, 1, 1, 0.8))
 	if subject == fighter and fighter.state == Fighter.DEAD:
 		_hud.draw_rect(Rect2(Vector2.ZERO, s), Color(0.25, 0, 0, 0.25))

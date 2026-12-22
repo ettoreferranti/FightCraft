@@ -13,6 +13,13 @@ You need [Godot 4.8](https://godotengine.org/download) (free).
 Choose **Play here** for split screen. Each player presses their join button (or its picture), then Enter (or
 **Start**) begins. If you are alone, a computer fighter joins you.
 
+**Teams:** choose *Each alone* or *Teams* next to Start. In teams, press the team's name under a fighter
+to change it (up to four teams). Weapons, shots, shoves and crates do not hurt your own team, arrows on
+the screen show where your friends are, and the last team standing wins the round, including those who fell.
+
+**Big arena:** more than twice the ground, for up to 8 fighters. It is chosen by itself when a fifth joins.
+At most four people can share one computer.
+
 - **iPad:** sign in to Xcode with an Apple ID, plug in the iPad, trust the Mac and turn on
   Developer Mode, then run `tools/ipad.sh`. With a free Apple ID, repeat every 7 days.
   After the first time it also works over Wi-Fi, without the cable.
@@ -47,7 +54,7 @@ Keys are named by their position on a US keyboard.
 
 One computer picks **Host a game**, the others **Join a game**. Games
 on the same network are listed by themselves; otherwise type the address shown on the
-host's screen. Up to 4 fighters, and split-screen players can join too.
+host's screen. Up to 8 fighters (4 in the small arena), and split-screen players can join too.
 All computers need the same version of the game.
 The game uses UDP port 24545 (and 24546 and 24549 to find games).
 
@@ -82,7 +89,7 @@ looks, never the fight, and is remembered. Computer fighters dress themselves.
 Every round earns glory: 10 for fighting, 15 for each enemy you defeat, 20 for winning and 50 more
 for becoming champion. It never goes down, and unlocks 56 weapons, hats, skins, clothes and wings along
 the road (see "Road to Glory" in the menu). Locked things can be tried on at the workbench, but not
-taken into a fight. Each computer has its own glory, shared by everybody who plays on it.
+taken into a fight. In the menu, grey mannequins show each reward; a padlock means still locked. Each computer has its own glory, shared by everybody who plays on it.
 
 **Computer fighters** can be easy, normal, hard or legendary: in the lobby, press one of the four pictures to add it
 (press a fighter's picture to remove them). The pause menu changes them all at once.
@@ -107,11 +114,13 @@ Hard and legendary ones see your blows coming, and are worth 1.5 and 2 times the
   then lands on whoever is below, followed by its crates.
 - The katana cuts deepest out of a slide, but armour stops it far better than other weapons
   (plate takes off about 60% of each cut). It wants both hands, so a shield slows it.
+- From Asia: nunchaku whirl around shields, sai block well without one, the bo staff sweeps wide and knocks
+  people back, and the naginata is a blade made for the pole.
 - A chain makes the weapon's head swing freely. It hits where the head really is.
-- Side weapons are for softening someone up from afar: throwing knives (4), a bow (6 arrows) or a
-  crossbow (3 bolts). Press the switch button to take it, attack to shoot, and switch again to put
+- Side weapons are for softening someone up from afar: throwing knives (4), throwing stars (8,
+  quick but weak), a bow (6 arrows) or a crossbow (3 bolts). Press the switch button to take it, attack to shoot, and switch again to put
   it away (even while it reloads). When you run out you switch back by yourself. Walk over your own
-  arrows and knives that missed to pick them up.
+  arrows, knives and stars that missed to pick them up.
 - Attack in the air (jumping, or dropping off something) and you hold the weapon high, then drive
   it straight down into whoever is below. Hits from the air and from behind do extra damage.
 - Beating someone gives you all your stamina back, and they drop a glowing green flask that
@@ -133,7 +142,9 @@ Hard and legendary ones see your blows coming, and are worth 1.5 and 2 times the
 - [x] Generated arenas, weather, Japanese garden and Christmas mode
 - [x] Network play (Mac and iPad, either can host)
 - [ ] Smoother network play on the iPad (it sometimes lags)
-- [x] Side weapons: throwing knives, bow, crossbow
+- [x] Side weapons: throwing knives, throwing stars, bow, crossbow
+- [x] Nunchaku, sai, bo staff, naginata
+- [x] Teams, and a big arena for up to eight
 - [x] Three or more players: healing flasks (Davide), stamina back for the winner, watching the others once dead
 - [x] Chains of hits you can escape from
 - [x] Bodies with knees and elbows: running, jumping, landing, sliding, climbing
