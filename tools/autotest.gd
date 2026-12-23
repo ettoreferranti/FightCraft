@@ -37,6 +37,7 @@ extends Node
 ##   hazards dir=.. pictures of all of those (needs a window)
 ##   heft           heavy swings are hard to stop, chains tangle
 ##   whirl          weapons on a chain: tap, whirl, let go (dir=... for pictures)
+##   padplay        playing with a controller
 ##   feed           who defeated whom, and being the last of your team
 ##   balance        bots duel: heavy and chain weapons (which=0..5) against fast ones
 ##   padmenu        every menu with nothing but a controller
@@ -137,8 +138,8 @@ func _rules() -> void:
 		v.dev = "" # the test drives the fighters
 	m.views.clear()
 
-	var pad := {JOY_BUTTON_A: Dev.JUMP, JOY_BUTTON_X: Dev.LIGHT, JOY_BUTTON_Y: Dev.HEAVY, JOY_BUTTON_B: Dev.BLOCK,
-		JOY_BUTTON_RIGHT_SHOULDER: Dev.SHOVE, JOY_BUTTON_LEFT_SHOULDER: Dev.SNEAK, JOY_BUTTON_DPAD_UP: Dev.SWITCH}
+	var pad := {JOY_BUTTON_A: Dev.JUMP, JOY_BUTTON_X: Dev.DODGE, JOY_BUTTON_Y: Dev.SHOVE, JOY_BUTTON_B: Dev.SNEAK,
+		JOY_BUTTON_RIGHT_SHOULDER: Dev.HEAVY, JOY_BUTTON_LEFT_SHOULDER: Dev.SWITCH, JOY_BUTTON_DPAD_UP: Dev.SWITCH, JOY_BUTTON_LEFT_STICK: Dev.SPRINT}
 	var wrong := []
 	for button in pad:
 		for down in [true, false]:
@@ -158,7 +159,7 @@ func _rules() -> void:
 			e.axis_value = 1.0 if down else 0.0
 			Input.parse_input_event(e)
 			Input.flush_buffered_events()
-			if Dev.buttons("pad7") != ((1 << (Dev.SPRINT if axis == JOY_AXIS_TRIGGER_LEFT else Dev.DODGE)) if down else 0):
+			if Dev.buttons("pad7") != ((1 << (Dev.BLOCK if axis == JOY_AXIS_TRIGGER_LEFT else Dev.LIGHT)) if down else 0):
 				wrong.append("trigger %d" % axis)
 	_check(wrong.is_empty(), "controller buttons do what the help says %s" % str(wrong))
 
@@ -1415,6 +1416,100 @@ func _combo() -> void:
 			_check(stuck < 0.6, "nobody stays staggered for long (%.2f s)" % stuck)
 
 
+func _pad_axis(axis: int, value: float) -> void:
+	var e := InputEventJoypadMotion.new()
+	e.device = 7
+	e.axis = axis
+	e.axis_value = value
+	Input.parse_input_event(e)
+	Input.flush_buffered_events()
+	await _steps(3)
+
+
+## Playing with a controller: aim while whirling, crouch and run with one press.
+func _padplay() -> void:
+	var fs := await _start({"handle": 1, "head": 4, "material": 2, "offhand": 0, "armor": 1, "ranged": 0, "extra": 2}, Gear.PRESETS[0])
+	var m: Match = Game.match_node
+	m.bots.clear()
+	m.clock = 10.0
+	for v in m.views:
+		v.dev = ""
+	var view: PlayerView = m.views[0]
+	view.dev = "pad7"
+	var a: Fighter = fs[0]
+	_put(a, Vector3(-16, 0.05, 8), 0)
+	_put(fs[1], Vector3(16, 0.05, -8), 0)
+	view.yaw = 0.0
+	await _steps(20)
+	await _pad_axis(JOY_AXIS_TRIGGER_RIGHT, 1.0)
+	await _steps(20)
+	var spot := a.lash_spot()
+	var yaw := view.yaw
+	await _pad_axis(JOY_AXIS_RIGHT_X, 1.0)
+	await _wait(0.4)
+	await _pad_axis(JOY_AXIS_RIGHT_X, 0.0)
+	_check(a.whirling() and absf(view.yaw - yaw) > 0.3 and a.lash_spot().distance_to(spot) > 0.8, "whirl with RT and aim with the stick: the mark moved %.1f m" % a.lash_spot().distance_to(spot))
+	await _pad_axis(JOY_AXIS_TRIGGER_RIGHT, 0.0)
+	_check(a.dir == Fighter.LASH, "letting go of RT strikes")
+	await _steps(60)
+	await _pad_axis(JOY_AXIS_TRIGGER_LEFT, 1.0)
+	_check(a.state == Fighter.BLOCK, "LT blocks")
+	await _pad_axis(JOY_AXIS_TRIGGER_LEFT, 0.0)
+	await _steps(20)
+	await _pad_press(JOY_BUTTON_B)
+	await _steps(20)
+	_check(a.sneaking, "B once: down, and it stays")
+	await _pad_press(JOY_BUTTON_B)
+	await _steps(5)
+	_check(not a.sneaking, "B again: up")
+	await _pad_press(JOY_BUTTON_B)
+	await _steps(10)
+	a.stamina = 100.0
+	var e := InputEventJoypadButton.new()
+	e.device = 7
+	e.button_index = JOY_BUTTON_X
+	e.pressed = true
+	Input.parse_input_event(e)
+	Input.flush_buffered_events()
+	await _steps(4)
+	_check(a.state != Fighter.DODGE and not a.sneaking, "X in a crouch gets up first")
+	var dodged := false
+	for i in 15:
+		await _steps(1)
+		dodged = dodged or a.state == Fighter.DODGE
+	_check(dodged, "and then dodges")
+	e = e.duplicate()
+	e.pressed = false
+	Input.parse_input_event(e)
+	Input.flush_buffered_events()
+	await _steps(60)
+	a.stamina = 100.0
+	_put(a, Vector3(-16, 0.05, 10), 0)
+	view.yaw = 0.0
+	await _pad_axis(JOY_AXIS_LEFT_Y, -0.55) # not far enough to count as a double push
+	await _pad_press(JOY_BUTTON_LEFT_STICK)
+	await _steps(12)
+	_check(a.sprinting, "one press of the left stick runs")
+	a.stamina = 0.5
+	await _steps(10)
+	_check(not a.sprinting, "until out of breath")
+	a.stamina = 60.0
+	await _steps(10)
+	_check(not a.sprinting, "which needs a fresh press")
+	await _pad_press(JOY_BUTTON_LEFT_STICK)
+	await _steps(6)
+	_check(a.sprinting, "running again")
+	await _pad_axis(JOY_AXIS_LEFT_Y, 0.0)
+	await _steps(5)
+	await _pad_axis(JOY_AXIS_LEFT_Y, -0.55)
+	await _steps(5)
+	_check(not a.sprinting, "stopping ends it")
+	await _pad_axis(JOY_AXIS_LEFT_Y, 0.0)
+	_press(fs[1], -1)
+	Game.leave()
+	await _steps(3)
+
+
 func _pad_press(button: int) -> void:
 	for down in [true, false]:
 		var e := InputEventJoypadButton.new()
@@ -1495,8 +1590,8 @@ func _feel() -> void:
 	_check(a.global_position.x < 21.0, "nor being thrown over it (x=%.1f)" % a.global_position.x)
 
 	# blood on the body
-	a.hp = 100
-	b.hp = 40
+	a.hp = a.max_hp
+	b.hp = b.max_hp * 0.4
 	await _wait(0.1)
 	_check(b.rig._blood > 0.5 and a.rig._blood == 0.0 and b.rig._meshes[0].material_overlay != null, "the wounded are bloody, the unhurt are not")
 	Game.blood = false
@@ -1542,7 +1637,8 @@ func _feel() -> void:
 		await _wait(0.2)
 		await _shot("bodies")
 		view.set_process(true)
-	await _pad_press(JOY_BUTTON_X)
+	await _pad_axis(JOY_AXIS_TRIGGER_RIGHT, 1.0)
+	await _pad_axis(JOY_AXIS_TRIGGER_RIGHT, 0.0)
 	_check(view.subject == fs[2], "attack shows the next player")
 	fs[2].die()
 	await _steps(130)

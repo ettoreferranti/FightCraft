@@ -31,6 +31,10 @@ var _time := 0.0
 var _forward := false
 var _last_tap := -9.0
 var _sprint := false
+var _pad_was := 0 # controller buttons a step ago
+var _crouch := false # on a controller one press goes down, the next gets up
+var _run := 0 # and one press runs until you stop: 0 no, 1 yes, more: about to
+var _dodge_in := 0 # steps until a dodge out of a crouch
 var _wheel := false # turned since the last step
 var _wheel_at := -9.0
 
@@ -129,6 +133,8 @@ func _physics_process(dt: float) -> void:
 	var move := Dev.move(dev)
 	_watch_double_tap(move)
 	var held := Dev.buttons(dev)
+	if dev.begins_with("pad"):
+		held = _pad_habits(held, move)
 	if _sprint:
 		held |= 1 << Dev.SPRINT
 	for i in Dev.COUNT:
@@ -176,6 +182,46 @@ func _physics_process(dt: float) -> void:
 		game_match.set_input(fighter.id, move, yaw, pitch, held, _presses)
 	else:
 		Game.send_input.rpc_id(1, fighter.id, move, yaw, pitch, held, _presses)
+
+
+## Crouching and running stay on after one press, so that no thumb has to hold them.
+func _pad_habits(raw: int, move: Vector2) -> int:
+	var fresh := raw & ~_pad_was
+	_pad_was = raw
+	var held := raw & ~(1 << Dev.SNEAK | 1 << Dev.SPRINT)
+	if fighter.state == Fighter.DEAD:
+		_crouch = false
+		_run = 0
+		_dodge_in = 0
+		return held
+	if fresh & (1 << Dev.SNEAK):
+		_crouch = not _crouch
+		_run = 0
+		_sprint = false
+	if fresh & (1 << Dev.SPRINT):
+		_crouch = false
+		_sprint = false
+		_run = 4 # a short gap first: after running out of breath it takes a fresh press
+	if fresh & (1 << Dev.JUMP):
+		_crouch = false
+	if fresh & (1 << Dev.DODGE) and _crouch: # get up first: crouching rests you, so this is no free escape
+		_crouch = false
+		_dodge_in = 9
+	if _dodge_in > 0:
+		_dodge_in -= 1
+		held &= ~(1 << Dev.DODGE)
+		if _dodge_in == 0:
+			held |= 1 << Dev.DODGE
+	if _run > 1:
+		_run -= 1
+	elif _run == 1:
+		if move.length() < 0.3:
+			_run = 0
+		else:
+			held |= 1 << Dev.SPRINT
+	if _crouch:
+		held |= 1 << Dev.SNEAK
+	return held
 
 
 ## Dead, but the others fight on: watch over their shoulder. Attack picks the next one.
@@ -453,7 +499,7 @@ func _draw_hud() -> void:
 			_hud.draw_colored_polygon([at + Vector2(-7, -10), at + Vector2(7, -10), at + Vector2(0, -2)], Game.color_of(f.info).lightened(0.35))
 	if not subject.side_st.is_empty():
 		var side: String = Gear.part(subject.info.loadout, "ranged").name
-		var key: String = {"kbm": "Mouse wheel", "keys": "J"}.get(dev, "D-pad up")
+		var key: String = {"kbm": "Mouse wheel", "keys": "J"}.get(dev, "LB")
 		var shots := "%s: %d" % [side, subject.ammo]
 		_text(Vector2(24 + w + 16, s.y - 46), shots + ("" if subject.aiming or subject != fighter else "  [%s]" % key), 18,
 			Color("ffe08a") if subject.aiming else (Color(1, 1, 1, 0.75) if subject.ammo > 0 else Color(1, 1, 1, 0.3)), false)
@@ -469,7 +515,7 @@ func _draw_hud() -> void:
 			_hud.draw_circle(_cam.unproject_position(p), 5, Color("ffcf4a"))
 	var down := 40.0 if Game.boss_fight else 0.0 # below Santa's health
 	if subject != fighter and not game_match.over:
-		var next: String = {"kbm": "Left click", "keys": ","}.get(dev, "X")
+		var next: String = {"kbm": "Left click", "keys": ","}.get(dev, "RT")
 		_text(Vector2(s.x * 0.5, 40 + down), "Watching " + Game.slot_name(subject.info), 26, Game.color_of(subject.info).lightened(0.45))
 		_text(Vector2(s.x * 0.5, 66 + down), "%s: next player" % next, 16, Color(1, 1, 1, 0.8))
 	if _lock_hint > 0.0 and subject == fighter:

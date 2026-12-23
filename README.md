@@ -40,16 +40,16 @@ At most four people can share one computer.
 | Join / choose / ready | Space | N | A |
 | Leave / back | E | M | B |
 | Move | WASD | Arrows | Left stick |
-| Sprint (uses stamina) | Double-tap W | Double-tap Up | LT (hold), or push forward twice |
-| Sneak (hold) | C | K | LB |
+| Sprint (uses stamina) | Double-tap W | Double-tap Up | Press left stick (until you stop), or push forward twice |
+| Sneak | C (hold) | K (hold) | B (once to go down, again to get up) |
 | Look | Mouse | Follows your enemy | Right stick |
-| Attack | Left click | , | X |
-| Heavy attack | F | . | Y |
-| Block | Right click | / | B |
+| Attack | Left click | , | RT |
+| Heavy attack | F | . | RB |
+| Block | Right click | / | LT |
 | Jump / climb | Space | N | A |
-| Dodge / slide | Left Shift | Right Shift | RT |
-| Shove | E | M | RB |
-| Side weapon (switch) | Mouse wheel | J | D-pad up |
+| Dodge / slide | Left Shift | Right Shift | X |
+| Shove | E | M | Y |
+| Side weapon (switch) | Mouse wheel | J | LB (or D-pad up) |
 | Lock on (if allowed) | Q | always on | Press right stick |
 | Pause | Esc | Esc | Start |
 
