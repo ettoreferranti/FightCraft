@@ -94,20 +94,41 @@ From a terminal: `godot --path . -- seed=1234 weather=garden`
 
 ## Boss fight
 
-*Boss fight* in the lobby puts everybody, people and computer fighters, on one side against a **giant Santa**.
-He gets more health the more of you there are, and he can also be fought alone.
+*Boss fight* in the lobby puts everybody, people and computer fighters, on one side against a **giant Santa** or
+a **dragon**. Press the card again to choose who it is, or *Surprise*.
+Bosses get more health the more of you there are, and can also be fought alone.
+
+- **Helping up:** whoever falls gets up again if a teammate stands next to them for three seconds. If everybody
+  is down, the boss wins.
+- Each quarter of its health a boss loses drops healing flasks. Win three times to be champions.
+
+### Santa
 
 - **Candy cane:** a long swing with a lot of warning. Step back or dodge: a shield alone will not hold for long. A parry makes him dizzy, and for
   two seconds everything hurts him half as much again.
 - **Stomp and leap:** a glowing ring runs along the ground. Jump over it! A red circle shows where he will land.
 - **Presents:** they explode. Red circles show where they come down.
 - **Walls, poles and crates** do not stop him, and powder barrels hurt him too.
-- At **half his health** he roars, then he is faster, strikes two or three times in a row and has a few elves with him. Each quarter he loses drops healing flasks.
-- **Helping up:** whoever falls gets up again if a teammate stands next to them for three seconds. If everybody
-  is down, he wins.
+- At **half his health** he roars, then he is faster, strikes two or three times in a row and has a few elves with him.
 
 He is meant to be hard: keep moving, stay out of the red circles and help each other up. Hiding behind him does
-not work, he stomps. Beat him three times to be champions.
+not work, he stomps.
+
+### The dragon
+
+It circles out of reach, so take something to shoot or throw. The blue bar shows how fresh its wings are, a red
+arrow where it is when you cannot see it.
+
+- **Swooping:** a glowing strip on the ground shows where its fire will fall. Get out of it, or under a roof. The
+  ground burns for a while, bushes burn down, and platforms burn until they fall.
+- **Fireballs:** red circles show where they come down.
+- **Bringing it down:** arrows, knives, powder barrels, or a blow from a platform as it flies past. With its wings
+  torn it crashes and lies there dizzy: everything hurts it half as much again. Otherwise it lands by itself after a while.
+- **On the ground:** it bites (a parry makes it dizzy), breathes fire (get behind it or a wall) and sweeps its tail
+  (jump over it). Its **head** is where blows hurt most. When it takes off, everybody has new arrows.
+- At **half its health** it is furious: faster, its fire burns longer, and it grabs people and carries them up. Roll away
+  in time, press any buttons fast to break free, or hit it to free a friend. Otherwise it drops you.
+- **Weather:** rain puts its fires out sooner, and its fire melts the ice.
 
 ## Twists
 
@@ -251,6 +272,7 @@ where the others are hiding. So stay with your friends, and do not run after som
 - [x] Weather that matters: ice, lightning, earthquakes
 - [x] Silly twists: moon, big heads, hammer time, glass, bouncy
 - [x] Boss fight: everybody against a giant Santa, helping each other up
+- [x] A second boss: a dragon
 - [x] Hiding in bushes, surprise attacks
 - [x] Names of your own, floating over the fighters
 - [x] Controllers (tried on the Mac), striking where you push the stick
@@ -271,7 +293,7 @@ play uses the same path.
 | `game.gd` | Session, players, networking |
 | `match.gd` | One round: rules, hits, arrows, effects |
 | `fighter.gd`, `rig.gd` | Movement and combat; model and animation |
-| `boss.gd` | The giant Santa |
+| `boss.gd`, `dragon.gd`, `dragon_body.gd` | The giant Santa; the dragon and its looks |
 | `twists.gd` | Silly rules for a single round |
 | `gear.gd` | Parts, stats, weapon models |
 | `glory.gd`, `road.gd` | What glory unlocks; the walk past the rewards |

@@ -619,3 +619,70 @@ static func mistletoe(n: Node3D, at: Vector3) -> void:
 		leaf.scale = Vector3(1.3, 0.25, 0.55)
 	for i in 4:
 		Gear.add(n, Gear.ball(0.03), at + Vector3(cos(i * 1.6) * 0.06, -0.36, sin(i * 1.6) * 0.06), Gear.mat(Color.WHITE))
+
+
+# --- the dragon ----------------------------------------------------------------------------
+
+## A jet of fire along -Z, about nine metres long.
+static func fire_breath() -> CPUParticles3D:
+	var p: CPUParticles3D = flames(0.12).get_child(0)
+	p.get_parent().remove_child(p)
+	p.amount = 130
+	p.lifetime = 0.62
+	p.direction = Vector3.FORWARD
+	p.spread = 11
+	p.gravity = Vector3(0, 1.0, 0)
+	p.initial_velocity_min = 11.0
+	p.initial_velocity_max = 16.0
+	p.scale_amount_min = 1.2
+	p.scale_amount_max = 2.1
+	_thin_near(p, 2.5, 7.0)
+	var grow := Curve.new()
+	grow.max_value = 1.6
+	grow.add_point(Vector2(0, 0.35))
+	grow.add_point(Vector2(1, 1.5))
+	p.scale_amount_curve = grow
+	return p
+
+
+## Flames close to the camera are see-through, or they would fill the screen.
+static func _thin_near(p: CPUParticles3D, gone: float, full: float) -> void:
+	var m: StandardMaterial3D = p.mesh.material
+	m.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_DITHER
+	m.distance_fade_min_distance = gone
+	m.distance_fade_max_distance = full
+
+
+## A patch of burning ground. Few of the flames of a fire pit, as there can be many.
+static func burning(r: float, lit: bool) -> Node3D:
+	var n := flames(r * 0.7)
+	var p: CPUParticles3D = n.get_child(0)
+	p.amount = 16
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	p.emission_box_extents = Vector3(r * 0.75, 0.05, r * 0.75)
+	p.ready.connect(func(): p.emitting = true)
+	_thin_near(p, 1.0, 3.5)
+	n.get_child(1).visible = lit
+	var black := Gear.mat(Color(0.07, 0.05, 0.04, 0.8))
+	black.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	Gear.add(n, Gear.cyl(r, r, 0.012, 14), Vector3.UP * 0.02, black).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return n
+
+
+## A strip on the ground where fire is about to rain down.
+static func omen_line(a: Vector3, b: Vector3, wide: float, time: float) -> Node3D:
+	var n := Node3D.new()
+	var m := glow(Color(1.0, 0.3, 0.15, 0.28))
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	var long := a.distance_to(b)
+	n.transform = Transform3D(Basis(Vector3.UP, atan2(a.x - b.x, a.z - b.z)), (a + b) * 0.5)
+	Gear.add(n, Gear.box(wide * 2.0, 0.01, long), Vector3.ZERO, m)
+	var edge := glow(Color(1.0, 0.45, 0.2, 0.9))
+	edge.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	for x in [-wide, wide]:
+		Gear.add(n, Gear.box(0.09, 0.02, long), Vector3(x, 0, 0), edge)
+	var run := Gear.add(n, Gear.box(wide * 2.0, 0.02, 0.4), Vector3(0, 0, long * 0.5), edge) # which way it comes
+	run.create_tween().set_loops().tween_property(run, "position:z", -long * 0.5, time * 0.6).from(long * 0.5)
+	for c in n.get_children():
+		c.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return n

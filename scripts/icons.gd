@@ -460,6 +460,28 @@ func _thing(stage: Node3D, what: String) -> void:
 			small.scale = Vector3.ONE * 0.42
 			small.position = Vector3(0.62, 0.05, -0.5)
 			_look_at(1.05, 2.3)
+		"boss_dragon", "boss_surprise":
+			var turn := Node3D.new()
+			turn.rotation.y = 0.75
+			turn.position = Vector3(-0.5, 0, 3.0)
+			stage.add_child(turn)
+			var d := DragonBody.new()
+			turn.add_child(d)
+			d.goal.jaw = 0.6
+			for k in 60:
+				d.pose(0.03)
+			d.scale = Vector3.ONE * 0.52
+			if what == "boss_dragon":
+				var small := _person(stage, Gear.PRESETS[0].merged({"ranged": 0, "look": Wardrobe.DEFAULT}, true), 1, PI + 0.5)
+				small.scale = Vector3.ONE * 0.42
+				small.position = Vector3(1.0, 0.0, -0.5)
+			else:
+				var santa := _person(stage, Gear.SANTA, 0, 0.35)
+				santa.dress_up("santa")
+				_settle(santa, 0.2)
+				santa.scale = Vector3.ONE * 0.85
+				santa.position = Vector3(0.75, 0, -1.5)
+			_look_at(1.0, 2.7)
 		"small_arena", "big_arena": # walls from above, with room for few or many
 			var turned := Node3D.new()
 			turned.rotation_degrees.x = -48

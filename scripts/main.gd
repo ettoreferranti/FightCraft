@@ -170,6 +170,23 @@ func _twist_row(parent: Control) -> Strip:
 
 
 ## In the lobby one card goes round all the choices.
+## The first press chooses a boss fight, the next ones who it is.
+func _press_boss() -> void:
+	if Game.boss_fight:
+		var all := Game.BOSSES.keys() + ["surprise"]
+		Game.choose_boss(all[(all.find(Game.fixed_boss) + 1) % all.size()])
+		_show_boss()
+		Sfx.play("roar" if Game.fixed_boss == "dragon" else ("ho" if Game.fixed_boss == "santa" else "clink"), -12.0)
+	else:
+		Game.set_boss_fight()
+
+
+func _show_boss() -> void:
+	var b: Button = _rules.boss
+	b.text = "Boss fight:\n" + ("Surprise" if Game.fixed_boss == "surprise" else String(Game.BOSSES[Game.fixed_boss][0]))
+	b.icon = Icons.of({"santa": "boss"}.get(Game.fixed_boss, "boss_" + Game.fixed_boss))
+
+
 func _twist_card() -> Button:
 	var b := Ui.card("", "twist:surprise", func(): pass, Vector2(122, 140))
 	var show := func():
@@ -352,7 +369,7 @@ func _lobby() -> void:
 	h.add_child(start)
 	h.add_child(Ui.card("Menu", "return", func(): Game.leave(), Vector2(130, 140)))
 	for r in [["alone", "Each alone", "alone", func(): Game.set_teams(false)], ["teams", "Teams", "teams", func(): Game.set_teams(true)],
-			["boss", "Boss fight", "boss", Game.set_boss_fight],
+			["boss", "Boss fight", "boss", _press_boss],
 			["small", "Small arena", "small_arena", func():
 				if not Game.set_big(false):
 					Sfx.play("thud")
@@ -364,6 +381,7 @@ func _lobby() -> void:
 			h.add_child(space)
 		_rules[r[0]] = Ui.card(r[1], r[2], r[3], Vector2(122, 140))
 		h.add_child(_rules[r[0]])
+	_show_boss()
 	var apart := Control.new()
 	apart.custom_minimum_size.x = 6
 	h.add_child(apart)

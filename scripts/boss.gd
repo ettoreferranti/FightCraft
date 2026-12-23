@@ -18,14 +18,14 @@ const TOUGH := 1.25 # his blows were tuned for 100 health, now it is normally 12
 const HELPED_AT := 50.0 # health of somebody who was helped up
 const HELP_TIME := 3.0
 
-var act := WALK
+var act: int = WALK
 var angry := false
 var waves: Array = [] # [middle, radius, ids that are done with it]
 var gifts: Array = [] # [where it lands, seconds left]
 var _foe: Fighter = null
 var _foe_t := 0.0
 var _wait := 1.2
-var _last := WALK
+var _last: int = WALK
 var _done := false
 var _bound := 0.0 # moon walking
 var _again := 0 # moves he adds without a pause
