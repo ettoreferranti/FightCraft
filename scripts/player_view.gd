@@ -226,6 +226,9 @@ func _clear(from: Vector3, motion: Vector3) -> float:
 func _text(pos: Vector2, text: String, size_px: int, col: Color, centered := true) -> void:
 	var font := ThemeDB.fallback_font
 	var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size_px).x
+	if centered and w > _hud.size.x * 0.96: # long names in a narrow view
+		size_px = maxi(10, int(size_px * _hud.size.x * 0.96 / w))
+		w = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size_px).x
 	if centered:
 		pos.x -= w * 0.5
 	_hud.draw_string_outline(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size_px, maxi(4, size_px / 5), Color(0, 0, 0, 0.8 * col.a))
