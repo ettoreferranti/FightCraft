@@ -322,6 +322,8 @@ func zone_at(at: Vector3, kinds: Array, margin := 0.0) -> Dictionary:
 ## `height`: how far the middle of a crate may be above it.
 func on_ice(at: Vector3, height := 0.0) -> bool:
 	at.y -= height
+	if not zone_at(at, ["wet"]).is_empty(): # the dragon melted it
+		return false
 	if look == "ice": # all of it, high and low, except around the fires
 		return zone_at(at, ["fire"], MELTED - FIRE.x).is_empty()
 	return not zone_at(at, ["ice"]).is_empty() and zone_at(at, ["fire"], MELTED - FIRE.x).is_empty()

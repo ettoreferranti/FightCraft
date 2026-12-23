@@ -308,7 +308,7 @@ func _draw_feed(s: Vector2, y: float) -> void:
 	for n in news:
 		var seen := clampf((6000 - (now - n[0])) / 700.0, 0.0, 1.0)
 		var by: Fighter = n[2] if is_instance_valid(n[2]) else null
-		var how: String = n[3] if n[3] else ("candy cane" if by is Boss else "defeated")
+		var how: String = n[3] if n[3] else ("bite" if by is Dragon else "candy cane" if by is Boss else "defeated")
 		var parts := []
 		if by:
 			parts.append([Game.slot_name(by.info), Game.color_of(by.info).lightened(0.45)])
@@ -372,7 +372,28 @@ func _bar(r: Rect2, frac: float, col: Color) -> void:
 	_hud.draw_rect(Rect2(r.position, Vector2(r.size.x * clampf(frac, 0, 1), r.size.y)), col)
 
 
-## Santa's health across the top, and who needs help.
+## How tired its wings are, where it is when you cannot see it, and what to do in its claws.
+func _draw_dragon(d: Dragon, s: Vector2, w: float) -> void:
+	if d.high():
+		_bar(Rect2(s.x * 0.5 - w * 0.3, 42, w * 0.6, 8), d.wings, Color("8fd0ff"))
+	if d.prey == subject.id and subject == fighter:
+		_text(Vector2(s.x * 0.5, s.y * 0.68), "Press any buttons, fast, to break free!", int(minf(30, s.x * 0.036)), Color("ffe08a"))
+	var at := d.center()
+	var behind := _cam.is_position_behind(at)
+	var p := _cam.unproject_position(at)
+	if not behind and Rect2(Vector2.ZERO, s).grow(-20).has_point(p):
+		return
+	var way := (p - s * 0.5) * (-1.0 if behind else 1.0)
+	if way.length() < 1.0:
+		way = Vector2.UP
+	way = way.normalized()
+	var k := minf((s.x * 0.5 - 46.0) / maxf(absf(way.x), 0.001), (s.y * 0.5 - 90.0) / maxf(absf(way.y), 0.001))
+	var tip := s * 0.5 + way * k
+	var wide := way.orthogonal()
+	_hud.draw_colored_polygon([tip + way * 18.0, tip - way * 12.0 + wide * 15.0, tip - way * 12.0 - wide * 15.0], Color(1.0, 0.35, 0.2, 0.85))
+
+
+## The boss's health across the top, and who needs help.
 func _draw_boss(s: Vector2) -> void:
 	var boss := game_match.boss
 	if not boss:
@@ -380,6 +401,8 @@ func _draw_boss(s: Vector2) -> void:
 	var w := minf(s.x * 0.42, 620)
 	_bar(Rect2(s.x * 0.5 - w * 0.5, 22, w, 16), boss.hp / boss.max_hp, Color("ff3b20") if boss.angry else Color("c8342b"))
 	_hud.draw_line(Vector2(s.x * 0.5, 20), Vector2(s.x * 0.5, 40), Color(0, 0, 0, 0.6), 2.0) # gets angry here
+	if boss is Dragon and boss.state != Fighter.DEAD:
+		_draw_dragon(boss, s, w)
 	for f: Fighter in game_match.fighters.values():
 		if f == subject and f != fighter or not game_match.can_be_helped(f):
 			continue
@@ -535,8 +558,8 @@ func _draw_hud() -> void:
 		else:
 			_text(Vector2(24, 34), about[0], 20, Color("ff9ad5"), false)
 	elif Game.boss_fight and game_match.clock < Match.COUNTDOWN + 1.5:
-		_text(Vector2(s.x * 0.5, s.y * 0.2), "THE GIANT SANTA!", int(minf(70, s.x * 0.08)), Color("ff6a5a"))
-		_text(Vector2(s.x * 0.5, s.y * 0.2 + minf(38, s.x * 0.044)), "Fight him together. Jump over the rings, parry the candy cane!", int(minf(22, s.x * 0.027)), Color.WHITE)
+		_text(Vector2(s.x * 0.5, s.y * 0.2), "THE %s!" % String(Game.BOSSES[Game.boss_kind()][0]).to_upper(), int(minf(70, s.x * 0.08)), Color("ff6a5a"))
+		_text(Vector2(s.x * 0.5, s.y * 0.2 + minf(38, s.x * 0.044)), Game.BOSSES[Game.boss_kind()][1], int(minf(22, s.x * 0.027)), Color.WHITE)
 	if n > 0:
 		_text(Vector2(s.x * 0.5, s.y * 0.42), str(n), 110, Color("ffe08a"))
 	elif _msg_t > 0.0:

@@ -44,6 +44,8 @@ var max_hp := MAX_HP
 var girth := 0.0 # how much wider and taller than a normal fighter
 var extra := 0.0
 var help := 0.0 # fallen in a boss fight: 1 is back on your feet
+var carried := false # in the claws of the dragon
+var struggle := 0.0 # presses to get loose
 var absent := false # an elf who has not been called yet
 var stamina := 100.0
 var state := IDLE
@@ -209,6 +211,7 @@ func set_input(move: Vector2, yaw: float, pitch: float, held: int, presses: Pack
 			if i == Dev.BLOCK:
 				_guard_sharp = _guard_age > PARRY_REST
 				_guard_age = 0.0
+			struggle += 1.0
 			if i < Dev.SNEAK: # sneak and sprint are held, not queued
 				_queued = i
 				_queue_t = 0.3
@@ -222,6 +225,28 @@ func forward() -> Vector3:
 ## Yourself or somebody from your team: weapons pass them by.
 func is_friend(f: Fighter) -> bool:
 	return f == self or Game.same_side(info, f.info)
+
+
+## Where a blow from there meets this fighter. Only the dragon is long enough for that to matter.
+func spot(_from_where: Vector3) -> Vector3:
+	return global_position
+
+
+func aim_point(_from_where: Vector3) -> Vector3:
+	return center()
+
+
+## Grabbed, or let go again.
+func seize(on: bool) -> void:
+	carried = on
+	struggle = 0.0
+	velocity = Vector3.ZERO
+	_knock = Vector3.ZERO
+	grounded = false
+	aiming = aiming and not on
+	if state != DEAD:
+		_stun_len = 0.3
+		_go(STUN if on else IDLE)
 
 
 func center() -> Vector3:
@@ -249,6 +274,9 @@ func simulate(dt: float) -> void:
 	_was_pos = global_position
 	_was_yaw = rotation.y
 	state_t += dt
+	if carried: # the dragon moves us
+		stamina = minf(100.0, stamina + dt * 10.0)
+		return
 	_queue_t -= dt
 	_combo_t -= dt
 	if _queue_t <= 0.0 or not active:
@@ -475,15 +503,16 @@ func _steers() -> bool:
 func _closest(way: Vector3, spread: float, reach: float) -> Fighter:
 	var best: Fighter = null
 	for f: Fighter in match_ref.fighters.values():
-		var to := (f.global_position - global_position).slide(Vector3.UP)
-		if is_friend(f) or f.state == DEAD or f.concealed and to.length() > 1.5 or to.length() - f.girth > reach or f.global_position.y - global_position.y > 2.0 or global_position.y - f.global_position.y > (2.0 if grounded else 7.0) + f.extra:
+		var there := f.spot(global_position)
+		var to := (there - global_position).slide(Vector3.UP)
+		if is_friend(f) or f.state == DEAD or f.concealed and to.length() > 1.5 or to.length() - f.girth > reach or there.y - global_position.y > 2.0 or global_position.y - there.y > (2.0 if grounded else 7.0) + f.extra:
 			continue
-		if to.length() > 0.3 and rad_to_deg(way.angle_to(to)) > spread or _ray(center(), f.center(), WORLD):
+		if to.length() > 0.3 and rad_to_deg(way.angle_to(to)) > spread or _ray(center(), f.aim_point(global_position), WORLD):
 			continue
 		best = f
 		reach = to.length()
 	# pointing straight at a pole or wall with somebody next to it: you mean the pole
-	if best and rad_to_deg(way.angle_to((best.global_position - global_position).slide(Vector3.UP))) > 15.0:
+	if best and rad_to_deg(way.angle_to((best.spot(global_position) - global_position).slide(Vector3.UP))) > 15.0:
 		var ahead := _ray(center(), center() + way.normalized() * st.reach, WORLD)
 		if ahead and ahead.collider.has_meta("block"):
 			return null
@@ -506,8 +535,8 @@ func _take_aim(wish: Vector3, reach: float) -> void:
 
 func _aim() -> float:
 	if is_instance_valid(_target) and _target.state != DEAD:
-		var to := _target.global_position - global_position
-		if to.length() < st.reach + 4.0:
+		var to := _target.spot(global_position) - global_position
+		if to.length() < st.reach + 4.0 + _target.girth:
 			return _yaw_of(to)
 	if not _own_aim:
 		return in_yaw

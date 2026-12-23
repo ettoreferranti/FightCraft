@@ -75,6 +75,13 @@ func _press(b: int) -> void:
 
 func update(dt: float, fighters: Array) -> void:
 	var skill := skill()
+	if _f.carried: # struggle!
+		_think -= dt
+		if _think <= 0.0:
+			_think = randf_range(0.1, 0.3)
+			_press(Dev.JUMP)
+		_f.set_input(Vector2.ZERO, _f.in_yaw, 0.0, 0, _presses)
+		return
 	var foe: Fighter = null
 	var least := INF
 	for f in fighters:
@@ -108,12 +115,15 @@ func update(dt: float, fighters: Array) -> void:
 	var yaw := atan2(-to.x, -to.z)
 	if (skill.cunning > 0.9 and (not squad or not squad.prey) or _lair >= 0) and _ambush(foe, aware, to, flat, dt):
 		return
+	var sky: bool = foe is Dragon and foe.high() # out of reach: shoot, or wait for it to come down
 	# side weapon from afar, main weapon up close
 	_switch_wait -= dt
 	if not _f.side_st.is_empty() and _f.state == Fighter.IDLE and _switch_wait <= 0.0:
 		var covered: bool = squad != null and squad.covered(self)
-		var far := aware and flat > (5.5 if covered else 9.0) and flat < 25.0 and _sees(foe)
-		if (not _f.aiming and far and _f.ammo > 0) or (_f.aiming and flat < (3.5 if covered else 5.0)):
+		if sky:
+			covered = true
+		var far := aware and flat > (0.0 if sky else 5.5 if covered else 9.0) and flat < 25.0 and _sees(foe)
+		if (not _f.aiming and far and _f.ammo > 0) or (_f.aiming and not sky and flat < (3.5 if covered else 5.0)):
 			_press(Dev.SWITCH)
 			_switch_wait = 1.0
 	var ranged: bool = _f.st.ranged > 0.0
@@ -133,6 +143,13 @@ func update(dt: float, fighters: Array) -> void:
 		move = Vector2(0, -1) if flat > want else Vector2(_strafe * 0.6, 0.5 if flat < want * 0.6 else 0.0)
 	elif skill.react > 0.0 and aware and foe.whirling() and not ranged and flat < foe.whirl_reach() + 0.9: # out of the circle until they are out of breath
 		move = Vector2(_strafe * 0.5, 1.0)
+	var idle := sky and not ranged # spread out and keep an eye on it
+	if idle:
+		var place := Vector3.FORWARD.rotated(Vector3.UP, _f.id * 2.4) * 7.0 - _f.global_position * Vector3(1, 0, 1)
+		var there := place.normalized().rotated(Vector3.UP, -yaw)
+		move = Vector2(there.x, there.z) if place.length() > 1.5 else Vector2.ZERO
+	elif foe is Dragon and not sky and foe.act != Boss.DIZZY and flat < 6.0 and skill.defend > 0.3 and foe.forward().dot(-to.normalized()) > 0.5:
+		move = Vector2(1.0 if _f.id % 2 else -1.0, -0.3) # not in front of its mouth
 	# hurt: go for a healing flask if it is closer than the enemy
 	var flask := _nearest_flask()
 	var healing := false
@@ -153,8 +170,8 @@ func update(dt: float, fighters: Array) -> void:
 			_think = maxf(_think, 0.1)
 	var pitch := atan2(to.y, flat)
 	if ranged: # at the chest, a little higher for what the shot will drop (see Match.shoot and _move_arrows)
-		var fly := flat / float(_f.st.ranged)
-		pitch = atan2(to.y - 0.3 + 3.5 * Twists.gravity() * fly * fly - 0.6 * fly, flat)
+		var fly := Vector2(flat, to.y).length() / float(_f.st.ranged)
+		pitch = atan2(to.y + foe.center().y - foe.global_position.y - 1.1 - 0.3 + 3.5 * Twists.gravity() * fly * fly - 0.6 * fly, flat)
 	var post := squad.post(self) if squad and not healing and not helping and not ranged else Vector3.INF
 	var way := (post - _f.global_position).slide(Vector3.UP) if post != Vector3.INF else Vector3.ZERO
 	if way.length() > 0.4:
@@ -163,7 +180,7 @@ func update(dt: float, fighters: Array) -> void:
 		var step := way.normalized().rotated(Vector3.UP, -yaw)
 		move = Vector2(step.x, step.z)
 	# Walking into something: jump (which also climbs), then try going around it.
-	if flat > want and not helping and _f.state == Fighter.IDLE and _f.global_position.distance_to(_last_pos) < dt * 1.5:
+	if flat > want and not helping and move != Vector2.ZERO and _f.state == Fighter.IDLE and _f.global_position.distance_to(_last_pos) < dt * 1.5:
 		_stuck += dt
 	else:
 		_stuck = maxf(0.0, _stuck - dt)
@@ -176,11 +193,13 @@ func update(dt: float, fighters: Array) -> void:
 		_detour_side = [-1.0, 1.0].pick_random()
 	if _detour > 0.0:
 		move = Vector2(_detour_side, -0.35)
-	elif absf(to.y) > 1.7 and flat < want + 1.0: # right above or below: go around and find a way
+	elif absf(to.y) > 1.7 and flat < want + 1.0 and not sky: # right above or below: go around and find a way
 		_detour = randf_range(0.8, 1.8)
 		_detour_side = [-1.0, 1.0].pick_random()
 	var archer: bool = skill.cunning > 0.9 and foe.st.ranged > 0.0 and not ranged # no rest for them
-	if flat > (4.5 if archer else 8.0) and _f.stamina > (40.0 if archer else 70.0):
+	if idle:
+		_running = false
+	elif flat > (4.5 if archer else 8.0) and _f.stamina > (40.0 if archer else 70.0):
 		_running = true
 	elif flat < 4.0 or _f.stamina < 35.0:
 		_running = false

@@ -9,7 +9,7 @@ signal notice(text: String)
 const PORT := 24545
 const DISCOVERY_PORT := 24546
 const ASK_PORT := 24549 # hosts answer here
-const DISCOVERY_TAG := "FIGHTCRAFT16" # change it when old versions can no longer join
+const DISCOVERY_TAG := "FIGHTCRAFT17" # change it when old versions can no longer join
 const MAX_PLAYERS := 8 # in the big arena
 const SMALL_ARENA := 4 # how many fit into the small one
 const MAX_HERE := 4 # split-screen players on one computer
@@ -36,7 +36,8 @@ var mouse := 1
 var bot_level := 1 # of the computer fighter added last, see Bot.LEVELS; each has its own in its slot
 var slots: Array = [] # {id, peer, dev, bot, loadout, ready, wins, color, team, level, glory, why, name, nick}
 var teams := false # else everybody fights alone
-var boss_fight := false # or everybody together against the giant Santa
+var boss_fight := false # or everybody together against the giant Santa or the dragon
+var fixed_boss := "santa" # who it is, or "surprise"
 var big := false # the big arena
 var phase := "menu" # menu, lobby, craft, fight
 var round_no := 0
@@ -98,7 +99,7 @@ func slot_name(s: Dictionary) -> String:
 
 func plain_name(s: Dictionary) -> String:
 	if s.has("foe"):
-		return "Giant Santa" if s.foe == "santa" else "Elf"
+		return BOSSES[s.foe][0] if BOSSES.has(s.foe) else "Elf"
 	if s.bot:
 		return "Santa" if costume(s) == "santa" else s.nick
 	var n: String = COLOR_NAMES[color_no(s)]
@@ -137,7 +138,7 @@ func side_name(s: Dictionary) -> String:
 ## At Christmas the first computer fighter is Santa and the others are his elves.
 func costume(s: Dictionary) -> String:
 	if s.has("foe"):
-		return s.foe
+		return s.foe if s.foe != "dragon" else ""
 	if look != "christmas":
 		return ""
 	if not s.bot or boss_fight:
@@ -434,6 +435,25 @@ func set_teams(on: bool) -> void:
 	_push()
 
 
+const BOSSES := {
+	"santa": ["Giant Santa", "Fight him together. Jump over the rings, parry the candy cane!"],
+	"dragon": ["Dragon", "Hide from the fire. Shoot it down, then hit it hard!"],
+}
+
+
+func choose_boss(who: String) -> void:
+	fixed_boss = who
+	_save_settings()
+
+
+## Who everybody fights in this round.
+func boss_kind() -> String:
+	for s in slots:
+		if BOSSES.has(s.get("foe", "")):
+			return s.foe
+	return "santa"
+
+
 func set_boss_fight() -> void:
 	if is_host() and phase == "lobby":
 		teams = false
@@ -514,7 +534,10 @@ func add_bot() -> void:
 
 
 func _bot_gear() -> Dictionary:
-	var l: Dictionary = Gear.PRESETS.pick_random().duplicate()
+	var all := Gear.PRESETS
+	if boss_fight and fixed_boss != "santa": # something to shoot or throw at the dragon
+		all = all.filter(func(p): return p.ranged > 0)
+	var l: Dictionary = all.pick_random().duplicate()
 	l.look = Wardrobe.random()
 	return l
 
@@ -527,7 +550,7 @@ func begin() -> void:
 	if sides() < 2:
 		notice.emit("Everybody is in the same team! Press a team's name to change it.")
 		return
-	to_craft("")
+	to_craft("The dragon flies: take something to shoot or throw!" if boss_fight and fixed_boss != "santa" else "")
 
 
 func to_craft(message: String) -> void:
@@ -589,16 +612,19 @@ func start_fight() -> void:
 		s.hp = HEALTH[health][1]
 		s.lock = lock
 	if boss_fight:
-		_call_santa()
+		_call_boss()
 	info = ""
 	phase = "fight"
 	_push()
 
 
-## Santa and his elves have places like everybody else, but only while the fight lasts.
-func _call_santa() -> void:
+## The boss (and Santa's elves) have places like everybody else, but only while the fight lasts.
+func _call_boss() -> void:
 	var n := slots.size()
 	var foe := {"peer": 1, "dev": "bot", "bot": true, "ready": true, "wins": 0, "team": 9}
+	if (fixed_boss if fixed_boss != "surprise" else BOSSES.keys().pick_random()) == "dragon":
+		slots.append(foe.merged({"id": 900, "foe": "dragon", "hp": Dragon.life(n), "loadout": Gear.SANTA.merged({"armor": 0}, true), "color": 0, "level": 3}))
+		return
 	slots.append(foe.merged({"id": 900, "foe": "santa", "hp": Boss.health(n), "loadout": Gear.SANTA.merged({"armor": 0}, true), "color": 0, "level": 3}))
 	for i in Boss.elves(n):
 		var l: Dictionary = Gear.PRESETS[0].merged({"offhand": 0, "ranged": 0, "armor": 0}, true)
@@ -663,17 +689,18 @@ func finish_round(winner_id: int) -> void:
 	_share_glory(winner_id, match_node.beaten if match_node else {})
 	var message := "Nobody survived that round!"
 	var w := slot(winner_id)
+	var it := String(BOSSES[boss_kind()][0]).to_lower().replace("santa", "Santa")
 	slots = slots.filter(func(s): return not s.has("foe"))
 	if boss_fight and w.has("foe"):
-		message = "The giant Santa won. Try again!"
+		message = "The %s won. Try again!" % it
 		w = {}
 	if not w.is_empty():
 		for s in slots:
 			if same_side(s, w):
 				s.wins += 1
-		message = "%s won the round" % side_name(w) if not boss_fight else "You beat the giant Santa!"
+		message = "%s won the round" % side_name(w) if not boss_fight else "You beat the %s!" % it
 		if w.wins >= WINS_NEEDED:
-			message = "%s IS THE CHAMPION!  New match:" % side_name(w).to_upper() if not boss_fight else "CHAMPIONS! Santa was beaten %d times.  New match:" % WINS_NEEDED
+			message = "%s IS THE CHAMPION!  New match:" % side_name(w).to_upper() if not boss_fight else "CHAMPIONS! You won %d boss fights.  New match:" % WINS_NEEDED
 			for s in slots:
 				s.wins = 0
 	to_craft(message)
@@ -714,6 +741,9 @@ func load_settings() -> void:
 	bot_level = clampi(int(c.get_value("bots", "level", 1)), 0, Bot.LEVELS.size() - 1)
 	health = clampi(int(c.get_value("rules", "health", 1)), 0, HEALTH.size() - 1)
 	lock = clampi(int(c.get_value("rules", "lock", LOCK_OFF)), 0, LOCK.size() - 1)
+	fixed_boss = str(c.get_value("rules", "boss", "santa"))
+	if fixed_boss != "surprise" and not BOSSES.has(fixed_boss):
+		fixed_boss = "santa"
 	fixed_look = str(c.get_value("rules", "weather", ""))
 	if fixed_look not in Looks.ALL:
 		fixed_look = ""
@@ -734,6 +764,7 @@ func _save_settings() -> void:
 	c.set_value("bots", "level", bot_level)
 	c.set_value("rules", "health", health)
 	c.set_value("rules", "lock", lock)
+	c.set_value("rules", "boss", fixed_boss)
 	c.set_value("rules", "weather", fixed_look)
 	c.set_value("rules", "twist", fixed_twist)
 	c.set_value("twists", "bag", _twist_bag)

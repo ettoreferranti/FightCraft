@@ -30,8 +30,9 @@ extends Node
 ##   ambush         legendary computer fighters lie in wait; rustling leaves
 ##   names [dir=]   typing a name in the lobby, and names over the fighters (pictures need a window)
 ##   boss [dir=]    the giant Santa (pictures need a window)
-##   bosshost, bossjoin   the same fight over the network, one each in two games on this computer
-##   raid n=2 level=1 [fights=4]  computer fighters against the giant Santa: who wins, how fast
+##   dragon [part=air|grab|ground|end] [dir=]  the other boss (pictures need a window)
+##   bosshost, bossjoin [foe=dragon]   the same fight over the network, one each in two games on this computer
+##   raid n=2 level=1 [fights=4] [foe=dragon]  computer fighters against the giant Santa: who wins, how fast
 ##   twists [dir=]  silly rules for a round (pictures need a window). twist=... sets one for the other checks
 ##   wits           computer fighters keep out of spikes and fire, push others in, and parry (first= seed)
 ##   hazards dir=.. pictures of all of those (needs a window)
@@ -3831,7 +3832,7 @@ func _skate() -> void:
 
 
 ## A boss fight with these on the players' side.
-func _against_santa(gear: Array, bots := 0, level := 1) -> Match:
+func _against_santa(gear: Array, bots := 0, level := 1, boss := "santa") -> Match:
 	Game.leave()
 	await _steps(3)
 	Game.fixed_look = _args.get("weather", "sun")
@@ -3841,6 +3842,7 @@ func _against_santa(gear: Array, bots := 0, level := 1) -> Match:
 	for i in bots:
 		Game.add_bot()
 		Game.slots[-1].level = level
+	Game.fixed_boss = _args.get("foe", boss)
 	Game.set_boss_fight()
 	Game.begin()
 	for s in Game.slots.duplicate():
@@ -4038,12 +4040,309 @@ func _boss() -> void:
 	_check(not Game.boss_fight, "leaving forgets it")
 
 
+func _dragon() -> void:
+	var sword := {"handle": 0, "head": 0, "material": 2, "extra": 0, "offhand": 1, "armor": 0, "ranged": 2}
+	Game.fixed_seed = 7
+	var m := await _against_santa([sword, sword], 0, 1, "dragon")
+	_check(m.boss is Dragon and Game.slots.size() == 3 and m.boss.max_hp == Dragon.life(2), "two people and a dragon (%.0f health)" % m.boss.max_hp)
+	var d: Dragon = m.boss
+	var a: Fighter = m.fighters.values()[0]
+	var c: Fighter = m.fighters.values()[1]
+	var part_of: String = _args.get("part", "")
+	var pics := _args.has("dir")
+	var ready := func(where: Vector3, yaw: float, up: bool) -> void:
+		if d.prey >= 0:
+			d._drop_prey(false)
+		d.position = where + Vector3.UP * (Dragon.HIGH if up else 0.0)
+		d.rotation.y = deg_to_rad(yaw)
+		d._go(Fighter.IDLE)
+		d.act = Dragon.FLY if up else Boss.WALK
+		d._wait = 99.0
+		d._air_t = 0.0
+		d._ground_t = 99.0
+		d._torn = 0.0
+		d.wings = 1.0
+		d._foe = a
+		d._foe_t = 999.0
+		d.gifts.clear()
+		for z in m.arena.zones:
+			if z.kind == "fire":
+				z.kind = "ashes"
+		for f in [a, c]:
+			f.hp = 100.0
+			f.burning = 0.0
+			f._streak = 0
+			f._breather = 0.0
+			_press(f, -1)
+	# somewhere free: nothing but grass between two spots
+	for z in m.arena.zones.duplicate():
+		if z.kind in ["fire", "spikes"]:
+			m.arena.zones.erase(z)
+	for i in m.arena.blocks.size():
+		m.arena.break_block(i)
+	for x in m.arena.decks:
+		x.node.collision_layer = 0
+	for p in m.arena.props:
+		p.vanish()
+	var far := Vector3(-17, 0.05, 17)
+	_put(c, far, 0)
+	ready.call(Vector3(0, 0, -12), 90, true)
+	_put(a, Vector3(17, 0.05, 17), 0)
+	await _steps(120)
+	_check(d.high() and d.global_position.y > 7.0 and maxf(absf(d.global_position.x), absf(d.global_position.z)) < m.arena.half, "it circles above the arena")
+	if part_of in ["", "air"]:
+		# swooping: fire along a line, unless you leave it
+		for leave in [false, true]:
+			ready.call(Vector3(-15, 0, -14), -90, true)
+			_put(a, Vector3(0, 0.05, -14), 90)
+			await _steps(2)
+			d._line_up(Dragon.SWOOP)
+			_check(m.threat(a.global_position) != Vector3.INF, "it can be seen coming") if not leave else null
+			await _steps(60)
+			if pics and not leave:
+				await _shot("dragon_line")
+			if leave:
+				_put(a, a.global_position + Vector3(0, 0, 3.2), 90)
+			await _steps(74)
+			if pics and not leave:
+				await _shot("dragon_swoop")
+			await _steps(70)
+			_check((a.hp > 99.0) == leave, "fire from above: %s (%.0f left)" % ["next to it nothing happens" if leave else "hurts and burns", a.hp])
+		var hot := m.arena.zones.filter(func(z): return z.kind == "fire").size()
+		_check(hot >= 4, "and the ground burns (%d patches)" % hot)
+		await _steps(260)
+		_check(m.arena.zones.filter(func(z): return z.kind == "fire").is_empty() or pics, "for a while")
+		# a roof helps
+		var roof := StaticBody3D.new()
+		var shape := CollisionShape3D.new()
+		shape.shape = BoxShape3D.new()
+		shape.shape.size = Vector3(5, 0.2, 5)
+		roof.add_child(shape)
+		m.arena.add_child(roof)
+		roof.position = Vector3(0, 3, -14)
+		ready.call(Vector3(-15, 0, -14), -90, true)
+		_put(a, Vector3(0, 0.05, -14), 90)
+		await _steps(2)
+		d._line_up(Dragon.SWOOP)
+		await _steps(200)
+		_check(a.hp > 99.0, "under a roof you are safe (%.0f)" % a.hp)
+		roof.free()
+		await _steps(240)
+		# spitting
+		ready.call(Vector3(-10, 0, -10), -90, true)
+		_put(a, Vector3(4, 0.05, -12), 90)
+		d._begin(Dragon.SPIT)
+		await _steps(100)
+		if pics:
+			await _shot("dragon_spit")
+		await _steps(60)
+		_check(a.hp < 90.0 and d.gifts.is_empty(), "fireballs hurt whoever stays (%.0f left)" % a.hp)
+		await _steps(240)
+	if part_of in ["", "grab"]:
+		# grabbing
+		for how in ["struggle", "friend", "neither", "dodge"]:
+			ready.call(Vector3(-13, 0, -14), -90, true)
+			_put(a, Vector3(0, 0.05, -14), 90)
+			await _steps(2)
+			d._line_up(Dragon.SNATCH)
+			for i in 200:
+				await _steps(1)
+				if how == "dodge" and d._s > d._aim_s - 3.2:
+					_press(a, Dev.DODGE, Vector2(0, 1))
+				if a.carried or d.act != Dragon.SNATCH:
+					break
+			if how == "dodge":
+				_check(not a.carried and a.hp > 99.0, "rolling away in time: it grabs nothing")
+				continue
+			_check(a.carried and d.prey == a.id, "it grabs somebody")
+			await _steps(70)
+			_check(a.global_position.y > 2.5, "and carries them up (%.1f m)" % a.global_position.y)
+			if pics and how == "struggle":
+				await _shot("dragon_carry")
+			if how == "struggle":
+				for i in 13:
+					_press(a, Dev.JUMP)
+					await _steps(3)
+			elif how == "friend":
+				m.strike(c, d, 60.0, c.global_position, 0.0)
+				await _steps(2)
+			if how == "neither":
+				while a.carried:
+					await _steps(1)
+			d._wait = 99.0
+			if how != "neither":
+				_check(not a.carried and d.prey == -1, "free again: %s" % how)
+			await _steps(300)
+			_check(a.state != Fighter.DEAD and a.global_position.y < 3.5 and not a.carried and (a.hp < 75.0) == (how == "neither"), "back on the ground, %s (%.0f left)" % ["dropped hard" if how == "neither" else "unharmed", a.hp])
+	if part_of in ["", "ground"]:
+		# shooting it down
+		ready.call(Vector3(-8, 0, -14), -90, true)
+		_put(a, Vector3(5, 0.05, -14), 90)
+		d._line_up(Dragon.SWOOP) # hovers for a moment
+		await _steps(40)
+		var aim := d.body.head.global_position + Vector3.UP * 0.2 - (a.global_position + Vector3.UP * 1.4)
+		var before := d.hp
+		Game.event.rpc("arrow", [7777, a.id, a.global_position + Vector3.UP * 1.4, aim.normalized() * 60.0, 25.0, 6])
+		await _steps(25)
+		_check(d.hp < before - 20.0 and d.wings < 1.0, "an arrow finds its head (%.0f damage, wings %d%%)" % [before - d.hp, roundi(d.wings * 100)])
+		d._torn = 200.0
+		m.strike(a, d, 5.0, a.global_position, 0.0)
+		_check(d.act == Dragon.FALL, "with its wings torn it falls")
+		await _steps(30)
+		if pics:
+			await _shot("dragon_falls")
+		await _steps(40)
+		_check(d.act == Boss.DIZZY and d.global_position.y < 0.05 and d.collision_layer == Fighter.FIGHTERS, "and lies there, dizzy")
+		# hitting it with a sword: body, head
+		for part in ["side", "head"]:
+			ready.call(Vector3(0, 0, -12), 180, false)
+			await _steps(50)
+			var at := d.global_position + (Vector3(2.3, 0.05, 1.2) if part == "side" else (d.body.head.global_position - d.global_position) * Vector3(1, 0, 1) + Vector3(0, 0.05, 1.7))
+			_put(a, at, 90 if part == "side" else 0)
+			if pics:
+				await _shot("dragon_" + part)
+			before = d.hp
+			_press(a, Dev.LIGHT)
+			await _steps(40)
+			_check(d.hp < before - 5.0, "a sword reaches its %s (%.0f damage)" % [part, before - d.hp])
+		# the bite
+		for how in ["stand", "parry"]:
+			ready.call(Vector3(0, 0, -14), 180, false)
+			_put(a, Vector3(0, 0.05, -8.6), 0)
+			await _steps(30)
+			d._begin(Boss.SWING)
+			while d.act == Boss.SWING and d.state_t < d._wind(Boss.SWING) - 0.08:
+				await _steps(1)
+			if how == "parry":
+				_press(a, Dev.BLOCK, Vector2.ZERO, 1 << Dev.BLOCK)
+			await _steps(12)
+			if pics and how == "stand":
+				await _shot("dragon_bite")
+			_check(a.hp < 80.0 if how == "stand" else a.hp == 100.0 and d.act == Boss.DIZZY, "the bite %s (%.0f left)" % ["hurts" if how == "stand" else "can be parried, which makes it dizzy", a.hp])
+		# the tail
+		for jump in [false, true]:
+			ready.call(Vector3(0, 0, -8), 180, false)
+			_put(a, Vector3(0.5, 0.05, -12.6), 180)
+			await _steps(40)
+			d._begin(Dragon.TAIL)
+			var pressed := false
+			for i in 110:
+				if not pressed and d.wave_near(a):
+					pressed = true
+					if jump:
+						_press(a, Dev.JUMP)
+					if pics and jump:
+						await _steps(4)
+						await _shot("dragon_tail")
+				await _steps(1)
+			_check(pressed and (a.hp == 100.0) == jump, "the tail: %s (%.0f left)" % ["jumped over" if jump else "sweeps whoever stands there away", a.hp])
+		# breathing fire: in front of it, behind it
+		for behind in [false, true]:
+			ready.call(Vector3(0, 0, -12), 180, false)
+			_put(a, Vector3(0, 0.05, -17.0 if behind else -5.0), 0)
+			await _steps(20)
+			var turn := d.rotation.y
+			d._begin(Dragon.BREATH)
+			for i in 130:
+				if behind:
+					d.rotation.y = turn
+				await _steps(1)
+				if pics and i == 115 and not behind:
+					await _shot("dragon_breath")
+			_check((a.hp > 99.0) == behind, "breathing fire: %s (%.0f left)" % ["safe behind it" if behind else "burns whoever is in front", a.hp])
+			await _steps(240)
+		# taking off
+		ready.call(Vector3(0, 0, -12), 180, false)
+		_put(a, Vector3(3, 0.05, -10), 0)
+		a.ammo = 0
+		a.stamina = 100.0
+		d._ground_t = 0.0
+		await _steps(120)
+		_check(d.high() and d.global_position.y > 7.0 and a.ammo == 6 and a.global_position.distance_to(Vector3(3, 0, -10)) > 1.0, "it takes off, blows people away and leaves them new arrows")
+		d._air_t = 99.0
+		d._wait = 99.0
+		await _steps(130)
+		_check(not d.high() and d.act != Boss.DIZZY, "after a while it lands by itself")
+	if part_of in ["", "end"]:
+		# bushes and ice
+		ready.call(Vector3(0, 0, -12), 180, false)
+		if m.arena.covers:
+			var bush: Vector3 = m.arena.covers[0].zone.frame.origin
+			d._ignite(bush, 5.0)
+			await _steps(3)
+			_check(m.arena.cover_at(bush) == -1, "a bush burns down: nobody hides there any more")
+		# half its health, the end
+		d.hp = d.max_hp * 0.5 + 1.0
+		m.strike(a, d, 10.0, a.global_position, 0.0)
+		_check(d.angry, "furious at half its health")
+		c.die()
+		ready.call(Vector3(0, 0, -8), 90, true)
+		d.hp = 1.0
+		m.strike(a, d, 10.0, a.global_position, 0.0)
+		await _steps(80)
+		_check(m.over and d.state == Fighter.DEAD and d.global_position.y < 0.05, "beaten in the air, it falls down")
+		if pics:
+			_put(a, d.global_position + Vector3(4, 0.05, 6), 0)
+			await _steps(20)
+			await _shot("dragon_dead")
+		await _steps(260)
+		_check(Game.phase == "craft" and Game.slots.size() == 2 and Game.slots.all(func(x): return x.wins == 1 and x.glory > 0), "both win (%s)" % Game.info)
+		Game.fixed_look = "ice"
+		for x in Game.slots.duplicate():
+			Game._req_loadout(x.id, x.loadout, true)
+		await _steps(3)
+		m = Game.match_node
+		d = m.boss
+		d._wait = 99.0
+		m.clock = 10.0
+		var at := Vector3(m.arena.half - 4.0, 0.0, 0.0)
+		for z in 20:
+			if m.arena.on_ice(at):
+				break
+			at.z += 0.5
+		d._patch(at, 0.5)
+		await _steps(60)
+		_check(not m.arena.on_ice(at) and m.arena.zones[-1].kind == "wet", "its fire melts the ice")
+		for f: Fighter in m.fighters.values().slice(0, 2):
+			f.die()
+		await _steps(260)
+		_check(Game.phase == "craft" and "dragon won" in Game.info, "all fallen: it wins (%s)" % Game.info)
+		Game.leave()
+		Game.start_local()
+		Game._req_add("test", sword)
+		var main: Node = get_tree().current_scene
+		Game.fixed_boss = "santa"
+		Game.set_boss_fight()
+		await _steps(2)
+		var names := []
+		for i in 3:
+			main._press_boss()
+			names.append(main._rules.boss.text.get_slice("\n", 1))
+			if pics:
+				await _wait(1.5)
+				await _shot("dragon_lobby%d" % i)
+		_check(names == ["Dragon", "Surprise", "Giant Santa"], "the card in the lobby goes through them %s" % [names])
+		Game.choose_boss("dragon")
+		Game.fixed_boss = "santa"
+		Game.load_settings()
+		_check(Game.fixed_boss == "dragon", "and it is remembered")
+		var body := DragonBody.new()
+		add_child(body)
+		var from := Time.get_ticks_usec()
+		for i in 600:
+			body.pose(0.016)
+		print("  note  moving its body takes %.2f ms per picture" % ((Time.get_ticks_usec() - from) / 600000.0))
+		body.free()
+	Game.leave()
+
+
 func _bosshost() -> void:
 	_check(Game.start_host() == "", "hosting")
 	Game.add_player("host_dev")
 	while Game.slots.size() < 2:
 		await get_tree().process_frame
 	await _wait(0.5)
+	Game.fixed_boss = _args.get("foe", "santa")
 	Game.set_boss_fight()
 	Game.begin()
 	Game.send_loadout(Game.my_slots()[0].id, Gear.PRESETS[0], true)
@@ -4055,8 +4354,22 @@ func _bosshost() -> void:
 	await _wait(3.6)
 	other.hp = 5000.0 # they stay up until it is their turn to fall
 	me.hp = 5000.0
-	m.boss._begin(Boss.THROW)
-	await _wait(3.0)
+	if m.boss is Dragon:
+		var d: Dragon = m.boss
+		d._foe = other
+		d._foe_t = 99.0
+		for act in [Dragon.SWOOP, Dragon.SNATCH]:
+			d._go(Fighter.IDLE)
+			d.position = Vector3(-14, Dragon.HIGH, -14)
+			_put(other, Vector3(0, 0.05, -14), 90)
+			d._line_up(act)
+			await _wait(3.6)
+		_check(other.carried or other.hp < 4990.0, "it had the other one")
+		d._fall(true)
+		await _wait(1.5)
+	else:
+		m.boss._begin(Boss.THROW)
+		await _wait(3.0)
 	m.boss.hp = m.boss.max_hp * 0.5 + 1.0
 	m.strike(me, m.boss, 10.0, me.global_position, 1.0)
 	await _wait(1.0)
@@ -4095,6 +4408,13 @@ func _bossjoin() -> void:
 		if is_instance_valid(m.boss):
 			var b := m.boss
 			seen[b.act] = true
+			if b is Dragon:
+				if b.prey == me.id and me.global_position.y > 2.0:
+					seen.carried = true
+				if m.arena.zones.any(func(z): return z.kind == "fire" and is_equal_approx(z.half.x, Dragon.PATCH)):
+					seen.fire = true
+				if b.angry:
+					seen.elves = true
 			if b.shown_speed > 1.0:
 				seen.walks = true
 			if b.angry and m.fighters.values().filter(func(f): return f.info.get("foe", "") == "elf" and f.visible and f.state != Fighter.DEAD).size() >= 2:
@@ -4107,6 +4427,10 @@ func _bossjoin() -> void:
 			if fell and me.state != Fighter.DEAD:
 				seen.up = true
 		await get_tree().process_frame
+	if _args.get("foe", "") == "dragon":
+		_check([Dragon.SWOOP, Dragon.SNATCH, Dragon.FALL, Boss.DIZZY, "fire", "carried"].all(func(k): return seen.has(k)), "the other computer sees it swoop, burn the ground, carry them off and crash %s" % seen)
+		seen[Boss.THROW] = true
+		seen.walks = true
 	_check(seen.has(Boss.THROW) and ["walks", "elves", "hurt", "beaten", "up"].all(func(k): return seen.has(k)), "the other computer sees him walk, throw, get angry, call elves, fall, and itself helped up %s" % seen)
 	_check(Game.phase == "craft" and Game.slots.size() == 2 and Game.slots[1].wins == 1, "and the result")
 
