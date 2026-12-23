@@ -25,7 +25,10 @@ var settings_path := "user://settings.cfg"
 # settings of this computer only
 const SOUND := [["off", -80.0], ["quiet", -14.0], ["normal", 0.0]]
 const MOUSE := [["slow", 0.6], ["normal", 1.0], ["fast", 1.6], ["very fast", 2.4]]
+enum { LOCK_OFF, LOCK_CLOSE, LOCK_ON }
+const LOCK := [["off", "keep your eyes open"], ["close only", "up to 6 m, no bows"], ["on", "up to 25 m"]]
 const HEALTH := [["low", 100.0], ["normal", 125.0], ["high", 160.0], ["very high", 200.0]]
+var lock := LOCK_OFF # may people lock on to an enemy? The host decides
 var health := 1 # of everybody at the start of a round, the host decides
 var blood := true
 var sound := 2
@@ -584,6 +587,7 @@ func start_fight() -> void:
 			s.loadout = Twists.hammer(s.loadout)
 	for s in slots:
 		s.hp = HEALTH[health][1]
+		s.lock = lock
 	if boss_fight:
 		_call_santa()
 	info = ""
@@ -708,6 +712,7 @@ func load_settings() -> void:
 	mouse = clampi(int(c.get_value("input", "mouse", 1)), 0, MOUSE.size() - 1)
 	bot_level = clampi(int(c.get_value("bots", "level", 1)), 0, Bot.LEVELS.size() - 1)
 	health = clampi(int(c.get_value("rules", "health", 1)), 0, HEALTH.size() - 1)
+	lock = clampi(int(c.get_value("rules", "lock", LOCK_OFF)), 0, LOCK.size() - 1)
 	fixed_look = str(c.get_value("rules", "weather", ""))
 	if fixed_look not in Looks.ALL:
 		fixed_look = ""
@@ -727,6 +732,7 @@ func _save_settings() -> void:
 	c.set_value("input", "mouse", mouse)
 	c.set_value("bots", "level", bot_level)
 	c.set_value("rules", "health", health)
+	c.set_value("rules", "lock", lock)
 	c.set_value("rules", "weather", fixed_look)
 	c.set_value("rules", "twist", fixed_twist)
 	c.set_value("twists", "bag", _twist_bag)
@@ -767,6 +773,12 @@ func set_bot_level(level: int) -> void:
 ## From the next round on.
 func set_health(amount: int) -> void:
 	health = amount
+	_save_settings()
+
+
+## From the next round on.
+func set_lock(kind: int) -> void:
+	lock = kind
 	_save_settings()
 
 

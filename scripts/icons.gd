@@ -540,6 +540,19 @@ func _thing(stage: Node3D, what: String) -> void:
 			for side in [-1, 1]:
 				Gear.add(stage, Gear.ball(0.17 * k), Vector3(0.125 * side, 0.12, 0) * k, red)
 			Gear.add(stage, Gear.cyl(0.262, 0.0, 0.4, 24), Vector3(0, -0.14, 0) * k, red).scale = Vector3(k, k, k * 0.6)
+		"lock0": _none(stage)
+		"lock1", "lock2": # a ring around somebody, near or far
+			var ring := TorusMesh.new()
+			ring.inner_radius = 0.27
+			ring.outer_radius = 0.32
+			Gear.add(stage, ring, Vector3.ZERO, gold, Vector3(90, 0, 0))
+			for i in 4:
+				var a := i * PI * 0.5
+				Gear.add(stage, Gear.box(0.04, 0.16, 0.04), Vector3(sin(a), cos(a), 0) * 0.34, gold, Vector3(0, 0, -rad_to_deg(a)))
+			var k := 1.0 if what == "lock1" else 0.55
+			var red := Gear.mat(Color("d8303a"))
+			Gear.add(stage, Gear.ball(0.085 * k), Vector3(0, 0.1, 0) * k, red)
+			Gear.add(stage, Gear.cyl(0.07 * k, 0.13 * k, 0.2 * k, 16), Vector3(0, -0.08, 0) * k, red)
 		"blood0": _none(stage)
 		"blood1":
 			var red := Gear.mat(Color("b3121a"))

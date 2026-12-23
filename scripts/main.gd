@@ -256,16 +256,19 @@ func _back_to_menu() -> void:
 
 func _fill_settings(v: VBoxContainer, back: Callable) -> void:
 	_back = back
+	var small := Vector2(108, 98) # five rows have to fit
 	var names := func(list: Array, icon: String) -> Array:
 		return range(list.size()).map(func(i): return {"icon": Icons.of(icon + str(i)), "name": String(list[i]).capitalize()})
 	var first := _pick_row(v, "Sound", names.call(Game.SOUND.map(func(x): return x[0]), "sound"), Game.sound, func(i):
 		Game.set_sound(i)
-		Sfx.play("clang"))
-	_pick_row(v, "Mouse speed", names.call(Game.MOUSE.map(func(x): return x[0]), "mouse"), Game.mouse, Game.set_mouse)
+		Sfx.play("clang"), small)
+	_pick_row(v, "Mouse speed", names.call(Game.MOUSE.map(func(x): return x[0]), "mouse"), Game.mouse, Game.set_mouse, small)
 	var hearts := range(Game.HEALTH.size()).map(func(i): return {"icon": Icons.of("health%d" % i), "name": String(Game.HEALTH[i][0]).capitalize(), "note": "%d points" % Game.HEALTH[i][1]})
-	_pick_row(v, "Health", hearts, Game.health, Game.set_health)
-	_pick_row(v, "Blood", names.call(["off", "on"], "blood"), int(Game.blood), func(i): Game.set_blood(i == 1))
-	v.add_child(_centred(Ui.card("Back", "return", back, Vector2(130, 130))))
+	_pick_row(v, "Health", hearts, Game.health, Game.set_health, small)
+	var locks := range(Game.LOCK.size()).map(func(i): return {"icon": Icons.of("lock%d" % i), "name": String(Game.LOCK[i][0]).capitalize(), "note": Game.LOCK[i][1]})
+	_pick_row(v, "Lock on", locks, Game.lock, Game.set_lock, Vector2(150, 98))
+	_pick_row(v, "Blood", names.call(["off", "on"], "blood"), int(Game.blood), func(i): Game.set_blood(i == 1), small)
+	v.add_child(_centred(Ui.card("Back", "return", back, Vector2(120, 98))))
 	first.grab_focus()
 
 
