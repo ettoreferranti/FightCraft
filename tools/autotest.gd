@@ -26,6 +26,7 @@ extends Node
 ##   seek [level=]  how long computer fighters look for somebody hidden
 ##   lurk n=2       how often legendary ones hide in real fights
 ##   cloth [dir=]   capes and tabards while running, dodging and lying down; what they cost
+##   lock           what the lock on setting allows
 ##   ambush         legendary computer fighters lie in wait; rustling leaves
 ##   names [dir=]   typing a name in the lobby, and names over the fighters (pictures need a window)
 ##   boss [dir=]    the giant Santa (pictures need a window)
@@ -677,10 +678,10 @@ func _keys() -> void:
 	_button("Settings").pressed.emit()
 	await _steps(3)
 	var rows := get_tree().root.find_children("*", "Strip", true, false)
-	_check(rows.size() == 3 and rows[0].at == 2 and rows[1].at == 1 and rows[2].at == 1, "settings show the current choices")
+	_check(rows.size() == 5 and rows[0].at == 2 and rows[1].at == 1 and rows[4].at == 1, "settings show the current choices")
 	rows[0].step(-1)
 	rows[1].step(1)
-	rows[2].step(-1)
+	rows[4].step(-1)
 	_check(Game.sound == 1 and Game.mouse == 2 and not Game.blood, "choosing changes them")
 	Game.sound = 2
 	Game.mouse = 1
@@ -2241,6 +2242,52 @@ func _cloth() -> void:
 	print("  note  cloth of eight fighters: %.2f ms per picture" % ((Time.get_ticks_usec() - from) / 100000.0))
 
 
+func _lock() -> void:
+	var was := Game.lock
+	for kind in 3:
+		Game.set_lock(kind)
+		Game.lock = 0
+		Game.load_settings()
+		_check(Game.lock == kind, "%s: remembered" % Game.LOCK[kind][0])
+		var fs := await _round(Gear.PRESETS[0].merged({"ranged": 1}, true), Gear.PRESETS[0], "sun")
+		var v: PlayerView = Game.match_node.views[0]
+		_check(fs[0].info.lock == kind, "the round follows the host")
+		v.dev = "kbm"
+		v.set_physics_process(true)
+		var tries := []
+		for far in [4.0, 12.0]:
+			v._lock = null
+			_put(fs[0], Vector3(15, 0.05, 6), 0)
+			_put(fs[1], Vector3(15, 0.05, 6.0 - far), 0)
+			await _steps(3)
+			_key(KEY_Q, true)
+			await _steps(3)
+			_key(KEY_Q, false)
+			await _steps(3)
+			tries.append(v._lock == fs[1])
+		_check(tries == [[false, false], [true, false], [true, true]][kind], "%s: near and far %s" % [Game.LOCK[kind][0], tries])
+		if kind == Game.LOCK_CLOSE:
+			_put(fs[1], Vector3(15, 0.05, 2), 0)
+			await _steps(3)
+			v._lock = fs[1]
+			await _steps(5)
+			_check(v._lock == fs[1], "stays on somebody close")
+			_put(fs[1], Vector3(15, 0.05, -3), 0)
+			await _steps(3)
+			_check(v._lock == null, "lets go when they get away")
+			_put(fs[1], Vector3(15, 0.05, 2), 0)
+			fs[0].equip(true)
+			v._lock = fs[1]
+			await _steps(3)
+			_check(v._lock == null and fs[0].aiming, "and when you take out the bow")
+		v.dev = "keys"
+		_put(fs[0], Vector3(15, 0.05, 6), 0)
+		_put(fs[1], Vector3(15, 0.05, -4), 0)
+		await _steps(5)
+		_check(v._lock == fs[1], "arrow keys: always")
+	Game.set_lock(was)
+
+
 func _name_field(at: int) -> LineEdit:
 	return get_parent()._players.get_child(at).find_children("*", "LineEdit", true, false)[0]
 
@@ -3680,6 +3727,10 @@ func _padmenu() -> void:
 	await _pad_press(JOY_BUTTON_DPAD_RIGHT)
 	_check(Game.health == 1, "below it the health")
 	await _pad_press(JOY_BUTTON_DPAD_DOWN)
+	await _pad_press(JOY_BUTTON_DPAD_RIGHT)
+	_check(Game.lock == Game.LOCK_CLOSE, "then locking on")
+	Game.lock = Game.LOCK_OFF
+	await _pad_press(JOY_BUTTON_DPAD_DOWN)
 	await _pad_press(JOY_BUTTON_DPAD_DOWN)
 	_check(focus.call() == "Back", "down again twice is Back")
 	await _pad_press(JOY_BUTTON_A)
@@ -3790,6 +3841,8 @@ func _menus() -> void:
 	main._settings_page()
 	await _wait(0.6)
 	await _shot("settings")
+	var low := _button("Back").get_global_rect().end.y
+	_check(low <= get_viewport().get_visible_rect().size.y - 8.0, "all settings fit on the screen (%.0f of %.0f)" % [low, get_viewport().get_visible_rect().size.y])
 	main._back_to_menu()
 	main._join_page()
 	Game.found_hosts["192.168.1.23"] = Time.get_ticks_msec()
@@ -3842,7 +3895,7 @@ func _menus() -> void:
 		keys.append("weather:" + l)
 	for t in Twists.all_choices():
 		keys.append("twist:" + t)
-	keys.append_array(["alone", "teams", "small_arena", "big_arena", "fight", "host", "join", "road", "settings", "quit", "return", "dice", "dev_kbm", "dev_keys", "dev_pad", "sound0", "sound1", "sound2", "mouse2", "blood0", "blood1"])
+	keys.append_array(["alone", "teams", "small_arena", "big_arena", "fight", "host", "join", "road", "settings", "quit", "return", "dice", "dev_kbm", "dev_keys", "dev_pad", "lock0", "lock1", "lock2", "sound0", "sound1", "sound2", "mouse2", "blood0", "blood1"])
 	for k in keys:
 		Icons.of(k)
 	while Icons.waiting():

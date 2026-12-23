@@ -20,6 +20,7 @@ var _held := 0
 var _lock: Fighter = null
 var _lock_lost := 0.0
 var _lock_was := false
+var _lock_hint := 0.0
 var _shake := 0.0
 var _msg := ""
 var _msg_t := 0.0
@@ -99,6 +100,14 @@ func _sees(f: Fighter) -> bool:
 	return fighter._ray(fighter.center() + Vector3.UP * 0.4, f.center() + Vector3.UP * 0.4, Fighter.WORLD).is_empty()
 
 
+## From how far this player may lock on: the host decides that for everybody.
+func _lock_reach() -> float:
+	match int(fighter.info.get("lock", Game.LOCK_ON)):
+		Game.LOCK_OFF: return 0.0
+		Game.LOCK_CLOSE: return 0.0 if fighter.st.ranged > 0.0 else 6.0
+	return 25.0
+
+
 func _nearest(limit: float) -> Fighter:
 	var best: Fighter = null
 	for f: Fighter in game_match.fighters.values():
@@ -137,11 +146,20 @@ func _physics_process(dt: float) -> void:
 	_held = held
 	var pressed := Dev.lock_pressed(dev)
 	if pressed and not _lock_was and fighter.state != Fighter.DEAD:
-		_lock = null if _lock else _nearest(25.0)
+		var most := _lock_reach()
+		if _lock:
+			_lock = null
+		elif most > 0.0:
+			_lock = _nearest(most)
+		else:
+			_lock_hint = 2.0
 	_lock_was = pressed
 	if dev == "keys" and not _lock and fighter.state != Fighter.DEAD: # no way to look around, so help out
 		_lock = _nearest(16.0)
 		yaw -= move.x * dt * 2.0
+	_lock_hint -= dt
+	if _lock and dev != "keys" and _lock_reach() < 25.0 and (_lock_reach() == 0.0 or _lock.global_position.distance_to(fighter.global_position) > 7.5):
+		_lock = null
 	if _lock:
 		var to := _lock.global_position - fighter.global_position
 		var lost := not _sees(_lock) or _lock.concealed or (_lock.sneaking and to.length() > 9.0)
@@ -387,6 +405,8 @@ func _draw_hud() -> void:
 		var next: String = {"kbm": "Left click", "keys": ","}.get(dev, "X")
 		_text(Vector2(s.x * 0.5, 40 + down), "Watching " + Game.slot_name(subject.info), 26, Game.color_of(subject.info).lightened(0.45))
 		_text(Vector2(s.x * 0.5, 66 + down), "%s: next player" % next, 16, Color(1, 1, 1, 0.8))
+	if _lock_hint > 0.0 and subject == fighter:
+		_text(Vector2(s.x * 0.5, s.y * 0.68), "Locking on is off" if fighter.info.get("lock", 0) == Game.LOCK_OFF else "Not with a bow or knives", 18, Color(1, 1, 1, 0.85))
 	if subject.concealed:
 		_text(Vector2(s.x * 0.5, s.y * 0.8), "HIDDEN", int(minf(30, s.x * 0.04)), Color("9be07a"))
 		_text(Vector2(s.x * 0.5, s.y * 0.8 + 24), "Surprise attack ready!" if subject.poised else "...", 17, Color.WHITE)

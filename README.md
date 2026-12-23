@@ -50,7 +50,7 @@ At most four people can share one computer.
 | Dodge / slide | Left Shift | Right Shift | RT |
 | Shove | E | M | RB |
 | Side weapon (switch) | Mouse wheel | J | D-pad up |
-| Lock on | Q | L | Press right stick |
+| Lock on (if allowed) | Q | always on | Press right stick |
 | Pause | Esc | Esc | Start |
 
 On an iPad, use a keyboard (with or without a mouse) or a controller. There are no touch
@@ -141,6 +141,10 @@ Every round earns glory: 10 for fighting, 15 for each enemy you defeat, 20 for w
 for becoming champion. It never goes down, and unlocks 56 weapons, hats, skins, clothes and wings along
 the road (see "Road to Glory" in the menu). Locked things can be tried on at the workbench, but not
 taken into a fight. In the menu, grey mannequins show each reward; a padlock means still locked. Each computer has its own glory, shared by everybody who plays on it.
+
+**Lock on:** *Settings* decides whether people may lock on to an enemy, so that the view follows them. Normally it
+is *Off*. *Close only* works up to 6 m and not with bows and knives, *On* up to 25 m. The host's choice counts for
+everybody, from the next round on. Whoever plays with the arrow keys always locks on, as they cannot look around.
 
 **Health:** *Settings* has four amounts (normal is 125 points). The host's choice counts for everybody, from the next
 round on. All settings are remembered, also the weather and twist chosen in the lobby.
