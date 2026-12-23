@@ -75,7 +75,7 @@ menu shows the number and can keep the arena for the next round.
 **Weather** in the lobby or pause menu: sun, sunrise, rain, snow, fog, Japanese garden or
 Christmas, or a surprise each round. It changes the fight:
 
-- **Snow and Christmas:** frozen lakes, where everybody skates. On ice it is hard to get going and harder to stop, a dodge
+- **Snow and Christmas:** frozen lakes, where everybody skates. On ice it is hard to get going and harder to stop, you turn in wide curves and brake sideways before going back, a dodge
   glides, and shoves (and crates) go much further.
 - **Rain:** the fires are out, but lightning strikes. A ring on the ground shows where: get out of it,
   or under a roof. It goes for people in chainmail and plate twice as often.

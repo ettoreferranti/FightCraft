@@ -15,6 +15,8 @@ const TALL := 1.8
 const CROUCHED := 1.3
 const SPRINT_COST := 20.0 # stamina per second
 const JUMP_COST := 10.0
+const EDGE := 6.2 # how hard skates bite in a turn, in m/s per second
+const SHARP := 1.95 # turning further than this on ice means braking
 const SURPRISE := 1.5 # seconds after leaving a bush
 const PARRY := 0.2 # a guard raised this shortly before a blow turns it back
 const PARRY_REST := 0.45 # hammering the button does not help
@@ -48,6 +50,8 @@ var active := false # false during the countdown
 var sneaking := false
 var concealed := false # in a bush, where enemies see nothing of you
 var poised := false # hidden long enough for a surprise attack
+var _spray_wait := 0.0
+var _scraped := false
 var _hidden_t := 0.0
 var _rustle_in := 0.0 # seconds until the leaves give a hint
 var _surprise := 0.0 # seconds left for it
@@ -234,7 +238,10 @@ func simulate(dt: float) -> void:
 		IDLE:
 			target = wish * st.speed * (0.45 if sneaking else (1.55 if sprinting else 1.0))
 			if wish.length() > 0.1:
-				_turn(_yaw_of(wish), dt * 18.0)
+				if grounded and arena.on_ice(global_position):
+					_turn(_skate_yaw(wish), dt * 9.0)
+				else:
+					_turn(_yaw_of(wish), dt * 18.0)
 			_free_actions(wish)
 		BLOCK:
 			target = wish * st.speed * (0.3 if sneaking else 0.45)
@@ -281,8 +288,11 @@ func simulate(dt: float) -> void:
 		accel = 3.0 if state == STUN else (6.5 if wish.length() > 0.1 else 3.0)
 	elif grounded and arena.in_water(global_position):
 		target *= 0.6
-	velocity.x = move_toward(velocity.x, target.x + _knock.x, accel * dt)
-	velocity.z = move_toward(velocity.z, target.z + _knock.z, accel * dt)
+	if icy and state in [IDLE, BLOCK] and wish.length() > 0.1 and _knock.length() < 0.5:
+		_steer(target, dt)
+	else:
+		velocity.x = move_toward(velocity.x, target.x + _knock.x, accel * dt)
+		velocity.z = move_toward(velocity.z, target.z + _knock.z, accel * dt)
 	_knock *= exp(-(4.0 if icy or Game.twist == "moon" else 9.0) * dt)
 	var on_ladder := false
 	if state in [IDLE, BLOCK] and wish.length() > 0.3:
@@ -376,6 +386,35 @@ func _gait(dt: float) -> void:
 		if stamina <= 0.0:
 			_winded = true
 			sprinting = false
+
+
+## Skating: the way you glide bends round in an arc, wider the faster you go.
+## Straight back again means braking first.
+func _steer(target: Vector3, dt: float) -> void:
+	var flat := velocity.slide(Vector3.UP)
+	var speed := flat.length()
+	if speed < 1.0:
+		flat = flat.move_toward(target, 6.5 * dt)
+	else:
+		var off := flat.signed_angle_to(target, Vector3.UP)
+		if absf(off) > SHARP:
+			flat = flat.move_toward(Vector3.ZERO, 6.0 * dt)
+		else:
+			var want := target.length() * lerpf(1.0, 0.6, absf(off) / SHARP) # a tight turn costs speed
+			speed = move_toward(speed, want, (6.0 if want > speed else 4.0) * dt)
+			flat = flat.normalized().rotated(Vector3.UP, clampf(off, -EDGE / speed * dt, EDGE / speed * dt)) * speed
+	velocity.x = flat.x
+	velocity.z = flat.z
+
+
+## Skaters look where they glide, and a little into the turn. To brake they turn sideways.
+func _skate_yaw(wish: Vector3) -> float:
+	var flat := velocity.slide(Vector3.UP)
+	if flat.length() < 1.5:
+		return _yaw_of(wish)
+	var off := flat.signed_angle_to(wish, Vector3.UP)
+	var most := 1.4 if absf(off) > SHARP else 0.5
+	return _yaw_of(flat) + clampf(off, -most, most)
 
 
 func _turn(yaw: float, w: float) -> void:
@@ -946,6 +985,15 @@ func _show_layers() -> void:
 func _pose(dt: float) -> void:
 	rig.on_ice = grounded and arena.on_ice(global_position)
 	rig.pose(state, state_t, heavy, shown_speed, grounded, in_pitch, dt, dir, slide, sneaking)
+	_spray_wait -= dt
+	if _spray_wait <= 0.0 and grounded and rig.on_ice and not concealed and rig.scraping():
+		_spray_wait = 0.09
+		arena.burst(shown_position() + Vector3.UP * 0.06, Gear.mat(Color("f4f9ff")), 12, 0.06, 3.0, rig._lean.normalized() + Vector3.UP * 0.7, 40.0)
+		if not _scraped:
+			Sfx.play("skate", -9.0)
+		_scraped = true
+	elif _spray_wait < -0.3:
+		_scraped = false
 
 
 ## Others hear you run up to them, unless you sneak.

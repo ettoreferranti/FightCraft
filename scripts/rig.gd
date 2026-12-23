@@ -94,6 +94,7 @@ var _running := 0.0
 const SKATE := [[0.0, 12.0, 0.0, 0.0], [0.45, 4.0, 7.0, 0.0], [0.74, -20.0, 36.0, 0.0], [0.88, -26.0, 20.0, 1.0], [1.0, 12.0, 0.0, 0.0]]
 var on_ice := false # set by the fighter
 var _skating := 0.0
+var _bend_in := 0.0 # leaning into a turn
 var _pushing := 0.0 # else just coasting on both feet
 var _pace := 0.0
 var _hips := 0.0 # height of the hips while running
@@ -460,6 +461,12 @@ func flash(col: Color) -> void:
 	_cover()
 
 
+## Sliding sideways on the ice, so hard that it sprays.
+func scraping() -> bool:
+	var local := global_basis.inverse() * _lean
+	return _skating > 0.5 and absf(local.x) > 2.2 and absf(local.x) > absf(local.z) * 1.2
+
+
 ## 0 to 1.
 func skating() -> float:
 	return _skating
@@ -605,6 +612,8 @@ func _momentum(dt: float, grounded: bool, state: int) -> void:
 	_last_at = global_position
 	if v.length() > 25.0:
 		v = Vector3.ZERO
+	var pull := (global_basis.inverse() * (v - _lean)).x * 7.0 # how hard it is pulled to its right
+	_bend_in = lerpf(_bend_in, clampf(pull * 0.055, -0.42, 0.42), 1.0 - exp(-dt * 9.0))
 	_lean = _lean.lerp(v, 1.0 - exp(-dt * 7.0))
 	_vy = lerpf(_vy, v.y, 1.0 - exp(-dt * 25.0))
 	if grounded:
@@ -690,7 +699,7 @@ func _sway(dt: float, state: int) -> void:
 	if state != Fighter.DEAD:
 		var local := global_basis.inverse() * _lean
 		rotation.x += clampf(local.z * 0.022, -0.2, 0.2)
-		rotation.z += clampf(-local.x * 0.03, -0.22, 0.22)
+		rotation.z += clampf(-local.x * 0.03, -0.22, 0.22) * (1.0 - _skating) - _bend_in * _skating
 
 
 # --- chain ------------------------------------------------------------------------

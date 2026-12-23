@@ -3153,6 +3153,16 @@ func _skate() -> void:
 			var ray := PhysicsRayQueryParameters3D.create(Vector3(x, 0.6, z), Vector3(x, 0.6, z - 10))
 			if free and start == Vector3.INF and not f.get_world_3d().direct_space_state.intersect_ray(ray):
 				start = Vector3(x, 0.05, z)
+	var turn_at := Vector3.INF # and room to turn right after four metres
+	for x in range(-18, 13):
+		for z in range(-12, 15):
+			var free := range(0, 9).all(func(k): return m.arena.on_ice(Vector3(x, 0.05, z - k)) and (k > 4 or m.arena.on_ice(Vector3(x + k, 0.05, z - 7))))
+			for d in range(0, 7):
+				for way in [[Vector3(x, 0.6, z - d), Vector3(x + 6, 0.6, z - d)], [Vector3(x + d, 0.6, z), Vector3(x + d, 0.6, z - 9)]]:
+					free = free and not f.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(way[0], way[1]))
+			if free and turn_at == Vector3.INF:
+				turn_at = Vector3(x, 0.05, z)
+	_check(turn_at != Vector3.INF, "and to turn (%s)" % turn_at)
 	_check(start != Vector3.INF, "there is room to skate (%s)" % start)
 	_put(fs[1], Vector3(16, 0.05, 12), 0)
 	var cam: Camera3D
@@ -3199,6 +3209,62 @@ func _skate() -> void:
 			_check(f.rig.skating() > 0.8 and wide > 25.0, "on ice the legs push out sideways (%.0f degrees, %d strokes)" % [wide, f.rig.strides() - strokes])
 	if sheet:
 		sheet.save_png(String(_args.dir).path_join("skate.png"))
+	# turning: a curve to the side, a hockey stop to go back
+	for back in [false, true]:
+		var film: Image = Image.create(8 * 240, 260, false, Image.FORMAT_RGBA8) if cam else null
+		_put(f, turn_at, 0)
+		f.velocity = Vector3.ZERO
+		await _steps(30)
+		_press(f, -1, Vector2(0, -1))
+		await _steps(50)
+		var from := f.global_position
+		var fast := f.shown_speed
+		_press(f, -1, Vector2(0, 1) if back else Vector2(1, 0))
+		var done := 0
+		var ahead := 0.0
+		var off := 0.0 # how far the body looks away from where it glides
+		var least := 99.0
+		var jump := 0.0
+		var spray := 0
+		for i in 150:
+			var was := f.rotation.y
+			await _steps(1)
+			jump = maxf(jump, absf(angle_difference(was, f.rotation.y)))
+			ahead = maxf(ahead, from.z - f.global_position.z)
+			if not done:
+				least = minf(least, f.shown_speed)
+			spray += int(f.rig.scraping())
+			if f.shown_speed > 1.5:
+				off = maxf(off, absf(rad_to_deg(f.velocity.signed_angle_to(f.forward(), Vector3.UP))))
+			var there: float = f.velocity.z if back else -absf(f.velocity.z) + 0.8
+			if not done and there > (2.0 if back else 0.0):
+				done = i
+			if film and i % 9 == 4 and i / 9 < 8:
+				await get_tree().process_frame
+				var at := f.shown_position() + Vector3.UP * 0.9
+				cam.look_at_from_position(at + Vector3(1.0, 0.7, -4.6), at)
+				await RenderingServer.frame_post_draw
+				var img: Image = m.views[0]._view.get_texture().get_image()
+				img.convert(Image.FORMAT_RGBA8)
+				var h := img.get_height()
+				img = img.get_region(Rect2i(int(img.get_width() * 0.5 - h * 0.46), 0, int(h * 0.92), h))
+				img.resize(240, 260)
+				film.blit_rect(img, Rect2i(0, 0, 240, 260), Vector2i(i / 9 * 240, 0))
+		print("  note  %s at %.1f m/s: %.1f s, %.1f m further ahead, slowest %.1f, looks up to %.0f degrees aside, %d steps of spray, %.0f degrees a step" % ["back" if back else "aside", fast, done / 60.0, ahead, least, off, spray, rad_to_deg(jump)])
+		if back:
+			_check(done > 30 and ahead > 1.5 and spray > 5, "turning back: brakes sideways first")
+		else:
+			_check(done > 50 and ahead > 2.5 and least > 2.5, "turning aside: glides on and round in a curve")
+		_check(jump < deg_to_rad(16), "the body does not snap round")
+		if film:
+			film.save_png(String(_args.dir).path_join("skate_back.png" if back else "skate_turn.png"))
+	_put(f, start, 0)
+	_press(f, -1, Vector2(0, -1))
+	await _steps(40)
+	_put(fs[1], f.global_position + Vector3(1.6, 0, -1.0), 180)
+	_press(f, Dev.LIGHT, Vector2(1, 0))
+	await _steps(3)
+	_check(f.state == Fighter.ATTACK and f.forward().x > 0.6, "blows still go where you aim at once")
 	fs = await _round(Gear.PRESETS[0], Gear.PRESETS[2], "sun")
 	_put(fs[0], Vector3(-16, 0.05, 5), 0)
 	_press(fs[0], -1, Vector2(0, -1))
