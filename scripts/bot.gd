@@ -391,7 +391,7 @@ func _watch(foe: Fighter, flat: float, skill: Dictionary, dt: float) -> void:
 	var danger: bool = foe.state == Fighter.ATTACK and not (foe is Boss and foe.act != Boss.SWING) and flat < float(foe.st.reach) + 1.0
 	if danger and not _saw:
 		_saw = true
-		if randf() < skill.defend and _f.state in [Fighter.IDLE, Fighter.BLOCK]:
+		if randf() < skill.defend and (_f.state in [Fighter.IDLE, Fighter.BLOCK] or skill.cunning > 0.9 and _too_late(foe)):
 			_answer = skill.react
 			_parry = randf() < skill.parry
 			if _parry: # wait until just before it lands
@@ -410,7 +410,18 @@ func _watch(foe: Fighter, flat: float, skill: Dictionary, dt: float) -> void:
 			elif _f.stamina > 45.0 and randf() < 0.3:
 				_press(Dev.DODGE)
 			else:
+				if _f.state == Fighter.ATTACK: # call off the own blow
+					_press(Dev.BLOCK)
 				_hold_block = 0.7
+
+
+## Winding up, but their blow will land first: better call it off.
+func _too_late(foe: Fighter) -> bool:
+	if _f.state != Fighter.ATTACK or not _f._may_call_off(true):
+		return false
+	var mine: float = _f.st.windup * Fighter.heavy_time(_f.st, _f.heavy) - _f.state_t
+	var theirs: float = foe.st.windup * Fighter.heavy_time(foe.st, foe.heavy) - foe.state_t
+	return theirs < mine
 
 
 ## Good fighters turn arrows and knives back.

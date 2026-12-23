@@ -491,7 +491,8 @@ func bloody(amount: float) -> void:
 ## weapon_angle is in body space: 90 = straight up... 0 = forward, negative = down.
 func _aim_weapon(arm_deg: float, weapon_angle: float) -> void:
 	_arm_r.rotation_degrees.x = arm_deg
-	_grip.rotation_degrees.x = weapon_angle - 90.0 - arm_deg
+	# all three angles: what is left over from the frame before may describe the same pose the other way round, and then it flips
+	_grip.rotation_degrees = Vector3(weapon_angle - 90.0 - arm_deg, 0, 0)
 
 
 func strides() -> int:
@@ -866,9 +867,14 @@ func _set_pose(state: int, t: float, heavy: bool, speed: float, grounded: bool, 
 				_reach[1] = 0.46
 				_arm_l.rotation_degrees = Vector3(80, -20, 12)
 			else:
-				_arm_r.rotation_degrees.z = -35
-				_aim_weapon(78, 75)
-				_grip.rotation_degrees.z = 50
+				# close in front of the chest, head up and leaning across, both hands on anything long
+				_arm_r.rotation_degrees.z = -24
+				_aim_weapon(58, 80)
+				_grip.rotation_degrees.z = 46
+				_reach[0] = 0.4
+				if not st.chain:
+					_arm_l.rotation_degrees = Vector3(72, 0, 42)
+					_reach[1] = 0.46
 		Fighter.DODGE: # low on one bent leg, the other stretched out ahead
 			_body.rotation_degrees = Vector3(-34, 14, 0)
 			_head.rotation_degrees.x = 22
@@ -910,8 +916,6 @@ func _set_pose(state: int, t: float, heavy: bool, speed: float, grounded: bool, 
 			_reach[1] = 0.5
 			_arm_l.rotation_degrees = Vector3(10, 0, -25 - 50 * f)
 			_arm_r.rotation_degrees.z = 9 + 45 * f
-	if state != Fighter.BLOCK:
-		_grip.rotation_degrees.z = 0
 	if (Gear.part(loadout, "head").has("two_hands") or (state == Fighter.ATTACK and dir == Fighter.PLUNGE)) and loadout.offhand == 0 and not st.chain and state in [Fighter.IDLE, Fighter.ATTACK]:
 		_arm_r.rotation_degrees.z = -22 # both hands on the grip
 		_arm_l.rotation_degrees = Vector3(_arm_r.rotation_degrees.x - 6, 0, 34)

@@ -3250,6 +3250,98 @@ func _picture(m: Match, at: Vector3, from: Vector3, file: String) -> void:
 	cam.queue_free()
 
 
+## Raising the guard: the weapon stays the right way up and still, and a blow can be called off.
+func _guard() -> void:
+	var worst := {}
+	var upside := {}
+	for p in Gear.PRESETS.size():
+		for shield in [0, 1]:
+			var gear: Dictionary = Gear.PRESETS[p].merged({"offhand": shield}, true)
+			var fs := await _round(gear, Gear.PRESETS[0], "sun")
+			var f: Fighter = fs[0]
+			_put(fs[1], Vector3(16, 0.05, 2), 0)
+			var what := Gear.weapon_name(f.info.loadout) + (" + shield" if shield else "")
+			worst[what] = 0.0
+			upside[what] = 1.0
+			for before in [-1, Dev.LIGHT, Dev.HEAVY]:
+				for way in [Vector2.ZERO, Vector2(0, 1), Vector2(1, 0)]:
+					_put(f, Vector3(-16, 0.05, 2), 0)
+					f.stamina = 100.0
+					await _steps(10)
+					if before >= 0:
+						_press(f, before, way)
+						await _steps(20)
+					_press(f, Dev.BLOCK, way, 1 << Dev.BLOCK)
+					while f.state != Fighter.BLOCK:
+						await _steps(1)
+					await _steps(25)
+					var last: Basis = f.rig._grip.global_basis.orthonormalized()
+					for i in 25:
+						await _steps(1)
+						var now: Basis = f.rig._grip.global_basis.orthonormalized()
+						worst[what] = maxf(worst[what], rad_to_deg(last.get_rotation_quaternion().angle_to(now.get_rotation_quaternion())))
+						upside[what] = minf(upside[what], now.y.y)
+						last = now
+					_press(f, -1)
+					await _steps(8)
+	for what in worst:
+		_check(worst[what] < 8.0 and upside[what] > 0.3, "%s: moves at most %.0f degrees a step, points up %.2f" % [what, worst[what], upside[what]])
+	# a block while winding up calls the blow off, later it does not
+	for late in [false, true]:
+		var fs := await _round(Gear.PRESETS[1], Gear.PRESETS[1], "sun")
+		var f: Fighter = fs[0]
+		_put(f, Vector3(-16, 0.05, 2), 0)
+		_put(fs[1], Vector3(-16, 0.05, 0.4), 180)
+		await _steps(5)
+		var full: float = f.stamina
+		_press(f, Dev.LIGHT)
+		await _steps(18 if late else 8)
+		_press(f, Dev.BLOCK, Vector2.ZERO, 1 << Dev.BLOCK)
+		await _steps(2)
+		var at_once := f.state == Fighter.BLOCK
+		await _steps(50)
+		_check(at_once != late and (fs[1].hp < 100.0) == late, "a block %s (%.0f health left)" % ["too late: the blow lands" if late else "in time: guard up, no blow", fs[1].hp])
+		_check(f.state == Fighter.BLOCK and (late or f.stamina < full - 3.0), "the guard is up afterwards, the stamina spent (%.0f)" % f.stamina)
+	# holding the block and striking out of it is still a blow
+	var pair := await _round(Gear.PRESETS[0], Gear.PRESETS[0], "sun")
+	_put(pair[0], Vector3(-16, 0.05, 2), 0)
+	_put(pair[1], Vector3(-16, 0.05, 0.4), 180)
+	_press(pair[0], Dev.BLOCK, Vector2.ZERO, 1 << Dev.BLOCK)
+	await _steps(20)
+	_press(pair[0], Dev.LIGHT, Vector2.ZERO, 1 << Dev.BLOCK)
+	await _steps(30)
+	_check(pair[1].hp < 100.0, "striking out of the guard still works (%.0f)" % pair[1].hp)
+	# with a controller, between two enemies who are about equally close
+	Game.leave()
+	await _steps(3)
+	Game.start_local()
+	Game._req_add("pad5", Gear.PRESETS[1])
+	Game._req_add("test1", Gear.PRESETS[0])
+	Game._req_add("test2", Gear.PRESETS[0])
+	Game.begin()
+	for s in Game.slots.duplicate():
+		Game._req_loadout(s.id, s.loadout, true)
+	Game.match_node.clock = 10.0
+	await _steps(3)
+	for v in Game.match_node.views:
+		v.dev = ""
+		v.set_physics_process(false)
+	var three: Array = Game.match_node.fighters.values()
+	_put(three[0], Vector3(-16, 0.05, 2), 0)
+	_put(three[1], Vector3(-17.5, 0.05, 0), 0)
+	_put(three[2], Vector3(-14.5, 0.05, 0), 0)
+	_press(three[0], Dev.BLOCK, Vector2.ZERO, 1 << Dev.BLOCK)
+	await _steps(20)
+	var turned := 0.0
+	for i in 60:
+		three[1].global_position.z = 0.1 * (i % 4)
+		three[2].global_position.z = 0.1 * ((i + 2) % 4)
+		var yaw := three[0].rotation.y as float
+		await _steps(1)
+		turned = maxf(turned, absf(rad_to_deg(angle_difference(yaw, three[0].rotation.y))))
+	_check(turned < 4.0, "keeps facing one of two (%.1f degrees a step)" % turned)
+
+
 ## Weather "ice": slippery everywhere, high and low, with skates on.
 func _iced() -> void:
 	var far := {}
