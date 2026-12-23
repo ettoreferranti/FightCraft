@@ -18,18 +18,22 @@ const LEVELS := [
 	{"name": "easy", "think": [0.7, 1.4], "defend": 0.15, "attack": 0.6, "aim": 0.12, "damage": 0.7, "react": 0.0, "parry": 0.0, "shove": 0.1, "cunning": 0.0, "glory": 0.7},
 	{"name": "normal", "think": [0.3, 0.75], "defend": 0.45, "attack": 1.0, "aim": 0.02, "damage": 1.0, "react": 0.0, "parry": 0.0, "shove": 0.35, "cunning": 0.0, "glory": 1.0},
 	{"name": "hard", "think": [0.15, 0.4], "defend": 0.7, "attack": 1.0, "aim": 0.0, "damage": 1.0, "react": 0.2, "parry": 0.25, "shove": 0.6, "cunning": 0.4, "glory": 1.5},
-	{"name": "legendary", "think": [0.05, 0.15], "defend": 0.95, "attack": 1.0, "aim": 0.0, "damage": 1.0, "react": 0.14, "parry": 0.6, "shove": 0.9, "cunning": 1.0, "glory": 2.0},
+	{"name": "legendary", "think": [0.05, 0.15], "defend": 0.95, "attack": 1.0, "aim": 0.0, "damage": 1.0, "react": 0.14, "parry": 0.85, "shove": 0.9, "cunning": 1.0, "glory": 2.0},
 ]
 
 var squad: Squad = null # who it plays together with
 var level := -1 # -1: whatever the game is set to
 var _saw := false # the enemy's current attack
+var _blow_t := 0.0 # how far it was, to tell when the next one of a series begins
 var _answer := -1.0 # seconds until it is answered
 var _tired := false
 var _parry := false # the answer will be a parry
 var _shots := {} # arrows it has thought about
 var _shot_in := -1.0 # seconds until the guard goes up against one
 var _opening := false # the enemy missed or reels, already used
+var _undermine_t := 0.0 # how long somebody has been up there
+var _post := -1 # block of the post it chops
+var _patience := 0.5 # a duellist waits this long for a mistake before starting something
 var _around := 1.0 # which way around a danger
 var _around_t := 0.0
 var _off := 0.0 # aiming error
@@ -134,6 +138,9 @@ func update(dt: float, fighters: Array) -> void:
 	var crown: Crown = _f.match_ref.crown
 	if not crown and (skill.cunning > 0.9 and (not squad or not squad.prey) or _lair >= 0) and _ambush(foe, aware, to, flat, dt):
 		return
+	if skill.cunning > 0.9 and _undermine(foe, aware, to, flat, skill, dt):
+		return
+	var perched: bool = skill.cunning > 0.9 and not foe is Boss and to.y > 1.6 and foe.grounded and not foe.crowned # shoot them down rather than climb into their blow
 	var sky: bool = foe is Dragon and foe.high() # out of reach: shoot, or wait for it to come down
 	# side weapon from afar, main weapon up close
 	_switch_wait -= dt
@@ -141,8 +148,8 @@ func update(dt: float, fighters: Array) -> void:
 		var covered: bool = squad != null and squad.covered(self)
 		if sky:
 			covered = true
-		var far := aware and flat > (0.0 if sky else 5.5 if covered else 9.0) and flat < 25.0 and _sees(foe) and (not foe.crowned or to.y > 1.5 and _f.stamina > 60.0) # run after the crown, do not stop to shoot
-		if (not _f.aiming and far and _f.ammo > 0) or (_f.aiming and not sky and flat < (99.0 if foe.crowned and to.y < 1.5 else 3.5 if covered else 5.0)):
+		var far := aware and flat > (0.0 if sky else 1.5 if perched else 5.5 if covered else 9.0) and flat < 25.0 and _sees(foe) and (not foe.crowned or to.y > 1.5 and _f.stamina > 60.0) # run after the crown, do not stop to shoot
+		if (not _f.aiming and far and _f.ammo > 0) or (_f.aiming and not sky and flat < (1.2 if perched else 99.0 if foe.crowned and to.y < 1.5 else 3.5 if covered else 5.0)):
 			_press(Dev.SWITCH)
 			_switch_wait = 1.0
 	var ranged: bool = _f.st.ranged > 0.0
@@ -279,15 +286,23 @@ func update(dt: float, fighters: Array) -> void:
 		_think = maxf(_think, 0.05)
 	if hold or spinning or _climbs == "climb":
 		_think = maxf(_think, 0.05)
+	var duel: bool = skill.cunning > 0.9 and aware and not ranged and not spinning and not hold and not healing and not helping and not idle \
+		and not foe is Boss and not foe.crowned and not _f.crowned and absf(to.y) < 1.4 and not _climbs and flat < 5.0
 	if skill.react > 0.0:
 		_watch(foe, flat, skill, dt)
 		_watch_shots(skill, dt)
-		_find_opening(foe, flat < want + 0.6, skill)
+		if duel:
+			move = _duel(foe, to, flat, move, dt)
+		else:
+			_find_opening(foe, flat < want + 0.6, skill)
 		if _tired and flat < 5.0 and absf(to.y) < 1.2 and not _climbs and not ranged: # catch some breath out of reach
 			move = Vector2(_strafe * 0.7, 1.0)
 	if ranged and skill.react > 0.0: # aim where the enemy will be
 		var ahead := foe.global_position + foe.velocity * Vector3(1, 0, 1) * flat / float(_f.st.ranged) - _f.global_position
 		yaw = atan2(-ahead.x, -ahead.z)
+	if duel:
+		_think = maxf(_think, 0.02)
+		_running = _running and flat > 3.5
 	if _think <= 0.0:
 		_think = randf_range(skill.think[0], skill.think[1])
 		_off = randf_range(-1.0, 1.0) * float(skill.aim)
@@ -343,7 +358,7 @@ func update(dt: float, fighters: Array) -> void:
 
 
 ## Only going somewhere, by any way there is.
-func walk_to(goal: Vector3, dt: float) -> void:
+func walk_to(goal: Vector3, dt: float, guard := false) -> void:
 	_climbs = ""
 	_hop -= dt
 	var next := _route(goal, dt)
@@ -354,7 +369,7 @@ func walk_to(goal: Vector3, dt: float) -> void:
 		var r := _climb_move()
 		yaw = r[0]
 		move = r[1]
-	_f.set_input(_mind_step(move, yaw, dt), yaw, 0.0, 0, _presses)
+	_f.set_input(_mind_step(move, yaw, dt), yaw, 0.0, (1 << Dev.BLOCK) if guard else 0, _presses)
 
 
 ## Up a ledge: to its edge, a breath, a jump, and pull up. Returns [yaw, move].
@@ -645,7 +660,11 @@ func _far_from_all() -> Vector3:
 func _watch(foe: Fighter, flat: float, skill: Dictionary, dt: float) -> void:
 	_tired = _f.stamina < (45.0 if _tired else 18.0)
 	var danger: bool = foe.state == Fighter.ATTACK and not (foe is Boss and foe.act != Boss.SWING) and not foe.whirling() and flat < float(foe.st.reach) + 1.0
-	if danger and not _saw:
+	if danger and skill.cunning > 0.3 and foe.state_t < _blow_t: # one blow right after the other
+		_saw = false
+	_blow_t = foe.state_t if danger else 0.0
+	var busy: bool = skill.cunning > 0.3 and _f.state in [Fighter.STUN, Fighter.DODGE, Fighter.ATTACK] and not _too_late(foe) # look again once it can do something
+	if danger and not _saw and not (busy and foe.state_t < foe.lands_at()):
 		_saw = true
 		if randf() < skill.defend and (_f.state in [Fighter.IDLE, Fighter.BLOCK] or skill.cunning > 0.9 and _too_late(foe)):
 			_answer = skill.react
@@ -677,7 +696,114 @@ func _too_late(foe: Fighter) -> bool:
 		return false
 	var mine: float = _f.lands_at() - _f.state_t
 	var theirs: float = foe.lands_at() - foe.state_t
-	return theirs < mine
+	if theirs < mine + 0.05:
+		return true
+	if foe.st.heft < 0.2 or _f.st.damage > 22.0 + 6.0 * foe.st.heft: # a heavy blow on its way is not stopped by a light one
+		return false
+	return foe.state_t + mine > foe.lands_at() * lerpf(0.75, 0.5, foe.st.heft)
+
+
+## Somebody waits up on a platform for whoever climbs up. Better to chop through a post that holds it.
+func _undermine(foe: Fighter, aware: bool, to: Vector3, flat: float, skill: Dictionary, dt: float) -> bool:
+	var arena := _f.arena
+	_undermine_t = _undermine_t + dt if aware and to.y > 1.5 and foe.grounded and not foe is Boss else maxf(0.0, _undermine_t - dt * 2.0)
+	if _undermine_t < 0.8 or _f.aiming and _f.ammo > 0 and flat > 3.0 or _f.state == Fighter.CLIMB:
+		return false
+	if _post < 0 or arena.blocks[_post].hp <= 0.0 or not arena.on_deck(arena.blocks[_post].deck, foe.global_position):
+		_post = -1
+		var least := 14.0
+		for i in arena.blocks.size():
+			var b: Dictionary = arena.blocks[i]
+			if not b.has("deck") or b.hp <= 0.0 or arena.decks[b.deck].down or not arena.on_deck(b.deck, foe.global_position):
+				continue
+			var far := _f.global_position.distance_to(b.node.global_position)
+			if far < least and not arena.zone_at(b.node.global_position * Vector3(1, 0, 1), ["spikes", "fire"], 0.8):
+				least = far
+				_post = i
+		if _post < 0:
+			return false
+		for f: Fighter in _f.match_ref.fighters.values(): # not with a friend on it
+			if f != _f and f.is_friend(_f) and f.state != Fighter.DEAD and arena.on_deck(arena.blocks[_post].deck, f.global_position):
+				return false
+	if arena.on_deck(arena.blocks[_post].deck, _f.global_position):
+		return false
+	var post: Vector3 = arena.blocks[_post].node.global_position
+	var off := (post - _f.global_position).slide(Vector3.UP)
+	_watch_shots(skill, dt)
+	_hold_block -= dt
+	_switch_wait -= dt
+	if off.length() > 1.05 + minf(_f.st.reach - 1.2, 0.4) or absf(_f.global_position.y - post.y) > 2.2:
+		var in_the_way := _f.global_position.distance_to(_last_pos) < dt * 1.5 and _f.state == Fighter.IDLE
+		_stuck = _stuck + dt if in_the_way else maxf(0.0, _stuck - dt)
+		_last_pos = _f.global_position
+		if _stuck > 0.5:
+			_stuck = 0.0
+			_undermine_t = -3.0 # no way there: think of something else
+			return false
+		walk_to(Vector3(post.x, 0.05, post.z) - off.normalized() * 0.8, dt, _hold_block > 0.0)
+		return true
+	var yaw := atan2(-off.x, -off.z)
+	if _f.aiming and _f.state == Fighter.IDLE and _switch_wait <= 0.0:
+		_press(Dev.SWITCH)
+		_switch_wait = 1.0
+	elif _f.state == Fighter.IDLE and _hold_block <= 0.0 and _f.forward().dot(off.normalized()) > 0.93 and _f.stamina > 15.0:
+		_press(Dev.LIGHT)
+	_f.set_input(Vector2(0, -0.12), yaw, 0.0, (1 << Dev.BLOCK) if _hold_block > 0.0 else 0, _presses)
+	return true
+
+
+## One against one, for the best: strike when they cannot answer, else wait at the edge of their
+## reach until they do something. Not for ever: then it starts something itself.
+func _duel(foe: Fighter, to: Vector3, flat: float, move: Vector2, dt: float) -> Vector2:
+	var reach: float = _f.st.reach
+	var light: float = _f.st.windup * Fighter.heavy_time(_f.st, false)
+	var heavy: float = _f.st.windup * Fighter.heavy_time(_f.st, true)
+	var helpless := 0.0 # seconds they can do nothing
+	if foe.state == Fighter.STUN and foe.state_t > 0.08:
+		helpless = foe._stun_len - foe.state_t
+	elif foe.state == Fighter.ATTACK and foe.st.ranged <= 0.0 and not foe.whirling():
+		var k := Fighter.heavy_time(foe.st, foe.heavy)
+		var struck: float = foe.lands_at() + float(Fighter.LASH_T[1] if foe.dir == Fighter.LASH else foe.st.active) * k
+		if foe.state_t > struck:
+			helpless = struck + float(Fighter.LASH_T[2] if foe.dir == Fighter.LASH else foe.st.recover) * k - foe.state_t
+	var free := _f.state in [Fighter.IDLE, Fighter.BLOCK] and _answer < 0.0
+	_patience -= dt
+	if helpless > 0.0:
+		if free and flat < reach + 0.35 and not _tired and helpless > light * 0.7:
+			_hold_block = 0.0
+			_press(Dev.HEAVY if helpless > heavy * 0.95 else Dev.LIGHT)
+			_patience = randf_range(0.3, 0.9)
+		return Vector2(0, -1) if flat > reach * 0.7 else _face(to)
+	if foe.state == Fighter.ATTACK and foe.st.ranged <= 0.0: # the guard is up to _watch: stand and face it
+		return _face(to)
+	if foe.state == Fighter.BLOCK: # push the guard aside
+		if flat < 1.7 and free and not _tired and _patience < 0.0:
+			_press(Dev.SHOVE)
+			_patience = 0.35
+		return Vector2(0, -1) if flat > 1.4 else _face(to)
+	if foe.st.ranged > 0.0: # no rest for them
+		if flat < reach and free and not _tired:
+			_press(Dev.LIGHT)
+		return Vector2(_strafe * 0.35, -1)
+	if _patience < 0.0 and not _tired:
+		if flat < reach * 0.9:
+			if free:
+				_strafe = [-1.0, 1.0].pick_random()
+				_patience = randf_range(0.5, 1.4)
+				if flat < 1.7 and _edge(foe, to):
+					_press(Dev.SHOVE)
+				else:
+					_press(Dev.LIGHT)
+		return Vector2(_strafe * 0.2, -1)
+	var edge: float = foe.st.reach + 0.4
+	if flat < edge + 0.3: # you look where you walk: circling would mean showing them your side
+		return _face(to)
+	return Vector2(_strafe * 0.2, -0.8) if flat > edge + 0.8 else _face(to)
+
+
+## Turn towards them, without walking there.
+func _face(to: Vector3) -> Vector2:
+	return Vector2(0, -0.12) if _f.forward().dot(to.slide(Vector3.UP).normalized()) < 0.97 else Vector2.ZERO
 
 
 ## Good fighters turn arrows and knives back.

@@ -80,6 +80,18 @@ const PRESETS := [
 	{"handle": 1, "head": 13, "material": 2, "extra": 0, "offhand": 0, "armor": 2, "ranged": 1},
 ]
 
+## What the best computer fighters bring: the same parts as everybody, but no point of the budget wasted.
+const MASTERS := [
+	{"handle": 1, "head": 4, "material": 3, "extra": 4, "offhand": 0, "armor": 2, "ranged": 4},
+	{"handle": 1, "head": 3, "material": 3, "extra": 4, "offhand": 0, "armor": 2, "ranged": 1},
+	{"handle": 1, "head": 0, "material": 3, "extra": 1, "offhand": 0, "armor": 2, "ranged": 4},
+	{"handle": 1, "head": 2, "material": 3, "extra": 4, "offhand": 0, "armor": 2, "ranged": 2},
+	{"handle": 2, "head": 14, "material": 3, "extra": 4, "offhand": 0, "armor": 2, "ranged": 0},
+	{"handle": 1, "head": 8, "material": 3, "extra": 4, "offhand": 0, "armor": 2, "ranged": 1},
+	{"handle": 2, "head": 13, "material": 3, "extra": 1, "offhand": 0, "armor": 2, "ranged": 4},
+	{"handle": 1, "head": 4, "material": 3, "extra": 1, "offhand": 0, "armor": 3, "ranged": 0},
+]
+
 ## Santa's gear: big, strong and made to look like a candy cane by Rig.
 const SANTA := {"handle": 1, "head": 3, "material": 2, "extra": 0, "offhand": 0, "armor": 2, "ranged": 0}
 
