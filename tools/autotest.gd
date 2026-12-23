@@ -18,6 +18,7 @@ extends Node
 ##   teams          teams: who can hurt whom, who wins, eight fighters in the big arena
 ##   asia           nunchaku, sai, bo, naginata and throwing stars (dir=DIR saves pictures)
 ##   archer         computer fighters draw and shoot; the crossbow
+##   person         the best computer fighter against tricks people use: trick= n= level=3 weather= gear= cheap=1 late=13 (steps to react)
 ##   fair           computer fighters attack each other as well as people
 ##   dangers        parrying, spikes, fire, powder barrels, ice and lightning
 ##   quake [dir=]   earthquakes in the Japanese garden (pictures need a window)
@@ -60,6 +61,7 @@ extends Node
 ##   moves dir=...  frame-by-frame sheet of each kind of strike (needs a window)
 ##   shots dir=...  screenshots of each screen
 
+const PERSON := preload("res://tools/person.gd")
 var _args := {}
 var _fails := 0
 
@@ -2003,7 +2005,7 @@ func _levels() -> void:
 	Game.start_fight()
 	var all: Array = Game.match_node.fighters.values()
 	_check(all.all(func(f): return f.hp == all[0].hp and f.stamina == 100.0) and Bot.LEVELS.all(func(l): return l.damage <= 1.0)
-		and Gear.PRESETS.all(func(g): return Gear.cost(g) <= Gear.BUDGET), "nobody cheats: same health and stamina, no stronger blows, gear anybody can afford")
+		and (Gear.PRESETS + Gear.MASTERS).all(func(g): return Gear.cost(g) <= Gear.BUDGET), "nobody cheats: same health and stamina, no stronger blows, gear anybody can afford")
 	Game.leave()
 	Game.bot_level = 1
 	await _steps(3)
@@ -5617,3 +5619,63 @@ func _castleshow() -> void:
 	v.pitch = -0.25
 	await _wait(9.0)
 	await _shot("castle_wave")
+
+
+func _person() -> void:
+	var trick: String = _args.get("trick", "mix")
+	var n := int(_args.get("n", "20"))
+	var won := [0, 0, 0] # the computer, the person, nobody
+	var left := [0.0, 0.0]
+	var by_gear := {}
+	var hurt := [{}, {}]
+	var long := 0.0
+	Game.health = 1
+	for i in n:
+		var k := int(_args.get("gear", str(i % Gear.PRESETS.size())))
+		var gear: Dictionary = Gear.PRESETS[k] if _args.has("cheap") else Gear.MASTERS[k % Gear.MASTERS.size()]
+		var fs := await _start(PERSON.GEAR, gear)
+		var m: Match = Game.match_node
+		for v in m.views:
+			v.dev = ""
+			v.set_physics_process(false)
+		_put(fs[0], Vector3(-16, 0.05, 6), 0)
+		_put(fs[1], Vector3(-16, 0.05, -2), 180)
+		var b := Bot.new(fs[1])
+		b.level = int(_args.get("level", "3"))
+		m.bots.append(b)
+		var p = PERSON.new(fs[0], trick)
+		p.late = int(_args.get("late", "13"))
+		if trick == "high":
+			_put(fs[0], m.arena.decks[i % m.arena.decks.size()].node.global_position + Vector3.UP * 0.4, 0)
+			_put(fs[1], Vector3(0, 0.05, 0), 0)
+		var t := 0.0
+		var hp := [fs[0].hp, fs[1].hp]
+		var was := ["idle", "idle"]
+		while not m.over and t < 60.0:
+			await get_tree().physics_frame
+			t += 1.0 / 60.0
+			if not m.over:
+				p.update(1.0 / 60.0, fs[1])
+			for k2 in 2: # what they were doing when they got hurt
+				var f: Fighter = fs[k2]
+				if f.hp < hp[k2] - 0.5:
+					var what: String = "shot" if fs[1 - k2].st.ranged > 0.0 else was[k2]
+					hurt[k2][what] = hurt[k2].get(what, 0.0) + (hp[k2] - f.hp) / n
+				hp[k2] = f.hp
+				was[k2] = ["idle", "attack", "block", "dodge", "stun", "dead"][mini(f.state, 5)] if f.state != Fighter.ATTACK else "winding" if f.state_t < f.lands_at() else "spent"
+		long += t
+		var who := 2 if not m.over else 0 if fs[1].state != Fighter.DEAD else 1
+		won[who] += 1
+		if who == 1:
+			left[1] += fs[0].hp / fs[0].max_hp
+			by_gear[Gear.weapon_name(gear)] = by_gear.get(Gear.weapon_name(gear), 0) + 1
+		elif who == 0:
+			left[0] += fs[1].hp / fs[1].max_hp
+		Game.leave()
+		await _steps(2)
+	_note("%s: computer %d, person %d, nobody %d | %.0f s | winner keeps %.0f%% / %.0f%% | lost with %s" % [trick, won[0], won[1], won[2], long / n,
+		100.0 * left[0] / maxi(1, won[0]), 100.0 * left[1] / maxi(1, won[1]), by_gear])
+	if int(_args.get("level", "3")) == 3:
+		_check(won[0] >= won[1] * 2, "the legendary one wins most fights against %s: %d to %d" % [trick, won[0], won[1]])
+	for k in 2:
+		_note("  %s hurt while: %s" % [["person", "computer"][k], ", ".join(hurt[k].keys().map(func(w): return "%s %.0f" % [w, hurt[k][w]]))])
