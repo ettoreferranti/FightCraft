@@ -49,6 +49,7 @@ var sneaking := false
 var concealed := false # in a bush, where enemies see nothing of you
 var poised := false # hidden long enough for a surprise attack
 var _hidden_t := 0.0
+var _rustle_in := 0.0 # seconds until the leaves give a hint
 var _surprise := 0.0 # seconds left for it
 var sprinting := false
 var main_st := {}
@@ -325,7 +326,15 @@ func _bounce() -> void:
 func _hide(dt: float) -> void:
 	var quiet := active and state == IDLE and grounded and burning <= 0.0 and _since_hit > 1.0 and (sneaking or shown_speed < 0.5) and not info.has("foe")
 	_hidden_t = _hidden_t + dt if quiet and arena.zone_at(global_position, ["bush"]) else 0.0
+	var before := concealed
 	concealed = _hidden_t > 0.4
+	if not before:
+		_rustle_in = randf_range(5.0, 8.0)
+	elif concealed: # creeping about makes more noise than sitting still
+		_rustle_in -= dt * (2.5 if shown_speed > 0.5 else 1.0)
+		if _rustle_in <= 0.0:
+			_rustle_in = randf_range(5.0, 8.0)
+			Game.event.rpc("rustle", [arena.cover_at(global_position), id])
 	poised = _hidden_t > 1.0
 	_surprise = SURPRISE if poised else _surprise - dt
 

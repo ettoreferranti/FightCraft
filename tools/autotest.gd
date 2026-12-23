@@ -24,6 +24,8 @@ extends Node
 ##   skate [dir=]   the legs on ice (pictures need a window)
 ##   hide [dir=]    hiding in bushes and surprise attacks (pictures need a window)
 ##   seek [level=]  how long computer fighters look for somebody hidden
+##   lurk n=2       how often legendary ones hide in real fights
+##   ambush         legendary computer fighters lie in wait; rustling leaves
 ##   names [dir=]   typing a name in the lobby, and names over the fighters (pictures need a window)
 ##   boss [dir=]    the giant Santa (pictures need a window)
 ##   bosshost, bossjoin   the same fight over the network, one each in two games on this computer
@@ -2024,6 +2026,98 @@ func _seek() -> void:
 		found.append(roundi(t))
 	print("  note  found after (seconds, 40 = never): ", found)
 	_check(found.any(func(t): return t < 40) and found.any(func(t): return t > 6), "they search, but do not know where you are")
+
+
+func _ambush() -> void:
+	var fs := await _round(Gear.PRESETS[0], Gear.PRESETS[0], "sun")
+	var m: Match = Game.match_node
+	# rustling
+	var bush: Vector3 = m.arena.covers[2].zone.frame.origin
+	_put(fs[0], bush + Vector3.UP * 0.05, 0)
+	_put(fs[1], Vector3(16, 0.05, 0), 0)
+	await _steps(60)
+	var still := 0
+	var was: float = fs[0]._rustle_in
+	for i in 60 * 40:
+		await _steps(1)
+		still += int(fs[0]._rustle_in > was + 1.0)
+		was = fs[0]._rustle_in
+	_check(fs[0].concealed and still >= 4 and still <= 8, "sitting still for 40 s: the leaves rustle %d times" % still)
+	var ear := Bot.new(fs[1])
+	ear.level = 3
+	ear._known[fs[0].id] = Vector3.ZERO
+	for i in 20:
+		ear.hear(fs[0])
+	_check(ear._known[fs[0].id] == Vector3.ZERO, "too far away to hear")
+	_put(fs[1], bush + Vector3(0, 0.05, 8), 0)
+	for i in 20:
+		ear.hear(fs[0])
+	_check(ear._known[fs[0].id] == fs[0].global_position, "close by, computer fighters go and look")
+	# somebody walks past a legendary one
+	var jumped := 0
+	var hid := 0
+	var hurt := []
+	for i in 8:
+		fs = await _round(Gear.PRESETS[0], Gear.PRESETS[0], "sun")
+		m = Game.match_node
+		bush = m.arena.covers[2].zone.frame.origin
+		_put(fs[1], bush + Vector3(0, 0.05, 4), 0)
+		_put(fs[0], Vector3(16, 0.05, 0), 0)
+		await _steps(5)
+		var b := Bot.new(fs[1])
+		b.level = 3
+		b._lair_wait = 0.0
+		m.bots.append(b)
+		var t := 0.0
+		while not fs[1].poised and t < 8.0:
+			await _steps(1)
+			t += 1.0 / 60.0
+		if not fs[1].poised:
+			continue
+		hid += 1
+		_put(fs[0], bush + Vector3(2.2, 0.05, 9), 0)
+		fs[0].hp = 125.0
+		_press(fs[0], -1, Vector2(0, -1)) # north, past the bush
+		for k in 60 * 4:
+			await _steps(1)
+			if fs[0].hp < 125.0:
+				break
+		hurt.append(roundi(125.0 - fs[0].hp))
+		jumped += int(125.0 - fs[0].hp > 20.0)
+	_check(hid >= 6 and jumped >= 4, "legendary: hid %d times of 8, jumped out at a passer-by %d times %s" % [hid, jumped, hurt])
+
+
+## Real fights between legendary ones (n= fighters): do they hide, and does it always end?
+func _lurk() -> void:
+	var n := int(_args.get("n", "2"))
+	var hides := 0
+	var pounces := 0
+	var times := []
+	for i in int(_args.get("fights", "8")):
+		Game.fixed_seed = i + 1
+		Game.start_local()
+		for k in n:
+			Game.add_bot_of(3)
+		Game.start_fight()
+		var m: Match = Game.match_node
+		var t := 0.0
+		var before := {}
+		var ready := {}
+		while not m.over and t < 150.0:
+			await _steps(1)
+			t += 1.0 / 60.0
+			for b in m.bots:
+				hides += int(b._f.poised and not before.get(b, false))
+				before[b] = b._f.poised
+				pounces += int(b._pounce > 0.0 and not ready.get(b, false))
+				ready[b] = b._pounce > 0.0
+		times.append(roundi(t))
+		_check(m.over, "the fight ends")
+		Game.leave()
+		await _steps(2)
+	Game.bot_level = 1
+	print("  note  %d fights of %d: hid %d times, jumped out %d times, seconds %s" % [times.size(), n, hides, pounces, times])
+	_check(hides > 0, "they do hide")
 
 
 func _name_field(at: int) -> LineEdit:

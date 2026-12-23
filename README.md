@@ -199,6 +199,7 @@ Hard and legendary ones see your blows coming, strike back when you miss, turn a
 - **Hide in a bush:** sneak or stand still inside it and enemies see nothing of you, not even your name. Teammates still
   do, and you can see out. The first blow within 1.5 seconds after coming out is a **surprise attack**: 1.8 times the damage, and it
   staggers. You are seen when you run, attack, burn or have just been hit, and somebody who bumps into the bush can find you.
+  Every few seconds the leaves rustle, more often when you creep about. Legendary computer fighters lie in wait like this too.
 - Ladders and ledges up to about 2.5 m can be climbed. Jumping costs a
   little stamina, pulling yourself up a ledge a bit more, ladders nothing. The outer walls cannot
   be climbed.

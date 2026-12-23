@@ -937,6 +937,19 @@ func _foliage(balls: Array, size: float) -> void:
 	covers.append(c)
 
 
+## Leaves shake and a few fall: somebody is in there.
+func rustle(i: int) -> void:
+	var c: Dictionary = covers[i]
+	for n: Node3D in c.solid + c.ghost:
+		var home: Vector3 = n.get_meta("home", n.position)
+		n.set_meta("home", home)
+		var tw := n.create_tween()
+		for k in 4:
+			tw.tween_property(n, "position", home + Vector3(randf_range(-0.09, 0.09), randf_range(-0.03, 0.06), randf_range(-0.09, 0.09)), 0.07)
+		tw.tween_property(n, "position", home, 0.1)
+	burst(c.zone.frame.origin + Vector3.UP * 1.9, _material("bush"), 14, 0.11, 3.0)
+
+
 ## The bush somebody stands in: its number, or -1.
 func cover_at(at: Vector3) -> int:
 	var z := zone_at(at, ["bush"])

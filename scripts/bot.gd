@@ -44,6 +44,10 @@ var _detour := 0.0
 var _detour_side := 1.0
 var _known := {} # fighter id -> where it was last noticed
 var _lost := {} # fighter id -> hid from it
+var _lair := -1 # the bush it lies in wait in
+var _lair_t := 0.0 # how much longer
+var _lair_wait := 0.3 if randf() < 0.5 else randf_range(8.0, 15.0) # until it thinks of hiding (again)
+var _pounce := 0.0
 var _running := false
 var _switch_wait := 0.0
 var target: Fighter = null # who it is after
@@ -89,6 +93,8 @@ func update(dt: float, fighters: Array) -> void:
 	if not aware and flat < 1.2: # gone: look somewhere else
 		_known[foe.id] = Vector3(randf_range(-1, 1), 0.0, randf_range(-1, 1)) * (_f.arena.half - 5.0)
 	var yaw := atan2(-to.x, -to.z)
+	if skill.cunning > 0.9 and _ambush(foe, aware, to, flat, dt):
+		return
 	# side weapon from afar, main weapon up close
 	_switch_wait -= dt
 	if not _f.side_st.is_empty() and _f.state == Fighter.IDLE and _switch_wait <= 0.0:
@@ -144,6 +150,9 @@ func update(dt: float, fighters: Array) -> void:
 		_running = true
 	elif flat < 4.0 or _f.stamina < 35.0:
 		_running = false
+	_pounce -= dt
+	if _pounce > 0.0: # out of the bush and at them
+		_running = true
 	_think -= dt
 	_hold_block -= dt
 	if skill.react > 0.0:
@@ -220,6 +229,57 @@ func _to_help(foe: Fighter) -> Fighter:
 			best = f
 			least = d
 	return best
+
+
+## The best ones hide in a bush nobody saw them enter, and jump out at whoever comes by.
+## True while that is what they are doing.
+func _ambush(foe: Fighter, aware: bool, to: Vector3, flat: float, dt: float) -> bool:
+	var me := _f.global_position
+	if _lair < 0:
+		_lair_wait -= dt
+		if _lair_wait > 0.0:
+			return false
+		_lair_wait = 1.0
+		if _f.match_ref.boss or _f._since_hit < 3.0 or flat < 9.0 or (_sees(foe) and flat < 14.0):
+			return false
+		var least := 13.0
+		for i in _f.arena.covers.size():
+			var at: Vector3 = _f.arena.covers[i].zone.frame.origin
+			var d := me.distance_to(at)
+			var free: bool = _f.match_ref.fighters.values().all(func(f): return f == _f or not f.is_friend(_f) or f.global_position.distance_to(at) > 2.5)
+			if free and d < least and d < at.distance_to(foe.global_position) - 3.0:
+				_lair = i
+				least = d
+		if _lair < 0:
+			return false
+		_lair_t = 14.0
+	_lair_t -= dt
+	var way: Vector3 = (_f.arena.covers[_lair].zone.frame.origin - me).slide(Vector3.UP)
+	var there := way.length() < 0.5
+	var found := _f._since_hit < 1.0 or _f.burning > 0.0 or (_lair_t < 9.0 and not there and not _f.concealed)
+	var away := foe.forward().dot(-to.slide(Vector3.UP).normalized()) < 0.2 # looking somewhere else
+	var now := aware and flat < (5.0 if away else 3.2) and absf(to.y) < 1.6
+	if found or _lair_t <= 0.0 or now or (not _f.concealed and flat < 6.0):
+		if now and _f.poised:
+			_pounce = 1.2
+			_think = 0.0
+		_lair = -1
+		_lair_wait = randf_range(12.0, 25.0)
+		return false
+	if _f.aiming and there and _switch_wait <= 0.0:
+		_press(Dev.SWITCH)
+		_switch_wait = 1.0
+	_switch_wait -= dt
+	var yaw := atan2(-to.x, -to.z) if there else atan2(-way.x, -way.z)
+	_f.set_input(Vector2.ZERO if there else _mind_step(Vector2(0, -1), yaw, dt), yaw, 0.0, 1 << Dev.SNEAK if there else 0, _presses)
+	return true
+
+
+## Leaves rustle: somebody close enough to hear it may go and look.
+func hear(f: Fighter) -> void:
+	var skill: Dictionary = LEVELS[level if level >= 0 else _f.info.get("level", Game.bot_level)]
+	if not _f.is_friend(f) and _f.global_position.distance_to(f.global_position) < 12.0 and randf() < skill.defend:
+		_known[f.id] = f.global_position
 
 
 ## Walks around spikes and fire instead of into them.

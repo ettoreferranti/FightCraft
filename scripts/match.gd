@@ -917,6 +917,18 @@ func on_event(kind: String, d: Array) -> void:
 			Sfx.play("clink", -14.0)
 		"hit":
 			_show_hit(d)
+		"rustle":
+			var f: Fighter = fighters.get(d[1])
+			if f and d[0] >= 0:
+				arena.rustle(d[0])
+				var near := 99.0
+				for v in views:
+					near = minf(near, v.subject.global_position.distance_to(f.global_position))
+				if near < 25.0:
+					Sfx.play("rustle", -5.0 - near * 0.6)
+				if Game.is_host():
+					for b in bots:
+						b.hear(f)
 		"boing":
 			Sfx.play("boing", -4.0)
 		"sizzle":
