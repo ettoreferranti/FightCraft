@@ -15,6 +15,7 @@ const TALL := 1.8
 const CROUCHED := 1.3
 const SPRINT_COST := 20.0 # stamina per second
 const JUMP_COST := 10.0
+const SURPRISE := 1.5 # seconds after leaving a bush
 const PARRY := 0.2 # a guard raised this shortly before a blow turns it back
 const PARRY_REST := 0.45 # hammering the button does not help
 const CLIMB_COST := 15.0 # pulling yourself up a ledge; ladders are free
@@ -45,6 +46,10 @@ var grounded := true
 var shown_speed := 0.0
 var active := false # false during the countdown
 var sneaking := false
+var concealed := false # in a bush, where enemies see nothing of you
+var poised := false # hidden long enough for a surprise attack
+var _hidden_t := 0.0
+var _surprise := 0.0 # seconds left for it
 var sprinting := false
 var main_st := {}
 var side_st := {} # empty without a side weapon
@@ -97,6 +102,7 @@ var _dodge_dir := Vector3.ZERO
 var _regen_wait := 0.0
 var _winded := false # ran out of breath: needs a fresh double tap
 var _steps_taken := 0
+var _on_layer := false
 var _fall_speed := 0.0
 var _net_pos := Vector3.ZERO
 var _net_yaw := 0.0
@@ -214,6 +220,7 @@ func simulate(dt: float) -> void:
 	pushed_age += dt
 	spike_wait -= dt
 	_gait(dt)
+	_hide(dt)
 	if aiming and ammo <= 0 and state != ATTACK: # out of arrows: back to the main weapon
 		equip(false)
 	if _regen_wait <= 0.0 and state in [IDLE, BLOCK]:
@@ -314,6 +321,30 @@ func _bounce() -> void:
 			return
 
 
+## Sneaking or standing still in a bush, for a moment, with nobody hitting you: hidden.
+func _hide(dt: float) -> void:
+	var quiet := active and state == IDLE and grounded and burning <= 0.0 and _since_hit > 1.0 and (sneaking or shown_speed < 0.5) and not info.has("foe")
+	_hidden_t = _hidden_t + dt if quiet and arena.zone_at(global_position, ["bush"]) else 0.0
+	concealed = _hidden_t > 0.4
+	poised = _hidden_t > 1.0
+	_surprise = SURPRISE if poised else _surprise - dt
+
+
+## A blow just after coming out of hiding. It works once.
+func surprises() -> bool:
+	var yes: bool = _surprise > 0.0 and st.ranged <= 0.0
+	_surprise = 0.0
+	return yes
+
+
+func startled() -> void:
+	if state == DEAD or held_on:
+		return
+	_stun_len = 0.8
+	_escape_at = 0.5
+	_go(STUN)
+
+
 func _wants_sneak() -> bool:
 	return bool(in_held & (1 << Dev.SNEAK))
 
@@ -356,7 +387,7 @@ func _closest(way: Vector3, spread: float, reach: float) -> Fighter:
 	var best: Fighter = null
 	for f: Fighter in match_ref.fighters.values():
 		var to := (f.global_position - global_position).slide(Vector3.UP)
-		if is_friend(f) or f.state == DEAD or to.length() - f.girth > reach or f.global_position.y - global_position.y > 2.0 or global_position.y - f.global_position.y > (2.0 if grounded else 7.0) + f.extra:
+		if is_friend(f) or f.state == DEAD or f.concealed and to.length() > 1.5 or to.length() - f.girth > reach or f.global_position.y - global_position.y > 2.0 or global_position.y - f.global_position.y > (2.0 if grounded else 7.0) + f.extra:
 			continue
 		if to.length() > 0.3 and rad_to_deg(way.angle_to(to)) > spread or _ray(center(), f.center(), WORLD):
 			continue
@@ -820,7 +851,7 @@ func _try_mantle(dir: Vector3) -> bool:
 # --- network -------------------------------------------------------------------
 
 func pack() -> Array:
-	return [id, global_position, rotation.y, state, state_t, heavy, hp, stamina, shown_speed, grounded, in_pitch, dir, slide, sneaking, sprinting, aiming, ammo, in_yaw, burning, help]
+	return [id, global_position, rotation.y, state, state_t, heavy, hp, stamina, shown_speed, grounded, in_pitch, dir, slide, sneaking, sprinting, aiming, ammo, in_yaw, burning, help, concealed, poised]
 
 
 func unpack(d: Array) -> void:
@@ -851,6 +882,8 @@ func unpack(d: Array) -> void:
 	in_yaw = d[17] # for whoever is watching them
 	burning = d[18]
 	help = d[19]
+	concealed = d[20]
+	poised = d[21]
 	if d[15] != aiming:
 		equip(d[15])
 
@@ -878,6 +911,7 @@ func _process(dt: float) -> void:
 	if absent and state != DEAD:
 		absent = false
 	visible = not absent
+	_show_layers()
 	if burning > 0.0 and not _flames:
 		_flames = Looks.flames(0.45)
 		_flames.position.y = 0.7
@@ -885,6 +919,19 @@ func _process(dt: float) -> void:
 	if _flames:
 		Looks.blaze(_flames, burning > 0.0)
 	_footsteps()
+
+
+## Hidden fighters are on a layer of their own, which their enemies' cameras leave out.
+func hidden_layer() -> int:
+	return Arena.HIDDEN << (match_ref.fighters.keys().find(id) % 8)
+
+
+func _show_layers() -> void:
+	if not concealed and not _on_layer:
+		return
+	_on_layer = concealed
+	for n: VisualInstance3D in rig.find_children("*", "VisualInstance3D", true, false):
+		n.layers = hidden_layer() if concealed else 1
 
 
 func _pose(dt: float) -> void:

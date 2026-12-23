@@ -293,6 +293,8 @@ func strike(a: Fighter, f: Fighter, dmg: float, from: Vector3, knock: float, pie
 	if a and a.info.bot:
 		dmg *= Bot.LEVELS[a.info.get("level", Game.bot_level)].damage
 	var note := ""
+	var plain := dmg
+	var surprise := a != null and a.surprises()
 	if f.state != Fighter.BLOCK and f.forward().dot((f.global_position - from).slide(Vector3.UP).normalized()) > 0.5:
 		dmg *= 1.6
 		note = "BACKSTAB!"
@@ -302,12 +304,35 @@ func strike(a: Fighter, f: Fighter, dmg: float, from: Vector3, knock: float, pie
 	elif Game.twist == "heads" and a and a.st.ranged <= 0.0 and a.dir == Fighter.CHOP:
 		dmg *= 1.35
 		note = "BONK!"
+	if surprise: # instead of the other bonuses, not on top
+		dmg = maxf(dmg, plain * 1.8)
+		note = "SURPRISE!"
 	var r := _hurt(f, dmg, from, knock, pierce, guard, note, true, a if a and a.st.ranged <= 0.0 else null)
+	if surprise and r == "hit" and not f is Boss:
+		f.startled()
 	if a and r == "kill":
 		_credit(a.id, f)
 	elif a and r in ["hit", "guardbreak"]:
 		_pushed(f, a)
 	return r
+
+
+## Whoever stands in a bush can look out of it; for everybody else it stays solid.
+func _part_bushes() -> void:
+	var inside := {} # bush -> its layer
+	for k in views.size():
+		var i := arena.cover_at(views[k].subject.global_position) if is_instance_valid(views[k].subject) else -1
+		if i >= 0 and not inside.has(i):
+			inside[i] = Arena.PARTED << (k % 4)
+		views[k].look_from(i >= 0, inside.get(i, 0))
+	for i in arena.covers.size():
+		var layer: int = inside.get(i, 1)
+		if arena.covers[i].solid[0].layers == layer:
+			continue
+		for n in arena.covers[i].solid:
+			n.layers = layer
+		for n in arena.covers[i].ghost:
+			n.visible = layer != 1
 
 
 ## Whoever sends somebody into a danger gets the credit for what it does.
@@ -806,6 +831,7 @@ func apply_snapshot(d: Array) -> void:
 # --- showing what happened (every computer) -------------------------------------------------
 
 func _process(dt: float) -> void:
+	_part_bushes()
 	if _tremble > 0.0:
 		_tremble -= dt
 		for v in views:
