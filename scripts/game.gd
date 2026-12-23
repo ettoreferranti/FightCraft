@@ -9,7 +9,7 @@ signal notice(text: String)
 const PORT := 24545
 const DISCOVERY_PORT := 24546
 const ASK_PORT := 24549 # hosts answer here
-const DISCOVERY_TAG := "FIGHTCRAFT18" # change it when old versions can no longer join
+const DISCOVERY_TAG := "FIGHTCRAFT19" # change it when old versions can no longer join
 const MAX_PLAYERS := 8 # in the big arena
 const SMALL_ARENA := 4 # how many fit into the small one
 const MAX_HERE := 4 # split-screen players on one computer
@@ -38,6 +38,8 @@ var slots: Array = [] # {id, peer, dev, bot, loadout, ready, wins, color, team, 
 var teams := false # else everybody fights alone
 var boss_fight := false # or everybody together against the giant Santa or the dragon
 var royal := false # steal the crown, alone or in teams, instead of being the last one standing
+var castle := false # or everybody together builds a castle and holds it against raiders
+var best_waves := 0 # on this computer
 var fixed_boss := "santa" # who it is, or "surprise"
 var big := false # the big arena
 var phase := "menu" # menu, lobby, craft, fight
@@ -100,7 +102,7 @@ func slot_name(s: Dictionary) -> String:
 
 func plain_name(s: Dictionary) -> String:
 	if s.has("foe"):
-		return BOSSES[s.foe][0] if BOSSES.has(s.foe) else "Elf"
+		return BOSSES[s.foe][0] if BOSSES.has(s.foe) else "Raider" if s.foe == "raider" else "Elf"
 	if s.bot:
 		return "Santa" if costume(s) == "santa" else s.nick
 	var n: String = COLOR_NAMES[color_no(s)]
@@ -119,12 +121,17 @@ func color_of(s: Dictionary) -> Color:
 
 
 func same_side(a: Dictionary, b: Dictionary) -> bool:
-	return a.id == b.id or (teams and a.team == b.team) or (boss_fight and a.has("foe") == b.has("foe"))
+	return a.id == b.id or (teams and a.team == b.team) or (together() and a.has("foe") == b.has("foe"))
+
+
+## Everybody on one side, against the computer.
+func together() -> bool:
+	return boss_fight or castle
 
 
 ## How many parties would fight each other.
 func sides() -> int:
-	if boss_fight:
+	if together():
 		return 0 if slots.is_empty() else 2
 	var seen := {}
 	for s in slots:
@@ -139,10 +146,10 @@ func side_name(s: Dictionary) -> String:
 ## At Christmas the first computer fighter is Santa and the others are his elves.
 func costume(s: Dictionary) -> String:
 	if s.has("foe"):
-		return s.foe if s.foe != "dragon" else ""
+		return s.foe if s.foe not in ["dragon", "raider"] else ""
 	if look != "christmas":
 		return ""
-	if not s.bot or boss_fight:
+	if not s.bot or together():
 		return "hat"
 	for x in slots:
 		if x.bot:
@@ -202,6 +209,7 @@ func _reset() -> void:
 	teams = false
 	boss_fight = false
 	royal = false
+	castle = false
 	big = false
 	round_no = 0
 	twist = ""
@@ -284,7 +292,7 @@ func _process(dt: float) -> void:
 
 func _on_peer_connected(id: int) -> void:
 	if is_host():
-		_sync.rpc_id(id, slots, phase, round_no, info, arena_seed, look, teams, big, twist, boss_fight, royal)
+		_sync.rpc_id(id, slots, phase, round_no, info, arena_seed, look, teams, big, twist, boss_fight, royal, castle)
 
 
 func _on_peer_disconnected(id: int) -> void:
@@ -304,17 +312,18 @@ func _on_peer_disconnected(id: int) -> void:
 func _push() -> void:
 	if online:
 		multiplayer.multiplayer_peer.refuse_new_connections = phase != "lobby"
-	_sync.rpc(slots, phase, round_no, info, arena_seed, look, teams, big, twist, boss_fight, royal)
+	_sync.rpc(slots, phase, round_no, info, arena_seed, look, teams, big, twist, boss_fight, royal, castle)
 
 
 @rpc("authority", "call_local", "reliable")
-func _sync(s: Array, p: String, r: int, i: String, a: int, l: String, in_teams: bool, large: bool, silly: String, together: bool, for_crown: bool) -> void:
+func _sync(s: Array, p: String, r: int, i: String, a: int, l: String, in_teams: bool, large: bool, silly: String, as_one: bool, for_crown: bool, with_castle: bool) -> void:
 	var ended := _last_phase == "fight" and p == "craft" # the host has changed phase already
 	_last_phase = p
 	slots = s
 	teams = in_teams
-	boss_fight = together
+	boss_fight = as_one
 	royal = for_crown
+	castle = with_castle
 	big = large
 	phase = p
 	if ended:
@@ -422,10 +431,11 @@ func _short_team() -> int:
 ## Teams or everybody alone. People start together, computer fighters fill up both
 ## sides, so that they also fight each other. Without a mix they take turns.
 func set_teams(on: bool) -> void:
-	if not is_host() or phase != "lobby" or (teams == on and not boss_fight):
+	if not is_host() or phase != "lobby" or (teams == on and not together()):
 		return
 	teams = on
 	boss_fight = false
+	castle = false
 	var mixed := slots.any(func(s): return s.bot) and slots.any(func(s): return not s.bot)
 	var size := [slots.filter(func(s): return not s.bot).size(), 0]
 	for i in slots.size():
@@ -462,6 +472,7 @@ func set_boss_fight() -> void:
 		teams = false
 		boss_fight = true
 		royal = false
+		castle = false
 		_push()
 
 
@@ -470,7 +481,25 @@ func set_royal(on: bool) -> void:
 	if is_host() and phase == "lobby":
 		royal = on
 		boss_fight = boss_fight and not on
+		castle = castle and not on
 		_push()
+
+
+func set_castle() -> void:
+	if is_host() and phase == "lobby":
+		castle = true
+		teams = false
+		boss_fight = false
+		royal = false
+		_push()
+
+
+## Build, mend, take away or be ready: the castle decides if that is possible.
+@rpc("any_peer", "call_local", "reliable")
+func castle_ask(id: int, what: String, data: Array) -> void:
+	var s := slot(id)
+	if is_host() and match_node and match_node.castle and match_node.fighters.has(id) and not s.is_empty() and s.peer == _sender():
+		match_node.castle.ask(match_node.fighters[id], what, data)
 
 
 func may_rename(s: Dictionary) -> bool:
@@ -557,12 +586,12 @@ func _bot_gear() -> Dictionary:
 func begin() -> void:
 	if not is_host() or phase != "lobby" or slots.is_empty():
 		return
-	if slots.size() == 1 and not boss_fight: # Santa can be fought alone
+	if slots.size() == 1 and not together(): # Santa can be fought alone
 		add_bot()
 	if sides() < 2:
 		notice.emit("Everybody is in the same team! Press a team's name to change it.")
 		return
-	to_craft("The dragon flies: take something to shoot or throw!" if boss_fight and fixed_boss != "santa" else "")
+	to_craft("The dragon flies: take something to shoot or throw!" if boss_fight and fixed_boss != "santa" else "Hold the castle: a bow is useful on the walls, a hammer is not." if castle else "")
 
 
 func to_craft(message: String) -> void:
@@ -611,7 +640,7 @@ func start_fight() -> void:
 			s.loadout = Gear.SANTA.duplicate()
 		elif costume(s) == "elf": # elves are dressed by Rig
 			s.loadout.erase("look")
-	twist = Twists.pick(fixed_twist, _last_twist, _plain_rounds, _twist_bag)
+	twist = Twists.pick(fixed_twist, _last_twist, _plain_rounds, _twist_bag) if not castle else ""
 	_plain_rounds = 0 if twist else _plain_rounds + 1
 	if twist:
 		_last_twist = twist
@@ -625,6 +654,8 @@ func start_fight() -> void:
 		s.lock = lock
 	if boss_fight:
 		_call_boss()
+	elif castle:
+		_call_raiders()
 	info = ""
 	phase = "fight"
 	_push()
@@ -641,6 +672,18 @@ func _call_boss() -> void:
 	for i in Boss.elves(n):
 		var l: Dictionary = Gear.PRESETS[0].merged({"offhand": 0, "ranged": 0, "armor": 0}, true)
 		slots.append(foe.merged({"id": 901 + i, "foe": "elf", "hp": 55.0, "loadout": l, "color": 2, "level": clampi(bot_level, 1, 2)}))
+
+
+## Places for the raiders. Those who fall come again as somebody else in the same wave or the next.
+func _call_raiders() -> void:
+	var kinds := [ # sword, hammer, bow
+		{"handle": 0, "head": 0, "material": 1, "extra": 0, "offhand": 1, "armor": 0, "ranged": 0},
+		{"handle": 0, "head": 1, "material": 1, "extra": 0, "offhand": 0, "armor": 1, "ranged": 0},
+		{"handle": 1, "head": 3, "material": 1, "extra": 0, "offhand": 0, "armor": 1, "ranged": 0},
+		{"handle": 0, "head": 0, "material": 1, "extra": 0, "offhand": 0, "armor": 0, "ranged": 1}]
+	for i in (12 if big else 9):
+		slots.append({"id": 910 + i, "peer": 1, "dev": "bot", "bot": true, "ready": true, "wins": 0, "team": 9, "foe": "raider", "hp": 60.0,
+			"loadout": kinds[[0, 2, 1, 3][i % 4]].duplicate(), "color": 4, "level": 0})
 
 
 ## Everybody who plays on this computer adds to the same glory.
@@ -676,6 +719,10 @@ func _share_glory(winner_id: int, beaten: Dictionary) -> void:
 		if wore >= 2.0:
 			parts.append("+%d for the crown" % int(wore * 0.5))
 			s.glory += int(wore * 0.5)
+		var waves: int = match_node.castle.held if match_node and match_node.castle else 0
+		if waves > 0:
+			parts.append("+%d for %d waves" % [waves * 12, waves])
+			s.glory += waves * 12
 		if not winner.is_empty() and same_side(s, winner): # also those who fell for their team
 			var foes := slots.filter(func(x): return not same_side(x, s))
 			var alone := foes.all(func(x): return x.bot)
@@ -707,6 +754,12 @@ func finish_round(winner_id: int) -> void:
 	var w := slot(winner_id)
 	var it := String(BOSSES[boss_kind()][0]).to_lower().replace("santa", "Santa")
 	slots = slots.filter(func(s): return not s.has("foe"))
+	if castle:
+		var waves: int = match_node.castle.held if match_node and match_node.castle else 0
+		message = "Your castle held for %d wave%s!" % [waves, "" if waves == 1 else "s"] + ("  A new record!" if waves > best_waves else "  Your best: %d" % best_waves if best_waves else "")
+		best_waves = maxi(best_waves, waves)
+		_save_settings()
+		w = {}
 	if boss_fight and w.has("foe"):
 		message = "The %s won. Try again!" % it
 		w = {}
@@ -760,6 +813,7 @@ func load_settings() -> void:
 	fixed_boss = str(c.get_value("rules", "boss", "santa"))
 	if fixed_boss != "surprise" and not BOSSES.has(fixed_boss):
 		fixed_boss = "santa"
+	best_waves = int(c.get_value("castle", "waves", 0))
 	fixed_look = str(c.get_value("rules", "weather", ""))
 	if fixed_look not in Looks.ALL:
 		fixed_look = ""
@@ -782,6 +836,7 @@ func _save_settings() -> void:
 	c.set_value("rules", "lock", lock)
 	c.set_value("rules", "boss", fixed_boss)
 	c.set_value("rules", "weather", fixed_look)
+	c.set_value("castle", "waves", best_waves)
 	c.set_value("rules", "twist", fixed_twist)
 	c.set_value("twists", "bag", _twist_bag)
 	c.set_value("twists", "last", _last_twist)

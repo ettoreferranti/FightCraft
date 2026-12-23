@@ -103,6 +103,36 @@ three minutes it is whoever has most.
 - **Falling:** you are back after four seconds with new arrows, and nobody can hurt you for a moment.
 - In a team everybody's points count together, so protect whoever wears it.
 
+## Hold the castle
+
+Press *Hold the castle* in the lobby. Everybody defends the treasure in the middle together, also alone or with
+computer fighters. Raiders come in waves, each bigger than the last. How many waves can you hold?
+
+**Build.** Before each wave there is time to build. Everybody shares the same supplies.
+
+| Piece | Cost | Good for |
+|---|---|---|
+| Palisade | 4 | Cheap, but raiders can climb over it |
+| Stone wall | 8 | Too high to climb. Hammers break it, blades only scratch it |
+| Gate | 10 | Only your side can walk, strike and shoot through it |
+| Tower | 22 | Climb the ladder and shoot from the top |
+| Ballista | 20 | Its bolts go through several raiders. Fits on top of a tower |
+
+| | Mouse | Arrow keys | Controller |
+|---|---|---|---|
+| Choose a piece | Mouse wheel | `J` | LB |
+| Build, or mend | Left click | `,` | RT |
+| Turn it | `F` | `.` | RB |
+| Take it away (you get back what it is still worth) | Right click | `/` | LT |
+| Ready, let them come | `Q` | `L` | Press right stick |
+| Take hold of a ballista, let go | `E` | `M` | Y |
+
+**Defend.** Red arrows show where the next wave comes from. Raiders look for the easiest way in: around a wall, over it
+or through it. A gap in the right place leads them where you want them. Each raider at the treasure carries gold away,
+and the castle falls when it is all gone. Whoever falls is back after six seconds.
+
+**Mend.** A beaten wave brings new supplies. Computer fighters defend and use ballistas, but building is up to you.
+
 ## Boss fight
 
 *Boss fight* in the lobby puts everybody, people and computer fighters, on one side against a **giant Santa** or
@@ -285,6 +315,8 @@ where the others are hiding. So stay with your friends, and do not run after som
 - [x] Boss fight: everybody against a giant Santa, helping each other up
 - [x] A second boss: a dragon
 - [x] Steal the crown
+- [x] Hold the castle: walls, gates, towers and ballistas
+- [ ] Hold the castle: traps and more machines
 - [ ] Hold the castle: build defences together against waves of enemies
 - [x] Hiding in bushes, surprise attacks
 - [x] Names of your own, floating over the fighters
@@ -307,6 +339,7 @@ play uses the same path.
 | `match.gd` | One round: rules, hits, arrows, effects |
 | `fighter.gd`, `rig.gd` | Movement and combat; model and animation |
 | `paths.gd` | The map computer fighters find their way with: walking, climbing, jumping down |
+| `castle.gd`, `builder.gd`, `raider.gd` | Hold the castle: rules and pieces, building, the attackers |
 | `crown.gd` | Steal the crown: points, losing it, coming back |
 | `boss.gd`, `dragon.gd`, `dragon_body.gd` | The giant Santa; the dragon and its looks |
 | `twists.gd` | Silly rules for a single round |

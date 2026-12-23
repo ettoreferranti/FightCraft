@@ -374,6 +374,7 @@ func _lobby() -> void:
 	for r in [["alone", "Each alone", "alone", func(): Game.set_teams(false)], ["teams", "Teams", "teams", func(): Game.set_teams(true)],
 			["boss", "Boss fight", "boss", _press_boss],
 			["crown", "Steal the\ncrown", "crown", func(): Game.set_royal(not Game.royal)],
+			["castle", "Hold the\ncastle", "castle", Game.set_castle],
 			["small", "Small arena", "small_arena", func():
 				if not Game.set_big(false):
 					Sfx.play("thud")
@@ -383,7 +384,7 @@ func _lobby() -> void:
 			var space := Control.new()
 			space.custom_minimum_size.x = 6
 			h.add_child(space)
-		_rules[r[0]] = Ui.card(r[1], r[2], r[3], Vector2(122, 140))
+		_rules[r[0]] = Ui.card(r[1], r[2], r[3], Vector2(104, 140))
 		h.add_child(_rules[r[0]])
 	_show_boss()
 	var apart := Control.new()
@@ -393,11 +394,11 @@ func _lobby() -> void:
 	var arena := VBoxContainer.new()
 	arena.alignment = BoxContainer.ALIGNMENT_CENTER
 	h.add_child(arena)
-	arena.add_child(Ui.label("Arena number or word", 15, Color("c9b79a")))
+	arena.add_child(Ui.label("Arena number\nor word", 15, Color("c9b79a")))
 	var edit := LineEdit.new()
 	edit.placeholder_text = "new every round"
 	edit.text = str(Game.fixed_seed) if Game.fixed_seed >= 0 else ""
-	edit.custom_minimum_size = Vector2(190, 40)
+	edit.custom_minimum_size = Vector2(150, 40)
 	edit.focus_mode = Control.FOCUS_CLICK
 	edit.select_all_on_focus = true
 	edit.text_changed.connect(Game.choose_arena)
@@ -442,7 +443,7 @@ func _refresh_lobby() -> void:
 	var wide := 166.0 if Game.big else 210.0
 	_hint.text = ""
 	for r in _rules: # the chosen ones are lit
-		var on: bool = {"alone": not Game.teams and not Game.boss_fight, "teams": Game.teams, "boss": Game.boss_fight, "crown": Game.royal, "small": not Game.big, "big": Game.big}[r]
+		var on: bool = {"alone": not Game.teams and not Game.together(), "castle": Game.castle, "teams": Game.teams, "boss": Game.boss_fight, "crown": Game.royal, "small": not Game.big, "big": Game.big}[r]
 		var look: StyleBoxFlat = _rules[r].get_theme_stylebox("normal").duplicate()
 		look.bg_color = Color(0.36, 0.25, 0.15, 0.96) if on else Color(0.16, 0.125, 0.1, 0.88)
 		look.border_color = Color("b98f4a") if on else Color(1, 1, 1, 0.14)
@@ -479,7 +480,7 @@ func _refresh_lobby() -> void:
 		p.add_child(v)
 		if s.is_empty():
 			v.add_child(Ui.label("Free", 22, Color("a99f93")))
-			v.add_child(Ui.label("a computer joins you" if i == 1 and Game.slots.size() == 1 and not Game.boss_fight else "", 15, Color("a99f93")))
+			v.add_child(Ui.label("a computer joins you" if i == 1 and Game.slots.size() == 1 and not Game.together() else "", 15, Color("a99f93")))
 			continue
 		p.pressed.connect(func():
 			Sfx.play("thud", -8.0)

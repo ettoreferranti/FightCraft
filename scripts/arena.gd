@@ -26,6 +26,8 @@ var half := 22.0 # from the middle to the outside of the walls
 var spawns := [Vector3(-16, 0.1, 0), Vector3(16, 0.1, 0), Vector3(0, 0.1, -11.5), Vector3(0, 0.1, 11.5)]
 
 var blocks: Array = [] # {node, hp, min, above, col}
+var castle := false # open ground with a treasure in the middle, see Castle
+var pieces: Array = [] # those of the blocks that players have built
 var props: Array[Prop] = []
 var decks: Array = [] # platforms held up by poles: {node, size, down}
 var zones: Array = [] # ground that does something: {kind, frame, half, round, ...}
@@ -60,7 +62,9 @@ func _ready() -> void:
 		for t in [-1.0, 1.0]:
 			_tower(Vector3(s, 0, t) * (half - 2))
 			_fence(Vector3(s * (half - 2), 14, t * (half - 2)), Vector3(4, 12, 4))
-	if seed_no == 0 and not big:
+	if castle:
+		_open_ground()
+	elif seed_no == 0 and not big:
 		_classic()
 	else:
 		_generate()
@@ -74,6 +78,41 @@ func _ready() -> void:
 		add_child(falling)
 	if look == "christmas":
 		_festoon()
+
+
+## Room to build: nothing in the middle, some cover near the walls, four dark gateways for the raiders.
+func _open_ground() -> void:
+	spawns = []
+	for i in 8:
+		spawns.append(Vector3(0, 0.1, -3.4).rotated(Vector3.UP, i * TAU / 8.0))
+	var most := Castle.reach(half) + 1.0
+	_taken.append(Rect2(-most, -most, most * 2.0, most * 2.0))
+	var dark := Gear.mat(Color("0c0a0a"))
+	for way: Vector3 in Castle.WAYS:
+		var at := way * (half - 3.0)
+		_taken.append(Rect2(at.x - 4.0, at.z - 4.0, 8.0, 8.0))
+		var n := Node3D.new()
+		add_child(n)
+		n.look_at_from_position(way * (half - 1.02), way * half * 2.0)
+		Gear.add(n, Gear.box(4.4, 3.6, 0.1), Vector3(0, 1.8, 0), dark)
+		for x in [-2.4, 2.4]:
+			Gear.add(n, Gear.box(0.5, 4.2, 0.4), Vector3(x, 2.1, 0), _material("wood"))
+		Gear.add(n, Gear.box(5.6, 0.5, 0.5), Vector3(0, 4.0, 0), _material("wood"))
+	_box(Vector3(0, 0.35, 0), Vector3(1.3, 0.7, 0.8), "wood").get_child(1).visible = false # the chest is drawn by Castle
+	for i in (8 if big else 4):
+		_scatter(_bush.bind(Vector3.ZERO), Vector2(1.4, 1.4), 0.2)
+	for i in (4 if big else 2):
+		_scatter(_crates, Vector2(1.3, 0.7), 0.6)
+	for i in (2 if big else 1):
+		_scatter(_powder, Vector2(0.5, 0.5), 0.6)
+
+
+## The standing piece that covers this place on the ground, or -1.
+func piece_at(at: Vector3, margin := 0.0) -> int:
+	for i in pieces:
+		if blocks[i].hp > 0.0 and blocks[i].at.y < 1.0 and Castle.ground_of(blocks[i].piece, blocks[i].at, blocks[i].rot).grow(margin).has_point(Vector2(at.x, at.z)):
+			return i
+	return -1
 
 
 ## The original hand-made courtyard.
@@ -995,6 +1034,8 @@ func hit_block(index: int, power: float) -> bool:
 	var b: Dictionary = blocks[index]
 	if b.hp <= 0.0 or power < b.min:
 		return false
+	if b.has("piece") and b.kind == "stone" and power < 14.0: # blades only scratch it
+		power *= 0.4
 	b.hp -= power
 	return true
 

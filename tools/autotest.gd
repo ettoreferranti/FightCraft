@@ -38,6 +38,10 @@ extends Node
 ##   hazards dir=.. pictures of all of those (needs a window)
 ##   heft           heavy swings are hard to stop, chains tangle
 ##   whirl          weapons on a chain: tap, whirl, let go (dir=... for pictures)
+##   castle          building, mending, the ballista, waves and losing the treasure (dir= for pictures)
+##   siege           how many waves bots hold: people= plan=none|ring|gap|fence|fort level= rich=1
+##   castleshow      pictures of a castle, built and attacked (dir=)
+##   castlehost, castlejoin   the same over the network
 ##   crown [part=rules|show] [dir=]  steal the crown (pictures need a window)
 ##   crownhost, crownjoin   the same over the network, one each in two games on this computer
 ##   climb level=1 [seed=0] [first=1] [n=4]  an ordinary fight: somebody waits up on a platform or behind walls. How long until a computer fighter gets there?
@@ -5260,3 +5264,356 @@ func _packets() -> void:
 		_check(most < 1330, "%s: at most %d bytes in each of %d packets" % [boss if boss else "brawl", most, parts.size()])
 		_check(ids == m.fighters.keys(), "all %d fighters are in it once" % ids.size())
 		_check(things.size() == m.arena.props.size(), "and all %d crates" % things.size())
+
+
+func _castle_start(people: int, bots := 0) -> Match:
+	Game.start_local()
+	for i in people:
+		Game._req_add("test%d" % i, Gear.PRESETS[0])
+	Game.set_castle()
+	for i in bots:
+		Game.add_bot()
+	Game.begin()
+	for s in Game.my_slots():
+		Game._req_loadout(s.id, s.loadout, true)
+	if people == 0:
+		Game.start_fight()
+	await _steps(3)
+	var m: Match = Game.match_node
+	for v in m.views:
+		v.dev = ""
+		v._intro = 0.0
+	return m
+
+
+func _castle() -> void:
+	Game.start_local()
+	Game._req_add("test0", Gear.PRESETS[0])
+	Game.set_teams(true)
+	Game.set_castle()
+	_check(Game.castle and not Game.teams and not Game.boss_fight and not Game.royal, "the castle is a mode of its own")
+	if _args.has("dir"):
+		await _wait(2.5)
+		await _shot("castle_lobby")
+	Game.leave()
+	await _steps(3)
+	var m := await _castle_start(1)
+	var c := m.castle
+	var a: Fighter = m.fighters.values()[0]
+	_check(c != null and Game.phase == "fight", "one player may start alone")
+	if _args.has("dir"):
+		await _shot("castle_intro")
+	m.clock = Match.COUNTDOWN
+	await _steps(5)
+	_check(c.building and c.wave == 1 and c.supplies == 110, "time to build, with supplies (%d)" % c.supplies)
+	_check(m.castle.raiders().all(func(f): return f.absent and not f.visible), "no raiders yet")
+	_put(a, Vector3(0, 0.05, 4), 0)
+	await _steps(3)
+	c.ask(a, "build", ["wall", Vector3(0, 0, 7), 0])
+	await _steps(2)
+	_check(c.arena.pieces.size() == 1 and c.supplies == 102, "a wall for 8")
+	c.ask(a, "build", ["fence", Vector3(0, 0, 7), 0])
+	c.ask(a, "build", ["wall", Vector3(1, 0, 1), 0])
+	c.ask(a, "build", ["wall", Vector3(0, 0, 17), 0])
+	c.ask(a, "build", ["wall", Vector3(NAN, 0, 5), 0])
+	c.ask(a, "build", ["keep", Vector3(4, 0, 5), 0])
+	await _steps(2)
+	_check(c.arena.pieces.size() == 1 and c.supplies == 102, "not on another piece, on the treasure, too far away or nonsense")
+	c.ask(a, "build", ["gate", Vector3(2, 0, 7), 0])
+	c.ask(a, "build", ["tower", Vector3(-4, 0, 7), 2])
+	await _steps(2)
+	c.ask(a, "build", ["ballista", Vector3(-4, 0, 7), 0])
+	await _steps(2)
+	var top: int = c.arena.pieces[-1]
+	_check(c.arena.blocks[top].piece == "ballista" and c.arena.blocks[top].at.y == Castle.TOP, "a ballista on a tower")
+	_check(c.supplies == 50, "all that costs 60 in total (%d left)" % c.supplies)
+	# through the gate
+	_put(a, Vector3(2, 0.05, 5), PI)
+	_press(a, -1, Vector2(0, -1))
+	a.in_yaw = PI
+	await _steps(70)
+	_check(a.global_position.z > 8.0, "we walk through our gate (z %.1f)" % a.global_position.z)
+	var r: Fighter = c.raiders()[0]
+	r.absent = false
+	r.visible = true
+	r.revive(100.0, Vector3(2, 0.05, 7.8))
+	_put(r, Vector3(2, 0.05, 7.8), 0)
+	_put(a, Vector3(2, 0.05, 6.3), PI)
+	_press(a, Dev.LIGHT)
+	a.in_yaw = PI
+	await _steps(30)
+	_check(r.hp < 100.0, "our blades go through the bars of the gate (%.0f left)" % r.hp)
+	r.die()
+	await _steps(2)
+	_put(a, Vector3(0, 0.05, 5), PI)
+	_press(a, -1, Vector2(0, -1))
+	await _steps(60)
+	_check(a.global_position.z < 7.0, "but not through a wall")
+	_press(a, -1)
+	# damage, mend, remove
+	var wall: int = c.arena.pieces[0]
+	_check(not m._damage_block(wall, 100.0, a.id), "we do not break our own castle")
+	m._damage_block(wall, 100.0, r.id)
+	_check(c.arena.blocks[wall].hp == 320.0, "a hammer breaks stone (%.0f)" % c.arena.blocks[wall].hp)
+	m._damage_block(wall, 10.0, r.id)
+	_check(c.arena.blocks[wall].hp == 316.0, "a blade scratches it")
+	var before := c.supplies
+	c.ask(a, "mend", [wall])
+	await _steps(1)
+	_check(c.arena.blocks[wall].hp == 420.0 and c.supplies < before, "mending costs %d" % (before - c.supplies))
+	before = c.supplies
+	c.ask(a, "remove", [c.arena.pieces[1]])
+	await _steps(1)
+	_check(c.supplies == before + 10 and c.arena.blocks[c.arena.pieces[1]].hp == 0.0, "taking the gate away gives it all back")
+	# up the tower, man the ballista, shoot
+	_put(a, Vector3(-4, Castle.TOP + 0.05, 8.0), 0)
+	await _steps(5)
+	_check(a.grounded and a.global_position.y > 3.3, "one can stand on the tower (%.1f)" % a.global_position.y)
+	_press(a, Dev.SHOVE)
+	await _steps(4)
+	_check(a.manning == top, "shove takes hold of the ballista")
+	r.absent = false
+	r.revive(100.0, Vector3(-4, 0.05, 15))
+	r.visible = true
+	_put(r, Vector3(-4, 0.05, 15), 0)
+	a.in_yaw = PI + 0.12
+	a.in_pitch = -0.6
+	m.set_physics_process(true)
+	await _steps(2)
+	var at_first := r.hp
+	a._press(Dev.LIGHT) if a.has_method("_press") else _press(a, Dev.LIGHT)
+	a.in_yaw = PI + 0.12
+	a.in_pitch = -0.6
+	await _steps(1)
+	_check(c.loads.get(top, 0.0) > 0.0, "it shoots and has to be loaded again")
+	await _steps(30)
+	_check(r.hp < at_first - 50.0, "the bolt hits hard: %.0f of %.0f left" % [r.hp, at_first])
+	_press(a, Dev.SHOVE)
+	await _steps(4)
+	_check(a.manning < 0, "and lets go")
+	r.die()
+	await _steps(2)
+	# ready starts the wave
+	c.ask(a, "ready", [])
+	await _steps(3)
+	_check(not c.building, "everybody ready: the wave comes")
+	c.ask(a, "build", ["fence", Vector3(4, 0, 5), 0])
+	await _steps(1)
+	_check(c.arena.pieces.size() == 4, "no building during the wave")
+	await _steps(200)
+	_check(c.raiders().any(func(f): return f.state != Fighter.DEAD and f.visible), "raiders are here")
+	a.die()
+	await _steps(60 * 7)
+	_check(a.state != Fighter.DEAD and not m.over, "a fallen defender comes back")
+	# tower falls with the ballista
+	m._damage_block(c.arena.pieces[2], 9999.0, r.id)
+	await _steps(40)
+	_check(c.arena.blocks[top].hp <= 0.0 or c.arena.blocks[top].node.collision_layer == 0, "the ballista falls with its tower")
+	for i in 40: # beat the wave
+		c.to_come = 0
+		for f in c.raiders():
+			if f.state != Fighter.DEAD:
+				f.die()
+		await _steps(2)
+		if c.building:
+			break
+	_check(c.building and c.held == 1 and c.wave == 2, "wave beaten, time to build again")
+	c.ask(a, "ready", [])
+	await _steps(5)
+	c.gold = 0.1
+	_put(a, Vector3(-18, 0.05, -18), 0)
+	var one: Fighter = c.raiders()[1]
+	c._send(one)
+	_put(one, Vector3(0, 0.05, 1.4), 0)
+	var t := 0
+	while not m.over and t < 400:
+		await _steps(1)
+		t += 1
+	_check(c.lost and m.over, "no treasure left: the castle has fallen")
+	while Game.phase == "fight":
+		await get_tree().physics_frame
+	_check("1 wave" in Game.info and Game.best_waves == 1, "the message: " + Game.info)
+	_check(Game.slots.size() == 1 and Game.slots[0].wins == 0, "the raiders are gone again")
+
+
+func _note(t: String) -> void:
+	print("  note ", t)
+
+
+## Layouts to try: none, ring (stone all round with a gate), gap (ring with an opening), fence.
+func _castle_plan(kind: String) -> Array:
+	var out := []
+	if kind == "none":
+		return out
+	var piece := "fence" if kind == "fence" else "wall"
+	for side in 4:
+		for k in 5:
+			var at := Vector3(-4 + k * 2, 0, -5).rotated(Vector3.UP, side * PI / 2.0).round()
+			if k == 2 and side == 0:
+				if kind != "gap":
+					out.append(["gate", at, side])
+			else:
+				out.append([piece, at, side])
+	if kind == "fort": # and a ballista on a tower behind the wall, on two sides
+		for p in [Vector3(-3, 0, -3), Vector3(3, 0, 3)]:
+			out.append(["tower", p, 0])
+			out.append(["ballista", p, 0])
+	return out
+
+
+## people= bots, plan=, level=, rich= (supplies do not matter)
+func _siege() -> void:
+	Game.bot_level = int(_args.get("level", "1"))
+	Game.health = 1
+	var m := await _castle_start(0, int(_args.get("people", "2")))
+	var c := m.castle
+	m.clock = Match.COUNTDOWN
+	await _steps(3)
+	var who: Fighter = c.defenders()[0]
+	var plan := _castle_plan(_args.get("plan", "ring"))
+	var since := 0.0
+	var smashed := {}
+	var over_wall := 0
+	var log := []
+	for wave in 14:
+		for p in plan: # build what there is money for, the rest later
+			if (c.arena.piece_at(p[1]) < 0 or p[0] == "ballista" and c.arena.pieces.all(func(i): return c.arena.blocks[i].piece != "ballista" or c.arena.blocks[i].hp <= 0.0 or c.arena.blocks[i].at.distance_to(p[1]) > 4.0)) and (_args.has("rich") or c.supplies >= Castle.PIECES[p[0]].cost):
+				if _args.has("rich"):
+					c.supplies = 9999
+				who.global_position = Vector3(p[1].x * 0.6, 0.05, p[1].z * 0.6)
+				await _steps(1)
+				c.ask(who, "build", [p[0], p[1], p[2]])
+				await _steps(1)
+		for i in c.arena.pieces:
+			c.ask(who, "mend", [i])
+		var stood := c.arena.pieces.filter(func(i): return c.arena.blocks[i].hp > 0.0).size()
+		_put(who, c.home_of(who), 0)
+		await _steps(60)
+		c.left = 0.0
+		var t := 0.0
+		var g := c.gold
+		await _steps(5)
+		while not c.building and not m.over and t < 240.0:
+			await _steps(30)
+			t += 0.5
+		var stands := c.arena.pieces.filter(func(i): return c.arena.blocks[i].hp > 0.0).size()
+		log.append("w%d %ds gold %d->%d pieces %d->%d" % [wave + 1, t, g, c.gold, stood, stands])
+		if t >= 240.0:
+			for f in c.raiders():
+				if f.state != Fighter.DEAD:
+					log.append("STUCK %s at %s" % [Gear.weapon_name(f.info.loadout), f.global_position])
+			break
+		if m.over:
+			break
+	_note("%s, %s bots level %s: held %d %s | %s" % [_args.get("plan", "ring"), _args.get("people", "2"), _args.get("level", "1"), c.held, c.tally, " | ".join(log)])
+
+
+func _castlehost() -> void:
+	_check(Game.start_host() == "", "hosting")
+	Game.add_player("host_dev")
+	while Game.slots.size() < 2:
+		await get_tree().process_frame
+	await _wait(0.5)
+	Game.set_castle()
+	Game.begin()
+	Game.send_loadout(Game.my_slots()[0].id, Gear.PRESETS[0], true)
+	while Game.phase != "fight":
+		await get_tree().process_frame
+	var m: Match = Game.match_node
+	var other: Fighter = m.fighters.values()[1]
+	await _wait(8.0)
+	_check(m.castle.arena.pieces.size() == 1, "the other one built a wall")
+	m._damage_block(m.castle.arena.pieces[0], 60.0, m.castle.raiders()[0].id)
+	m.castle.ask(m.fighters.values()[0], "ready", [])
+	await _wait(6.0)
+	_check(not m.castle.building, "both ready: it begins")
+	other.die()
+	await _wait(8.0)
+	_check(other.state != Fighter.DEAD, "the other one is back")
+	m.castle.gold = 0.0
+	while Game.phase == "fight":
+		await get_tree().process_frame
+	await _wait(1.0)
+
+
+func _castlejoin() -> void:
+	await _wait(1.0)
+	Game.join("127.0.0.1")
+	while Game.phase != "lobby":
+		await get_tree().process_frame
+	Game.add_player("join_dev")
+	while Game.phase != "craft":
+		await get_tree().process_frame
+	_check(Game.castle, "the other computer knows about the castle")
+	Game.send_loadout(Game.my_slots()[0].id, Gear.PRESETS[1], true)
+	while Game.phase != "fight":
+		await get_tree().process_frame
+	var m: Match = Game.match_node
+	var c := m.castle
+	var me: Fighter = m.views[0].fighter
+	while c.wave == 0:
+		await get_tree().process_frame
+	_check(c.building and c.supplies > 100, "it sees the supplies (%d)" % c.supplies)
+	var had := c.supplies
+	var at := (me.global_position * Vector3(1, 0, 1)).normalized() * 7.0
+	Game.castle_ask.rpc_id(1, me.id, "build", ["wall", at, 0])
+	Game.castle_ask.rpc_id(1, m.fighters.values()[0].id, "build", ["wall", -at, 0]) # not ours to command
+	await _wait(1.5)
+	_check(c.arena.pieces.size() == 1 and c.supplies == had - 8, "it builds one wall")
+	Game.castle_ask.rpc_id(1, me.id, "ready", [])
+	var seen := {}
+	while Game.phase == "fight":
+		if is_instance_valid(c) and is_instance_valid(me):
+			if c.arena.pieces and c.arena.blocks[c.arena.pieces[0]].hp < 420.0:
+				seen.hurt = true
+			if not c.building:
+				seen.wave = true
+			if c.raiders().any(func(f): return f.visible and f.state != Fighter.DEAD and f.shown_position().length() < 17.0):
+				seen.raiders = true
+			if me.state == Fighter.DEAD:
+				seen.fell = true
+			elif seen.has("fell") and me.hp > 50.0:
+				seen.back = true
+		await get_tree().process_frame
+	_check(["hurt", "wave", "raiders", "fell", "back"].all(func(k): return seen.has(k)), "it sees the damage, the wave, raiders walking, falling and coming back %s" % [seen.keys()])
+	_check("castle" in Game.info, "and the result: " + Game.info)
+
+
+## Pictures of a small castle being built and attacked.
+func _castleshow() -> void:
+	var m := await _castle_start(1, 1)
+	var c := m.castle
+	var v: PlayerView = m.views[0]
+	var a := v.fighter
+	m.clock = Match.COUNTDOWN + 2.0
+	await _steps(5)
+	c.supplies = 900
+	for p in _castle_plan("fort"):
+		a.global_position = Vector3(p[1].x * 0.6, 0.05, p[1].z * 0.6)
+		await _steps(1)
+		c.ask(a, "build", [p[0], p[1], p[2]])
+		await _steps(1)
+	c.supplies = 64
+	c.left = 60.0
+	_put(a, Vector3(1, 0.05, 9.5), PI)
+	v.yaw = PI
+	v.pitch = -0.35
+	v.dev = "kbm"
+	v.builder.chosen = 2
+	await _wait(1.2)
+	await _shot("castle_build")
+	_put(a, Vector3(9, 0.05, -12), 2.4)
+	v.yaw = 2.4
+	v.pitch = -0.2
+	v.builder.chosen = 0
+	await _wait(1.0)
+	await _shot("castle_outside")
+	m._damage_block(c.arena.pieces[0], 200.0, c.raiders()[0].id)
+	c.wave = 4
+	c.sides = [0, 1]
+	c.ask(a, "ready", [])
+	_put(a, Vector3(3, Castle.TOP + 0.05, 4), 0)
+	v.yaw = 0.0
+	v.pitch = -0.25
+	await _wait(9.0)
+	await _shot("castle_wave")

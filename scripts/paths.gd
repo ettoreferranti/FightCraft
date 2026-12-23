@@ -20,6 +20,8 @@ var _floors := {} # column -> ids of the floors in it
 var _ups := {} # id between a floor and the one above it -> true if there is a ladder
 var _of := {} # floor id -> those ids next to it
 var _ladders: Array = []
+var _walls := {} # id of a place inside something players have built -> its block
+var _raid := false # may the next way go through walls?
 var _next := 1
 var _todo: Array = [] # columns whose floors are still to be found
 var _to_link: Array = []
@@ -50,7 +52,7 @@ func touch(at: Vector3, around: float, wait := 0.1) -> void:
 func update(dt: float) -> void:
 	if not _space:
 		_space = _arena.get_world_3d().direct_space_state
-		_ladders = _arena.get_children().filter(func(c): return c.is_in_group("climbable"))
+	_ladders = _arena.get_tree().get_nodes_in_group("climbable").filter(func(c): return c.get_parent() == _arena and not c.is_queued_for_deletion()) if _to_link else []
 	for b in _broken.duplicate():
 		b[0] -= dt
 		if b[0] <= 0.0 and ready:
@@ -84,6 +86,7 @@ func _forget(at: Vector3, around: float) -> void:
 						_star.remove_point(up)
 					_ups.erase(up)
 				_of.erase(id)
+				_walls.erase(id)
 				_star.remove_point(id)
 			_floors.erase(col)
 			_todo.append(col)
@@ -116,6 +119,19 @@ func _find_floors(col: Vector2i) -> void:
 		from.y = hit.position.y - 0.05
 		if from.y < 0.1:
 			break
+	if _arena.pieces:
+		var in_piece := _arena.piece_at(from, 0.35)
+		if in_piece >= 0:
+			for id in ids.duplicate():
+				if _star.get_point_position(id).y < 0.5:
+					_star.remove_point(id)
+					ids.erase(id)
+			var piece: String = _arena.blocks[in_piece].piece
+			_star.add_point(_next, Vector3(from.x, 0.0, from.z), Castle.PIECES[piece].toil if _raid else 1.0)
+			_star.set_point_disabled(_next, not _raid and piece != "gate")
+			_walls[_next] = in_piece
+			ids.append(_next)
+			_next += 1
 	_floors[col] = ids
 
 
@@ -139,7 +155,7 @@ func _join(a: int, b: int, straight: bool) -> void:
 		if straight or _fits((pa + pb) * 0.5):
 			_star.connect_points(a, b)
 		return
-	if not straight:
+	if not straight or _walls.has(a) or _walls.has(b):
 		return
 	var low := a if rise > 0.0 else b
 	var high := b if rise > 0.0 else a
@@ -199,6 +215,8 @@ func _floor_at(at: Vector3, most := 3.0) -> int:
 				if maxi(absi(x), absi(z)) != r:
 					continue
 				for id in _floors.get(c + Vector2i(x, z), []):
+					if _star.is_point_disabled(id):
+						continue
 					var p := _star.get_point_position(id)
 					var d := Vector2(p.x - at.x, p.z - at.z).length() + absf(p.y - at.y) * (1.0 if p.y < at.y + 0.3 else 4.0)
 					if d < least and absf(p.y - at.y) < most:
@@ -210,7 +228,7 @@ func _floor_at(at: Vector3, most := 3.0) -> int:
 
 
 ## Can one just walk there in a straight line?
-func straight(from: Vector3, to: Vector3) -> bool:
+func straight(from: Vector3, to: Vector3, raid := false) -> bool:
 	var flat := Vector2(to.x - from.x, to.z - from.z).length()
 	var steps := ceili(flat / 0.4)
 	var y := from.y
@@ -219,6 +237,8 @@ func straight(from: Vector3, to: Vector3) -> bool:
 		var found := false
 		for id in _floors.get(_column(at), []):
 			var p := _star.get_point_position(id)
+			if _walls.has(id) and (raid or _arena.blocks[_walls[id]].piece != "gate"):
+				continue
 			if absf(p.y - y) < 0.55 and _star.get_point_weight_scale(id) < DANGER_WEIGHT:
 				y = p.y
 				found = true
@@ -229,7 +249,14 @@ func straight(from: Vector3, to: Vector3) -> bool:
 
 
 ## The way from here to there: [[place, kind, id]], kind being "walk", "climb" or "ladder". It ends as close as one can get.
-func way(from: Vector3, to: Vector3) -> Array:
+## A raider may also hack through walls (kind "smash", with the block as id), if that is worth it.
+func way(from: Vector3, to: Vector3, raid := false) -> Array:
+	if raid != _raid:
+		_raid = raid
+		for id in _walls:
+			var piece: String = _arena.blocks[_walls[id]].piece
+			_star.set_point_disabled(id, not raid and piece != "gate")
+			_star.set_point_weight_scale(id, Castle.PIECES[piece].toil if raid else 1.0)
 	var a := _floor_at(from)
 	var b := _floor_at(to)
 	if a < 0 or b < 0:
@@ -252,6 +279,9 @@ func way(from: Vector3, to: Vector3) -> Array:
 			kind = "ladder" if _ups[id] else "climb"
 			up = id
 			continue
+		if raid and _walls.has(id):
+			kind = "smash"
+			up = _walls[id]
 		out.append([_star.get_point_position(id), kind, up])
 		kind = "walk"
 	return out

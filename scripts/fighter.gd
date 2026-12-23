@@ -44,6 +44,7 @@ var max_hp := MAX_HP
 var girth := 0.0 # how much wider and taller than a normal fighter
 var extra := 0.0
 var help := 0.0 # fallen in a boss fight: 1 is back on your feet
+var manning := -1 # the ballista in their hands, see Castle
 var carried := false # in the claws of the dragon
 var struggle := 0.0 # presses to get loose
 var absent := false # an elf who has not been called yet
@@ -279,6 +280,11 @@ func simulate(dt: float) -> void:
 	if carried: # the dragon moves us
 		stamina = minf(100.0, stamina + dt * 10.0)
 		return
+	if manning >= 0:
+		in_move = Vector2.ZERO
+		in_held = 0
+		_queued = -1
+		_turn(in_yaw, dt * 14.0)
 	_queue_t -= dt
 	_combo_t -= dt
 	if _queue_t <= 0.0 or not active:
@@ -1007,8 +1013,10 @@ func revive(health: float, at := Vector3.INF) -> void:
 # --- climbing ------------------------------------------------------------------
 
 func _ray(from: Vector3, to: Vector3, mask: int) -> Dictionary:
-	var q := PhysicsRayQueryParameters3D.create(from, to, mask, [get_rid()])
-	return get_world_3d().direct_space_state.intersect_ray(q)
+	var past: Array[RID] = [get_rid()]
+	for gate in get_collision_exceptions(): # the bars of your own gates stop nothing of yours
+		past.append(gate.get_rid())
+	return get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(from, to, mask, past))
 
 
 func _ladder(dir: Vector3) -> bool:
