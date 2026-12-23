@@ -30,6 +30,7 @@ extends Node
 ##   lock           what the lock on setting allows
 ##   ambush         legendary computer fighters lie in wait; rustling leaves
 ##   names [dir=]   typing a name in the lobby, and names over the fighters (pictures need a window)
+##   schmutzli [dir=]   Santa, Schmutzli and the elves at Christmas (pictures need a window)
 ##   boss [dir=]    the giant Santa (pictures need a window)
 ##   dragon [part=air|grab|ground|end] [dir=]  the other boss (pictures need a window)
 ##   bosshost, bossjoin [foe=dragon]   the same fight over the network, one each in two games on this computer
@@ -1781,7 +1782,7 @@ func _wardrobe() -> void:
 					rig.pose(Fighter.IDLE, 0, false, 5.0, k != 1, 0, 0.016)
 				worst = maxi(worst, rig._meshes.size())
 	print("  note  at most %d shapes in one fighter" % worst)
-	for costume in ["hat", "santa", "elf"]:
+	for costume in ["hat", "santa", "schmutzli", "elf"]:
 		for i in 20:
 			var l: Dictionary = Gear.PRESETS[0].duplicate()
 			l.look = Wardrobe.random()
@@ -4449,6 +4450,65 @@ func _bossjoin() -> void:
 		seen.walks = true
 	_check(seen.has(Boss.THROW) and ["walks", "elves", "hurt", "beaten", "up"].all(func(k): return seen.has(k)), "the other computer sees him walk, throw, get angry, call elves, fall, and itself helped up %s" % seen)
 	_check(Game.phase == "craft" and Game.slots.size() == 2 and Game.slots[1].wins == 1, "and the result")
+
+
+## Santa, Schmutzli and the elves: who is who, and what Schmutzli looks like (pictures need a window).
+func _schmutzli() -> void:
+	Game.fixed_look = "christmas"
+	Game.fixed_seed = 7
+	Game.start_local()
+	Game._req_add("test", Gear.PRESETS[0].duplicate())
+	Game.look = "christmas"
+	for i in 4:
+		Game.add_bot()
+	var names := Game.slots.map(func(s): return Game.costume(s))
+	_check(names == ["hat", "santa", "schmutzli", "elf", "elf"], "at Christmas: %s" % [names])
+	_check(Game.slot_name(Game.slots[2]) == "Schmutzli" and Game.slot_name(Game.slots[1]) == "Santa", "they are called Santa and Schmutzli")
+	_check(Gear.cost(Gear.SCHMUTZLI) <= Gear.BUDGET and Gear.is_valid(Gear.SCHMUTZLI), "Schmutzli's gear is allowed (%d points)" % Gear.cost(Gear.SCHMUTZLI))
+	if _args.has("dir"):
+		await _wait(4.0)
+		await _shot("schmutzli_lobby")
+	Game.begin()
+	for s in Game.slots.duplicate():
+		if not s.bot:
+			Game._req_loadout(s.id, s.loadout, true)
+	await _steps(5)
+	var m: Match = Game.match_node
+	var fs := m.fighters.values()
+	var it: Fighter = fs[2]
+	_check(it.st.reach > 1.0 and it.info.loadout.head == 13 and it.max_hp == fs[1].max_hp, "in the fight with a switch, and as healthy as everybody")
+	m.bots.clear()
+	m.clock = 10.0
+	for v in m.views:
+		v.dev = ""
+		v.set_process(false)
+		v.visible = v == m.views[0]
+	for i in 5:
+		_put(fs[i], Vector3(-19 + i * 1.3, 0.05, 4.5), 180)
+	await _steps(40)
+	_press(it, Dev.SWITCH)
+	await _steps(30)
+	_check(it.st.ranged > 0.0, "there are nuts to throw")
+	_press(it, Dev.LIGHT)
+	await _steps(16)
+	_check(m._arrows.size() == 1, "and one flies")
+	_press(it, Dev.SWITCH)
+	await _steps(40)
+	if _args.has("dir"):
+		var cam := Camera3D.new()
+		m.views[0]._view.add_child(cam)
+		cam.fov = 40
+		cam.make_current()
+		for p in [["all", Vector3(-16.4, 1.0, 4.5), Vector3(0, 0.6, 7.5)], ["front", fs[2].global_position + Vector3.UP * 1.05, Vector3(0.7, 0.3, 3.2)], ["back", fs[2].global_position + Vector3.UP * 1.05, Vector3(1.6, 0.6, -2.9)],
+			["face", fs[2].global_position + Vector3.UP * 1.65, Vector3(0.3, 0.05, 1.3)]]:
+			cam.look_at_from_position(p[1] + p[2], p[1])
+			await _steps(3)
+			await _shot("schmutzli_" + p[0])
+	# with the giant Santa
+	Game.fixed_look = "sun"
+	var fight := await _against_santa([Gear.PRESETS[0].duplicate()])
+	var help := fight.fighters.values().filter(func(f): return f.info.get("foe", "") == "elf")
+	_check(help.size() == Boss.elves(1) and help.filter(func(f): return Game.costume(f.info) == "schmutzli").size() == 1 and help.all(func(f): return f.max_hp == help[0].max_hp), "one of the giant Santa's helpers is Schmutzli, no healthier than an elf")
 
 
 func _raid() -> void:

@@ -93,6 +93,7 @@ const MASTERS := [
 ]
 
 ## Santa's gear: big, strong and made to look like a candy cane by Rig.
+const SCHMUTZLI := {"handle": 1, "head": 13, "material": 2, "extra": 1, "offhand": 0, "armor": 1, "ranged": 4} # a switch, and nuts to throw
 const SANTA := {"handle": 1, "head": 3, "material": 2, "extra": 0, "offhand": 0, "armor": 2, "ranged": 0}
 
 

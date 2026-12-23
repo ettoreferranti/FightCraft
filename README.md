@@ -88,7 +88,8 @@ Christmas, or a surprise each round. It changes the fight:
   crack, so that even a sword can break them. Whoever runs or attacks may stumble; sneak to stay steady.
 
 Christmas never comes up
-by surprise: choose it, add a computer fighter, and you fight Santa (more of them are elves).
+by surprise: choose it, add a computer fighter, and you fight Santa. The second one is **Schmutzli**, with a birch switch
+and walnuts and mandarins to throw; all others are elves.
 
 From a terminal: `godot --path . -- seed=1234 weather=garden`
 
@@ -150,7 +151,7 @@ Bosses get more health the more of you there are, and can also be fought alone.
 - **Stomp and leap:** a glowing ring runs along the ground. Jump over it! A red circle shows where he will land.
 - **Presents:** they explode. Red circles show where they come down.
 - **Walls, poles and crates** do not stop him, and powder barrels hurt him too.
-- At **half his health** he roars, then he is faster, strikes two or three times in a row and has a few elves with him.
+- At **half his health** he roars, then he is faster, strikes two or three times in a row and has Schmutzli and a few elves with him.
 
 He is meant to be hard: keep moving, stay out of the red circles and help each other up. Hiding behind him does
 not work, he stomps.

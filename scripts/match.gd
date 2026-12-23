@@ -1089,6 +1089,8 @@ func on_event(kind: String, d: Array) -> void:
 				knife.rotation_degrees.x = -90
 				knife.position.z = 0.15
 				look.add_child(knife)
+			elif shot == 10 and fighters.has(d[1]) and Game.costume(fighters[d[1]].info) == "schmutzli":
+				Rig.add_nut(look, d[0])
 			elif shot == 10: # star, flying flat
 				var star := Gear.build_weapon({"handle": 0, "head": 10, "material": 3, "extra": 0, "offhand": 0, "armor": 0, "ranged": 0})
 				star.rotation_degrees.z = 90

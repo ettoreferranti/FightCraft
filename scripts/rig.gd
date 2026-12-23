@@ -272,8 +272,11 @@ func equip(side: bool) -> void:
 	_trail_pts.clear()
 
 
-## Christmas outfits: "hat" for players, "santa" and "elf" for computer fighters.
+## Christmas outfits: "hat" for players, "santa", "schmutzli" and "elf" for computer fighters.
 func dress_up(costume: String) -> void:
+	if costume == "schmutzli":
+		_dress_schmutzli()
+		return
 	var red := Gear.mat(Color("c4161c"))
 	var white := Gear.mat(Color("fbfbff"))
 	var cloth := Gear.mat(Color("1f7a3a")) if costume == "elf" else red
@@ -318,6 +321,84 @@ func dress_up(costume: String) -> void:
 	scale = Vector3.ONE * {"santa": 1.12, "elf": 0.85}.get(costume, 1.0)
 	_merge(self)
 	_find_meshes()
+
+
+## Santa's companion from Switzerland: a dark hooded robe, a grey beard, a sack and a birch switch.
+func _dress_schmutzli() -> void:
+	var was := team
+	var l := loadout.duplicate()
+	l.look = Wardrobe.DEFAULT.merged({"hat": 1, "hair": 0, "hair_color": 5, "face": 0, "beard": 3, "outfit": 2, "color": 2, "shoes": 2, "back": 1}, true)
+	setup(l, Color("573c2b"))
+	team = was
+	var robe := Gear.mat(Color("573c2b"), 0.0, 1.0)
+	var shade := Gear.mat(Color("34221a"), 0.0, 1.0)
+	var rope := Gear.mat(Color("c9ae7c"), 0.0, 1.0)
+	# the hood: open in front, with a thick rim and a tip that hangs down behind
+	Gear.add(_head, Gear.ball(0.215), Vector3(0, 0.2, 0.055), robe).scale = Vector3(1.0, 1.1, 1.0)
+	var rim := TorusMesh.new()
+	rim.inner_radius = 0.145
+	rim.outer_radius = 0.21
+	rim.rings = 24
+	rim.ring_segments = 8
+	Gear.add(_head, rim, Vector3(0, 0.19, -0.075), shade, Vector3(84, 0, 0)).scale = Vector3(1.0, 1.3, 1.12)
+	Gear.add(_head, Gear.cyl(0.0, 0.13, 0.3, 12), Vector3(0, 0.33, 0.2), robe, Vector3(118, 0, 0))
+	Gear.add(_body, Gear.cyl(0.12, 0.29, 0.14, 16), Vector3(0, 0.575, 0.05), robe).scale.z = 0.7 # over the shoulders
+	Gear.add(_body, Gear.ball(0.295), Vector3(0, 0.55, 0), robe).scale = Vector3(1, 0.4, 0.68)
+	for x in [-1.0, 1.0]: # bushy eyebrows
+		Gear.add(_head, Gear.ball(0.03), Vector3(x * 0.062, 0.245, -0.15), Gear.mat(Color("9b9b9b"), 0.0, 1.0), Vector3(0, 0, x * 14)).scale = Vector3(1.5, 0.5, 0.7)
+	for arm in [_arm_r, _arm_l]: # wide sleeves
+		var half: float = _bones[arm].length * 0.5
+		Gear.add(_bones[arm].upper, Gear.ball(0.135), Vector3(0, 0.0, 0), robe)
+		Gear.add(_bones[arm].upper, Gear.cyl(0.115, 0.105, half + 0.04, 12), Vector3(0, -half * 0.5, 0), robe)
+		Gear.add(_bones[arm].lower, Gear.cyl(0.1, 0.135, half * 0.75, 12), Vector3(0, -half * 0.36, 0), robe)
+	# a rope for a belt, and the sack
+	Gear.add(_head, Gear.cyl(0.095, 0.012, 0.36, 10), Vector3(0, -0.13, -0.185), Gear.mat(Color("a3a3a3"), 0.0, 1.0), Vector3(-6, 0, 0)).scale.z = 0.5 # the beard lies on the robe
+	Gear.add(_body, Gear.cyl(0.235, 0.235, 0.045, 18), Vector3(0, 0.1, 0), rope).scale.z = 0.85
+	Gear.add(_body, Gear.cyl(0.014, 0.018, 0.3, 6), Vector3(0.09, -0.06, -0.235), rope)
+	var jute := Gear.mat(Color("a5875a"), 0.0, 1.0)
+	Gear.add(_body, Gear.ball(0.25), Vector3(-0.04, 0.25, 0.34), jute).scale = Vector3(0.95, 1.1, 0.8)
+	Gear.add(_body, Gear.cyl(0.09, 0.05, 0.12, 10), Vector3(-0.04, 0.56, 0.29), jute, Vector3(-15, 0, 0))
+	Gear.add(_body, Gear.cyl(0.062, 0.062, 0.03, 10), Vector3(-0.04, 0.51, 0.3), rope)
+	_switch()
+	if _side_w and _side_l.head == 10:
+		for c in _side_w.get_children():
+			c.visible = false
+		add_nut(_side_w, 0)
+	scale = Vector3.ONE * 1.06
+	_merge(self)
+	_find_meshes()
+
+
+## What Schmutzli throws: walnuts and mandarins.
+static func add_nut(to: Node3D, i: int) -> void:
+	if i % 2 == 0:
+		Gear.add(to, Gear.ball(0.075), Vector3.ZERO, Gear.mat(Color("b07a44"), 0.0, 1.0)).scale = Vector3(0.9, 0.9, 1.15)
+		Gear.add(to, Gear.cyl(0.078, 0.078, 0.012, 12), Vector3.ZERO, Gear.mat(Color("7c5230"), 0.0, 1.0), Vector3(0, 0, 90)).scale.z = 1.12
+	else:
+		Gear.add(to, Gear.ball(0.09), Vector3.ZERO, Gear.mat(Color("f08a1c"))).scale = Vector3(1.0, 0.85, 1.0)
+		Gear.add(to, Gear.ball(0.02), Vector3(0, 0.075, 0), Gear.mat(Color("3f7d32"))).scale = Vector3(1.6, 0.5, 1.0)
+
+
+## A bundle of birch twigs on a stick.
+func _switch() -> void:
+	if st.chain or st.ranged > 0.0:
+		return
+	for c in _main_w.get_children():
+		c.visible = false
+	var bark := [Gear.mat(Color("6b4a30"), 0.0, 1.0), Gear.mat(Color("8a6543"), 0.0, 1.0), Gear.mat(Color("4d3524"), 0.0, 1.0)]
+	var top: float = st.tip
+	var tied := top - 0.72 # where the twigs begin
+	Gear.add(_grip, Gear.cyl(0.032, 0.036, tied + 0.45, 8), Vector3(0, (tied - 0.45) * 0.5, 0), bark[0])
+	for i in 18:
+		var a := i * 2.4
+		var out := 3.0 + (i % 6) * 2.2 # degrees they stand away from the stick
+		var long := 0.72 - (i % 4) * 0.07
+		var foot := Vector3(cos(a), 0, sin(a)) * 0.025 + Vector3.UP * (tied - 0.06)
+		var way := Vector3.UP.rotated(Vector3(sin(a), 0, -cos(a)), deg_to_rad(out))
+		var twig := Gear.add(_grip, Gear.cyl(0.005, 0.012, long, 5), foot + way * long * 0.5, bark[i % 3])
+		twig.basis = Basis(Quaternion(Vector3.UP, way))
+	for y in [0.0, 0.05, 0.1]:
+		Gear.add(_grip, Gear.cyl(0.05, 0.048, 0.022, 10), Vector3(0, tied + y - 0.02, 0), Gear.mat(Color("b3242a")))
 
 
 func _candy_cane() -> void:
