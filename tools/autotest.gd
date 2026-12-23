@@ -1593,7 +1593,7 @@ func _feel() -> void:
 	a.hp = a.max_hp
 	b.hp = b.max_hp * 0.4
 	await _wait(0.1)
-	_check(b.rig._blood > 0.5 and a.rig._blood == 0.0 and b.rig._meshes[0].material_overlay != null, "the wounded are bloody, the unhurt are not")
+	_check(b.rig._blood > 0.5 and a.rig._blood == 0.0 and b.rig._meshes.all(func(m): return m.has_meta("cloth") or m.material_overlay != null), "the wounded are bloody, the unhurt are not")
 	Game.blood = false
 	await _wait(0.1)
 	_check(b.rig._blood == 0.0, "no blood on bodies when it is off")
