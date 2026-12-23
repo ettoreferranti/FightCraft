@@ -26,6 +26,7 @@ var _drops: Array = [] # platforms coming down: {deck, at, by, hurt}
 var flasks := {} # id -> node: healing flasks dropped by the defeated
 var _flask_id := 0
 var crown: Crown = null # when that is what they fight for
+var castle: Castle = null # when they hold one together
 var boss: Boss = null # the giant Santa or the dragon, in a boss fight
 
 const FLASK_HEAL := 50.0
@@ -57,6 +58,7 @@ func _ready() -> void:
 	arena.seed_no = Game.arena_seed
 	arena.look = Game.look
 	arena.big = Game.big
+	arena.castle = Game.castle
 	add_child(arena)
 	var camps := [] # teams in the order they appear, so that the first two start opposite each other
 	var members := {}
@@ -79,13 +81,15 @@ func _ready() -> void:
 			members[s.team] = members.get(s.team, 0) + 1
 		elif Game.boss_fight:
 			p = arena.start_of(0, 1) if s.has("foe") else arena.start_of(i, 0)
+		if s.get("foe", "") == "raider":
+			p = Castle.way_in(arena.half, i % 4)
 		f.place(p, atan2(p.x, p.z))
 		fighters[s.id] = f
 		if f is Boss:
 			boss = f
 		elif s.bot and Game.is_host():
-			bots.append(Bot.new(f))
-		if s.get("foe", "") == "elf": # until Santa calls
+			bots.append(Raider.new(f) if s.get("foe", "") == "raider" else Bot.new(f))
+		if s.get("foe", "") in ["elf", "raider"]: # until Santa calls, or their wave comes
 			f.absent = true
 			f.visible = false
 			f.die()
@@ -93,6 +97,10 @@ func _ready() -> void:
 		crown = Crown.new()
 		crown.game_match = self
 		add_child(crown)
+	if Game.castle:
+		castle = Castle.new()
+		castle.game_match = self
+		add_child(castle)
 	squads = Squad.form(self)
 	for p in arena.props:
 		p.crushed.connect(_on_crushed)
@@ -132,7 +140,13 @@ func _physics_process(dt: float) -> void:
 			s.update(dt)
 	for b in bots:
 		if live:
-			b.update(dt, fighters.values() if not (over and crown) else [])
+			if castle and not b is Raider:
+				if not castle.crew_bot(b, dt):
+					b.update(dt, castle.threats() if not over else [])
+			elif not castle or b._f.state != Fighter.DEAD:
+				b.update(dt, fighters.values() if not (over and (crown or castle)) else [])
+	if castle and live and not over:
+		castle.update(dt)
 	for f: Fighter in fighters.values():
 		f.active = live
 		f.simulate(dt)
@@ -159,17 +173,17 @@ func _physics_process(dt: float) -> void:
 			crown.update(dt)
 	_tell_fallen()
 	var alive := fighters.values().filter(func(f): return f.state != Fighter.DEAD)
-	if not over and (crown.winner != 0 if crown else _one_side(alive)):
+	if not over and (crown.winner != 0 if crown else castle.lost if castle else _one_side(alive)):
 		over = true
 		_over_t = 0.0
-		_winner = crown.winner if crown else alive[0].id if alive else -1
+		_winner = crown.winner if crown else castle.raiders()[0].id if castle else alive[0].id if alive else -1
 		Game.event.rpc("over", [_winner])
 	elif over:
 		_over_t += dt
 		if _over_t > 4.0:
 			set_physics_process(false)
 			alive = fighters.values().filter(func(f): return f.state != Fighter.DEAD)
-			Game.finish_round.call_deferred(_winner if crown else alive[0].id if alive else -1)
+			Game.finish_round.call_deferred(_winner if crown or castle else alive[0].id if alive else -1)
 			return
 	_tick += 1
 	if Game.online and _tick % 2 == 0:
@@ -216,7 +230,7 @@ func call_elves(by: Boss) -> void:
 	Game.event.rpc("boss_elves", [places])
 
 
-const HOW := {"SCORCHED!": "dragon fire", "FIREBALL!": "fireball", "TAIL!": "tail", "DROPPED!": "dropped", "SPIKED!": "spikes", "BURNT!": "fire", "BOOM!": "powder", "CRUSHED!": "crushed", "LIGHTNING!": "lightning",
+const HOW := {"SCORCHED!": "dragon fire", "FIREBALL!": "fireball", "TAIL!": "tail", "DROPPED!": "dropped", "SPIKED!": "spikes", "BURNT!": "fire", "BOOM!": "powder", "SKEWERED!": "ballista", "CRUSHED!": "crushed", "LIGHTNING!": "lightning",
 	"STOMPED!": "stomp", "MERRY CHRISTMAS!": "present"}
 var feed: Array = [] # [when, who fell, who did it or null, how], newest last
 var _fallen := {}
@@ -229,6 +243,8 @@ func _tell_fallen() -> void:
 			_fallen.erase(f.id)
 		elif not _fallen.has(f.id) and not f.absent:
 			_fallen[f.id] = true
+			if f.info.get("foe", "") == "raider": # too many for the list
+				continue
 			if f.info.get("foe", "") != "elf" or boss and boss.state != Fighter.DEAD: # they only give up with Santa
 				Game.event.rpc("fell", [f.id, f.felled_by, f.felled_how])
 
@@ -286,6 +302,8 @@ func melee(a: Fighter, done: Array, first: bool) -> void:
 
 ## Returns true if it was something breakable that shrugged the blow off.
 func _hit_thing(a: Fighter, body: Node3D, power: float) -> bool:
+	if body in a.get_collision_exceptions(): # through the bars of your own gate
+		return false
 	if body is Prop:
 		var up := 0.9 if a.dir == Fighter.RISE else 0.25
 		body.shove(a.id, (a.forward() + Vector3.UP * up) * body.mass * 2.5 * a.st.knock * power)
@@ -451,7 +469,7 @@ func _pushed(f: Fighter, by: Fighter) -> void:
 func _credit(by: int, f: Fighter) -> void:
 	var a: Fighter = fighters.get(by)
 	if a and not a.is_friend(f):
-		if not crown or f.id not in beaten.get(a.id, []): # they come back: each counts once
+		if not (crown or castle) or f.id not in beaten.get(a.id, []): # they come back: each counts once
 			beaten.get_or_add(a.id, []).append(f.id)
 		f.felled_by = a.id
 		a.stamina = 100.0 # the winner of a fight gets a second wind, so a third player cannot just pick them off
@@ -490,7 +508,7 @@ func _hurt(f: Fighter, dmg: float, from: Vector3, knock: float, pierce: float, g
 func _drop_flask(f: Fighter, beside := Vector3.ZERO) -> void:
 	if Game.boss_fight and not f.info.has("foe"): # they can be helped up instead
 		return
-	if crown and flasks.size() >= 3: # people fall all the time
+	if (crown or castle) and flasks.size() >= 3 or castle and randf() < 0.5: # people fall all the time
 		return
 	var q := PhysicsRayQueryParameters3D.create(f.center() + beside, f.center() + beside + Vector3.DOWN * 14.0, Fighter.WORLD)
 	var hit := get_world_3d().direct_space_state.intersect_ray(q)
@@ -791,6 +809,8 @@ func threat(at: Vector3) -> Vector3:
 
 
 func _damage_block(index: int, power: float, by := -1) -> bool:
+	if arena.blocks[index].has("piece") and fighters.has(by) and not fighters[by].info.has("foe"): # not your own castle
+		return false
 	if not arena.hit_block(index, power):
 		return false
 	var b: Dictionary = arena.blocks[index]
@@ -800,7 +820,7 @@ func _damage_block(index: int, power: float, by := -1) -> bool:
 			_drops.append({"deck": b.deck, "at": clock + Arena.DECK_WARNING, "by": by, "loose": false})
 			Game.event.rpc("drop", [b.deck])
 	else:
-		Game.event.rpc("chip", [index])
+		Game.event.rpc("chip", [index, b.hp])
 	return true
 
 
@@ -881,8 +901,11 @@ func _move_arrows(dt: float) -> void:
 		var next: Vector3 = w.node.global_position + w.vel * dt
 		if Game.is_host():
 			var skip: Array[RID] = []
+			skip.append_array(w.hit)
 			if fighters.has(w.owner):
 				skip.append(fighters[w.owner].get_rid())
+				for gate in fighters[w.owner].get_collision_exceptions():
+					skip.append(gate.get_rid())
 				for f: Fighter in fighters.values(): # shots fly past your own team
 					if f.is_friend(fighters[w.owner]):
 						skip.append(f.get_rid())
@@ -894,6 +917,13 @@ func _move_arrows(dt: float) -> void:
 					body = body.get_meta("whole")
 				if body is Dragon:
 					body.struck_at = hit.position
+				if body is Fighter and w.kind == Castle.BOLT: # right through
+					w.hit.append(body.get_rid())
+					castle.tally.hits += 1
+					if _hurt(body, w.dmg, body.global_position - w.vel.normalized(), 1.8, 0.6, 0.5, "SKEWERED!", false) == "kill":
+						_credit(w.owner, body)
+					w.node.global_position = hit.position
+					continue
 				if body is Fighter:
 					var a: Fighter = fighters.get(w.owner)
 					if strike(a, body, w.dmg, body.global_position - w.vel.normalized(), 0.7, 0.0, 0.0, String(Gear.part(a.info.loadout, "ranged").name).to_lower() if a else "") == "parry" and a:
@@ -922,7 +952,7 @@ func _send_back(w: Dictionary, at: Vector3, by: Fighter, to: Fighter) -> void:
 ## Walk over your own arrows (or knives) to get them back.
 func _pick_up(id: int, w: Dictionary) -> void:
 	var f: Fighter = fighters.get(w.owner)
-	if not f or f.state == Fighter.DEAD or f.ammo >= f.main_st.ammo or w.kind != Gear.part(f.info.loadout, "ranged").head:
+	if not f or f.state == Fighter.DEAD or w.kind == Castle.BOLT or f.ammo >= f.main_st.ammo or w.kind != Gear.part(f.info.loadout, "ranged").head:
 		return
 	var to: Vector3 = f.global_position - w.node.global_position
 	if Vector2(to.x, to.z).length() < 1.0 and absf(to.y) < 1.6:
@@ -946,6 +976,8 @@ func snapshot_parts() -> Array:
 	var fs := []
 	var room := PACKET
 	for f: Fighter in fighters.values():
+		if castle and f.absent:
+			continue
 		var d := f.pack()
 		var size := var_to_bytes(d).size()
 		if size > room and fs:
@@ -1010,6 +1042,9 @@ func on_event(kind: String, d: Array) -> void:
 	if crown and kind.begins_with("crown_"):
 		crown.on_event(kind, d)
 		return
+	if castle and kind.begins_with("castle_"):
+		castle.on_event(kind, d)
+		return
 	match kind:
 		"swing":
 			Sfx.play("swing", -12.0)
@@ -1020,11 +1055,14 @@ func on_event(kind: String, d: Array) -> void:
 			Sfx.play("thud", -6.0)
 		"chip":
 			var b: Dictionary = arena.blocks[d[0]]
+			b.hp = d[1]
 			Sfx.play("thud", -2.0)
-			arena.burst(b.node.global_position, arena._material(b.kind), 8, 0.12, 4.0)
+			arena.burst(b.node.global_position + Vector3.UP * (1.2 if b.has("piece") else 0.0), arena._material(b.kind), 8, 0.12, 4.0)
 		"break":
 			arena.break_block(d[0])
-			if paths:
+			if castle and arena.blocks[d[0]].has("piece"):
+				castle.broken(d[0])
+			elif paths:
 				paths.touch(arena.blocks[d[0]].node.global_position, 1.8)
 			Sfx.play("smash", 0.0)
 			for v in views:
@@ -1055,6 +1093,15 @@ func on_event(kind: String, d: Array) -> void:
 				var star := Gear.build_weapon({"handle": 0, "head": 10, "material": 3, "extra": 0, "offhand": 0, "armor": 0, "ranged": 0})
 				star.rotation_degrees.z = 90
 				look.add_child(star)
+			elif shot == Castle.BOLT:
+				Gear.add(look, Gear.cyl(0.045, 0.045, 1.5, 6), Vector3.ZERO, Gear.mat(Color("8a6a45")), Vector3(90, 0, 0))
+				Gear.add(look, Gear.cyl(0.0, 0.09, 0.25, 5), Vector3(0, 0, -0.85), Gear.mat(Color("81868f"), 0.8), Vector3(-90, 0, 0))
+				Gear.add(look, Gear.box(0.22, 0.02, 0.25), Vector3(0, 0, 0.6), Gear.mat(Color("c8342b")))
+				if castle:
+					for k in castle.crews:
+						if castle.crews[k] == d[1]:
+							castle.loads[k] = Castle.RELOAD
+				Sfx.play("creak", -2.0)
 			else:
 				var long := 0.8 if shot == 6 else 0.5
 				Gear.add(look, Gear.cyl(0.015, 0.015, long, 6) if shot == 6 else Gear.cyl(0.025, 0.025, long, 6), Vector3.ZERO, Gear.mat(Color("8a6a45")), Vector3(90, 0, 0))
@@ -1062,7 +1109,7 @@ func on_event(kind: String, d: Array) -> void:
 				Gear.add(look, Gear.cyl(0.0, 0.03, 0.08, 4), Vector3(0, 0, -long * 0.5), Gear.mat(Color("81868f"), 0.8), Vector3(-90, 0, 0))
 			add_child(n)
 			n.look_at_from_position(d[2], d[2] + d[3])
-			_arrows[d[0]] = {"node": n, "vel": d[3], "owner": d[1], "dmg": d[4], "t": 0.0, "kind": shot, "stuck": false}
+			_arrows[d[0]] = {"node": n, "vel": d[3], "owner": d[1], "dmg": d[4], "t": 0.0, "kind": shot, "stuck": false, "hit": []}
 			Sfx.play("arrow", -4.0)
 		"arrow_end":
 			if _arrows.has(d[0]):

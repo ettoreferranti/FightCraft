@@ -37,6 +37,9 @@ var _run := 0 # and one press runs until you stop: 0 no, 1 yes, more: about to
 var _dodge_in := 0 # steps until a dodge out of a crouch
 var _wheel := false # turned since the last step
 var _wheel_at := -9.0
+var _wheel_way := 1
+var _raw := 0 # everything held, also what the hammer keeps for itself
+var builder: Builder = null # to build a castle
 
 
 static var _tag_font: Font
@@ -67,6 +70,11 @@ func setup(m: Match, f: Fighter, device: String) -> void:
 	_hud.draw.connect(_draw_hud)
 	_view.add_child(_hud)
 	m.views.append(self)
+	if m.castle:
+		builder = Builder.new()
+		builder.view = self
+		builder.castle = m.castle
+		m.castle.add_child(builder)
 
 
 ## What this camera leaves out: hidden enemies, and the bush you are in (you see its ghost).
@@ -109,6 +117,7 @@ func _input(e: InputEvent) -> void:
 			and e.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]):
 		if _time - _wheel_at > 0.25: # one flick sends many of these but means one switch
 			_wheel = true
+			_wheel_way = -1 if e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_WHEEL_UP or e is InputEventPanGesture and e.delta.y < 0.0 else 1
 		_wheel_at = _time
 
 
@@ -147,6 +156,11 @@ func _physics_process(dt: float) -> void:
 		held = _pad_habits(held, move)
 	if _sprint:
 		held |= 1 << Dev.SPRINT
+	if builder:
+		var fresh := held & ~_raw
+		_raw = held
+		held = builder.steer(held, fresh, _wheel_way if _wheel else 0)
+		_wheel = _wheel and not builder.active()
 	for i in Dev.COUNT:
 		if held & (1 << i) and not _held & (1 << i):
 			_presses = _presses.duplicate()
@@ -163,7 +177,9 @@ func _physics_process(dt: float) -> void:
 		_pos = fighter.shown_position()
 	_held = held
 	var pressed := Dev.lock_pressed(dev)
-	if pressed and not _lock_was and fighter.state != Fighter.DEAD:
+	if pressed and not _lock_was and builder and builder.active():
+		Game.castle_ask.rpc_id(1, fighter.id, "ready", [])
+	elif pressed and not _lock_was and fighter.state != Fighter.DEAD:
 		var most := _lock_reach()
 		if _lock:
 			_lock = null
@@ -240,7 +256,7 @@ func _spectate(pressed: int) -> void:
 	var mates := alive.filter(func(f): return f.is_friend(fighter))
 	if mates: # your own team first
 		alive = mates
-	if game_match.crown or game_match.over or alive.is_empty() or subject.state == Fighter.DEAD and subject.state_t < 1.8:
+	if game_match.crown or game_match.castle or game_match.over or alive.is_empty() or subject.state == Fighter.DEAD and subject.state_t < 1.8:
 		return
 	if subject.state == Fighter.DEAD:
 		subject = alive[0]
@@ -302,7 +318,7 @@ func _process(dt: float) -> void:
 func _watch_team(dt: float) -> void:
 	_alone_t -= dt
 	var mates: Array = game_match.fighters.values().filter(func(f): return f != fighter and f.is_friend(fighter))
-	var alone := mates.size() > 0 and not game_match.crown and fighter.state != Fighter.DEAD and not game_match.over \
+	var alone := mates.size() > 0 and not game_match.crown and not game_match.castle and fighter.state != Fighter.DEAD and not game_match.over \
 		and mates.all(func(f): return f.state == Fighter.DEAD)
 	if alone and not _alone:
 		_alone_t = 4.0
@@ -429,6 +445,82 @@ func _crown_sign(at: Vector2, k: float, col: Color) -> void:
 		_hud.draw_colored_polygon([o + Vector2(-10, 0) * k, o + Vector2(-12, -13) * k, o + Vector2(-5, -6) * k, o + Vector2(0, -16) * k, o + Vector2(5, -6) * k, o + Vector2(12, -13) * k, o + Vector2(10, 0) * k], d[1])
 
 
+## Treasure, wave and supplies across the top, where they come from, and the hammer.
+func _draw_castle(s: Vector2) -> void:
+	var c := game_match.castle
+	if c.wave == 0:
+		return
+	var small := s.x < 900.0
+	var w := minf(s.x * 0.36, 520)
+	var mid := s.x * 0.5
+	_bar(Rect2(mid - w * 0.5, 22, w, 14), c.gold / Castle.GOLD, Color("e8b021") if c.gold > 35.0 else Color("ff5a30"))
+	_text(Vector2(mid, 34), "TREASURE", 12, Color.WHITE)
+	var line := "Wave %d in %d s   |   Supplies %d" % [c.wave, maxi(0, ceili(c.left)), c.supplies] if c.building else "Wave %d" % c.wave
+	_text(Vector2(mid, 60), line, 15 if small else 20, Color("ffe08a"))
+	var coming := game_match.fighters.values().filter(func(f): return f.info.has("foe") and f.state != Fighter.DEAD)
+	for side in c.sides: # an arrow to every gateway they use
+		if c.building or c.to_come > 0:
+			var at := Castle.way_in(game_match.arena.half, side) + Vector3.UP * 2.5
+			if not _pointer(at, s, Color(1.0, 0.35, 0.2, 0.85)) and c.building:
+				_text(_cam.unproject_position(at), "They come from here", 15, Color("ff8a70"))
+	if not c.building and coming.size() <= 2:
+		for f in coming:
+			_pointer(f.shown_position() + Vector3.UP, s, Color(1.0, 0.35, 0.2, 0.85))
+	for i in c.arena.pieces: # how much is left of what is damaged
+		var b: Dictionary = c.arena.blocks[i]
+		var over: Vector3 = b.at + Vector3.UP * (Castle.PIECES[b.piece].size.y + 0.3)
+		if b.hp <= 0.0 or b.hp >= b.max or over.distance_to(_cam.global_position) > 16.0 or _cam.is_position_behind(over):
+			continue
+		var at := _cam.unproject_position(over)
+		_bar(Rect2(at - Vector2(22, 3), Vector2(44, 5)), b.hp / b.max, Color("7dd35f") if b.hp > b.max * 0.5 else Color("ff9a3c"))
+	if fighter.state == Fighter.DEAD and not game_match.over:
+		_text(Vector2(mid, s.y * 0.62), "Back in %d" % maxi(1, ceili(Castle.BACK - fighter.state_t)), int(minf(40, s.x * 0.05)), Color.WHITE)
+	var keys: Array = {"kbm": ["Mouse wheel", "Left click", "F", "Right click", "Q", "E"], "keys": ["J", ",", ".", "/", "L", "M"]}.get(dev, ["LB", "RT", "RB", "LT", "Press right stick", "Y"])
+	if fighter.manning >= 0:
+		var load: float = c.loads.get(fighter.manning, 0.0)
+		_text(Vector2(mid, s.y * 0.8), "%s: shoot    %s: let go" % [keys[1], keys[5]] if load <= 0.0 else "Loading...", 17, Color.WHITE)
+		if load > 0.0:
+			_hud.draw_arc(s * 0.5, 18, -PI * 0.5, -PI * 0.5 + TAU * (1.0 - load / Castle.RELOAD), 32, Color("ffcf4a"), 4.0)
+	elif builder.active():
+		_draw_builder(s, keys)
+	elif fighter.state == Fighter.IDLE and c.ballista_near(fighter) >= 0:
+		_text(Vector2(mid, s.y * 0.8), "%s: use the ballista" % keys[5], 17, Color.WHITE)
+
+
+func _draw_builder(s: Vector2, keys: Array) -> void:
+	var c := game_match.castle
+	var mid := s.x * 0.5
+	var ready := c.agreed.has(fighter.id)
+	_text(Vector2(mid, 82), "Waiting for the others..." if ready else "%s: ready, let them come" % keys[4], 14 if s.x < 900.0 else 16, Color(1, 1, 1, 0.8))
+	var names := ["Weapon"] + Castle.ORDER.map(func(k): return "Mend" if k == "mend" else Castle.PIECES[k].name)
+	var wide := minf(118.0, s.x * 0.94 / names.size())
+	var left := mid - wide * names.size() * 0.5
+	var y := s.y - 128.0
+	for i in names.size():
+		var box := Rect2(left + i * wide + 2, y, wide - 4, 40)
+		var on := i == builder.chosen
+		_hud.draw_rect(box, Color(0.36, 0.25, 0.15, 0.9) if on else Color(0, 0, 0, 0.55))
+		if on:
+			_hud.draw_rect(box, Color("ffcf4a"), false, 2.0)
+		var px := int(minf(15, wide * 0.14))
+		_text(box.get_center() + Vector2(0, -3), names[i], px, Color.WHITE)
+		if i > 0 and i <= Castle.PIECES.size():
+			var cost: int = Castle.PIECES[Castle.ORDER[i - 1]].cost
+			_text(box.get_center() + Vector2(0, 13), str(cost), px, Color("ffe08a") if cost <= c.supplies else Color("ff7a60"))
+	var what := builder.kind()
+	var help := "%s: choose something to build" % keys[0]
+	if what == "mend":
+		help = "Look at something damaged"
+		if builder.aimed >= 0:
+			var b: Dictionary = c.arena.blocks[builder.aimed]
+			help = "%s: mend for %d" % [keys[1], Castle.mend_cost(b)] if b.hp < b.max else "Nothing to mend here"
+	elif what:
+		help = "%s: build    %s: turn    %s: take away" % [keys[1], keys[2], keys[3]]
+	_text(Vector2(mid, y + 62), help, 15, Color.WHITE)
+	if what and what != "mend":
+		_text(Vector2(mid, y - 12), builder.why if builder.why else Castle.PIECES[what].about, 16, Color("ff9a80") if builder.why else Color("ffe08a"))
+
+
 ## The boss's health across the top, and who needs help.
 func _draw_boss(s: Vector2) -> void:
 	var boss := game_match.boss
@@ -522,7 +614,7 @@ func _draw_hud() -> void:
 	_bar(Rect2(24, s.y - 60, w, 20), subject.hp / subject.max_hp, Color("c8342b"))
 	_bar(Rect2(24, s.y - 32, w * 0.8, 10), subject.stamina / 100.0, Color("6fbf4b"))
 	var x := s.x - 24.0
-	var y := 34.0 if not Game.boss_fight else 62.0 # below Santa's health
+	var y := 34.0 if not Game.together() else 62.0 # below Santa's health
 	var all: Array = game_match.fighters.values()
 	if Game.teams:
 		all.sort_custom(func(a, b): return a.info.team < b.info.team if a.info.team != b.info.team else a.id < b.id)
@@ -541,7 +633,7 @@ func _draw_hud() -> void:
 			_text(Vector2(x - 244, y + 6), str(int(has)), 17, Color.WHITE)
 			if crown.wearer and Crown.side(crown.wearer.info) == Crown.side(slot):
 				_crown_sign(Vector2(x - 274, y + 7), 0.8, Color("ffcf3f"))
-		for i in (0 if Game.teams and slot.team == shown_team else Game.WINS_NEEDED): # wins once per team
+		for i in (0 if Game.castle or Game.teams and slot.team == shown_team else Game.WINS_NEEDED): # wins once per team
 			var at := Vector2(x - i * 22 - 8, y)
 			_hud.draw_circle(at, 8, Color(0, 0, 0, 0.6))
 			_hud.draw_circle(at, 6, c if i < slot.wins else Color(1, 1, 1, 0.15))
@@ -557,7 +649,9 @@ func _draw_hud() -> void:
 		_draw_boss(s)
 	if game_match.crown:
 		_draw_crown(s)
-	if Game.teams or Game.boss_fight: # an arrow over everybody on your side, also behind walls
+	if game_match.castle:
+		_draw_castle(s)
+	if Game.teams or Game.together(): # an arrow over everybody on your side, also behind walls
 		for f: Fighter in all:
 			var over := f.shown_position() + Vector3.UP * 2.25
 			if f == subject or f.state == Fighter.DEAD or not f.is_friend(subject) or _cam.is_position_behind(over):
@@ -567,13 +661,13 @@ func _draw_hud() -> void:
 				continue
 			_hud.draw_colored_polygon([at + Vector2(-6, -9), at + Vector2(8, -9), at + Vector2(1, -1)], Color(0, 0, 0, 0.55))
 			_hud.draw_colored_polygon([at + Vector2(-7, -10), at + Vector2(7, -10), at + Vector2(0, -2)], Game.color_of(f.info).lightened(0.35))
-	if not subject.side_st.is_empty():
+	if not subject.side_st.is_empty() and not (builder and builder.active()):
 		var side: String = Gear.part(subject.info.loadout, "ranged").name
 		var key: String = {"kbm": "Mouse wheel", "keys": "J"}.get(dev, "LB")
 		var shots := "%s: %d" % [side, subject.ammo]
 		_text(Vector2(24 + w + 16, s.y - 46), shots + ("" if subject.aiming or subject != fighter else "  [%s]" % key), 18,
 			Color("ffe08a") if subject.aiming else (Color(1, 1, 1, 0.75) if subject.ammo > 0 else Color(1, 1, 1, 0.3)), false)
-	if subject.st.ranged > 0.0:
+	if subject.st.ranged > 0.0 or subject.manning >= 0:
 		_hud.draw_circle(s * 0.5, 3, Color(1, 1, 1, 0.9))
 		_hud.draw_arc(s * 0.5, 12, 0, TAU, 24, Color(1, 1, 1, 0.6), 2.0)
 		if subject.drawing(): # fills while you hold, gold when fully drawn
@@ -607,6 +701,9 @@ func _draw_hud() -> void:
 	elif Game.boss_fight and game_match.clock < Match.COUNTDOWN + 1.5:
 		_text(Vector2(s.x * 0.5, s.y * 0.2), "THE %s!" % String(Game.BOSSES[Game.boss_kind()][0]).to_upper(), int(minf(70, s.x * 0.08)), Color("ff6a5a"))
 		_text(Vector2(s.x * 0.5, s.y * 0.2 + minf(38, s.x * 0.044)), Game.BOSSES[Game.boss_kind()][1], int(minf(22, s.x * 0.027)), Color.WHITE)
+	if game_match.castle and game_match.clock < Match.COUNTDOWN + 1.5:
+		_text(Vector2(s.x * 0.5, s.y * 0.2), "HOLD THE CASTLE!", int(minf(60, s.x * 0.07)), Color("ffcf3f"))
+		_text(Vector2(s.x * 0.5, s.y * 0.2 + minf(36, s.x * 0.042)), "Build walls around the treasure before the raiders come.", int(minf(22, s.x * 0.027)), Color.WHITE)
 	if game_match.crown and game_match.clock < Match.COUNTDOWN + 1.5:
 		var under := s.y * 0.6
 		_text(Vector2(s.x * 0.5, under), "STEAL THE CROWN!", int(minf(60, s.x * 0.07)), Color("ffcf3f"))

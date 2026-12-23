@@ -117,6 +117,12 @@ func update(dt: float, fighters: Array) -> void:
 			foe = agreed
 	target = foe
 	if not foe:
+		var castle: Castle = _f.match_ref.castle
+		if castle and _f.state == Fighter.IDLE: # nothing to do: back to the treasure
+			var home := _route(castle.home_of(_f), dt) - _f.global_position
+			if Vector2(home.x, home.z).length() > 0.8:
+				_f.set_input(_mind_step(Vector2(0, -1), atan2(-home.x, -home.z), dt), atan2(-home.x, -home.z), 0.0, 0, _presses)
+				return
 		_f.set_input(Vector2.ZERO, _f.in_yaw, 0.0, 0, _presses)
 		return
 	var aware := _notices(foe)
@@ -235,26 +241,10 @@ func update(dt: float, fighters: Array) -> void:
 	_hop -= dt
 	if _climbs:
 		_detour = 0.0
-	if _climbs == "climb": # to the edge, a breath, a jump, and pull up
-		var up: Vector3 = (_way[_leg][0] - _edge_at).slide(Vector3.UP)
-		var off := (_edge_at - _f.global_position).slide(Vector3.UP)
-		yaw = atan2(-up.x, -up.z)
-		move = Vector2(0, -1)
-		if _f.grounded and _hop <= 0.0:
-			var step := off.rotated(Vector3.UP, -yaw) * 3.0
-			move = Vector2(step.x, step.z).limit_length(1.0)
-			if off.length() < 0.25:
-				move = Vector2.ZERO
-				if _f.stamina > 26.0 and _f.state == Fighter.IDLE and _f.velocity.length() < 2.0:
-					_hop = 0.7
-					_hops += 1
-					_press(Dev.JUMP)
-					if _hops > 2:
-						_f.match_ref.paths.avoid(_way[_leg][2])
-						_way_t = 0.0
-						_hops = 0
-		elif _f.velocity.y > 3.0: # not under it
-			move = Vector2.ZERO
+	if _climbs == "climb":
+		var r := _climb_move()
+		yaw = r[0]
+		move = r[1]
 	if _detour > 0.0:
 		move = Vector2(_detour_side, -0.35)
 	elif not (_f.match_ref.paths and _f.match_ref.paths.ready) and absf(to.y) > 1.7 and flat < want + 1.0 and not sky and (not crown or way.length() <= 0.4 and not _f.crowned): # right above or below: go around and find a way
@@ -352,6 +342,45 @@ func update(dt: float, fighters: Array) -> void:
 	_f.set_input(move, yaw + (_off if ranged else 0.0), pitch, held, _presses)
 
 
+## Only going somewhere, by any way there is.
+func walk_to(goal: Vector3, dt: float) -> void:
+	_climbs = ""
+	_hop -= dt
+	var next := _route(goal, dt)
+	var way := next - _f.global_position
+	var yaw := atan2(-way.x, -way.z)
+	var move := Vector2(0, -1)
+	if _climbs == "climb":
+		var r := _climb_move()
+		yaw = r[0]
+		move = r[1]
+	_f.set_input(_mind_step(move, yaw, dt), yaw, 0.0, 0, _presses)
+
+
+## Up a ledge: to its edge, a breath, a jump, and pull up. Returns [yaw, move].
+func _climb_move() -> Array:
+	var up: Vector3 = (_way[_leg][0] - _edge_at).slide(Vector3.UP)
+	var off := (_edge_at - _f.global_position).slide(Vector3.UP)
+	var yaw := atan2(-up.x, -up.z)
+	var move := Vector2(0, -1)
+	if _f.grounded and _hop <= 0.0:
+		var step := off.rotated(Vector3.UP, -yaw) * 3.0
+		move = Vector2(step.x, step.z).limit_length(1.0)
+		if off.length() < 0.25:
+			move = Vector2.ZERO
+			if _f.stamina > 26.0 and _f.state == Fighter.IDLE and _f.velocity.length() < 2.0:
+				_hop = 0.7
+				_hops += 1
+				_press(Dev.JUMP)
+				if _hops > 2:
+					_f.match_ref.paths.avoid(_way[_leg][2])
+					_way_t = 0.0
+					_hops = 0
+	elif _f.velocity.y > 3.0: # not under it
+		move = Vector2.ZERO
+	return [yaw, move]
+
+
 ## Where somebody who runs will be. Of several hunters the closest one follows, the others cut off the way.
 func _ahead(foe: Fighter, flat: float, at: Vector3) -> Vector3:
 	var run := foe.velocity.slide(Vector3.UP)
@@ -374,19 +403,19 @@ func _ahead(foe: Fighter, flat: float, at: Vector3) -> Vector3:
 
 
 ## Where to walk next on the way there: the place itself if nothing is in between.
-func _route(goal: Vector3, dt: float) -> Vector3:
+func _route(goal: Vector3, dt: float, raid := false) -> Vector3:
 	var paths: Paths = _f.match_ref.paths
 	var me := _f.global_position
 	_climbs = ""
 	if not paths or not paths.ready:
 		return goal
-	if _f.grounded and paths.straight(me, goal):
+	if _f.grounded and paths.straight(me, goal, raid):
 		_way = []
 		return goal
 	_way_t -= dt
 	if _way.is_empty() or _way_t <= 0.0 or goal.distance_to(_way_to) > 2.0 and _way_t < 0.5:
 		if _f.grounded or _way.is_empty():
-			_way = paths.way(me, goal)
+			_way = paths.way(me, goal, raid)
 			_way_to = goal
 			_way_t = randf_range(0.7, 1.0)
 			_leg = 0
@@ -400,7 +429,7 @@ func _route(goal: Vector3, dt: float) -> Vector3:
 		if below:
 			_way_t = 0.0
 			break
-		if not here and not (_way[_leg + 1][1] == "walk" and absf(_way[_leg + 1][0].y - at.y) < 0.5 and _f.grounded and paths.straight(me, _way[_leg + 1][0])):
+		if not here and not (_way[_leg + 1][1] == "walk" and absf(_way[_leg + 1][0].y - at.y) < 0.5 and _f.grounded and paths.straight(me, _way[_leg + 1][0], raid)):
 			break
 		_leg += 1
 	if _way[_leg][1] != "walk" and _leg > 0:

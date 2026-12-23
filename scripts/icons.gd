@@ -457,6 +457,17 @@ func _thing(stage: Node3D, what: String) -> void:
 			c.rotation = Vector3(-0.25, 0.3, 0.12)
 			stage.add_child(c)
 			_look_at(0.36, 0.72)
+		"castle":
+			var mats := {"stone": Gear.mat(Color("a9a5ae")), "wood": Gear.mat(Color("94663c")), "dark": Gear.mat(Color("4a3322"))}
+			var keep := Node3D.new()
+			stage.add_child(keep)
+			for p in [["tower", Vector3(-2.0, 0, 0)], ["tower", Vector3(2.0, 0, 0)], ["gate", Vector3.ZERO]]:
+				var n := Castle.model(p[0], func(m): return mats[m])
+				n.position = p[1]
+				keep.add_child(n)
+			keep.scale = Vector3.ONE * 0.36
+			keep.rotation = Vector3(-0.2, 0.35, 0)
+			_look_at(0.72, 2.3)
 		"boss": # Santa, and somebody small in front of him
 			var santa := _person(stage, Gear.SANTA, 0, 0.35)
 			santa.dress_up("santa")
