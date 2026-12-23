@@ -2143,6 +2143,104 @@ func _lurk() -> void:
 	_check(hides > 0, "they do hide")
 
 
+## A person and two computer fighters against three: do they back the person up?
+func _mates() -> void:
+	for level in [1, 2, 3]:
+		Game.leave()
+		await _steps(2)
+		Game.start_local()
+		Game._req_add("test1", Gear.PRESETS[0])
+		for k in 5:
+			Game.add_bot_of(level)
+		Game.set_teams(true)
+		for k in 6:
+			Game.slots[k].team = int(k > 2)
+			Game.slots[k].loadout = Gear.PRESETS[0].duplicate()
+		Game.begin()
+		for s in Game.my_slots():
+			Game._req_loadout(s.id, s.loadout, true)
+		await _steps(3)
+		var m: Match = Game.match_node
+		if level == 1:
+			_check(m.squads.is_empty(), "normal ones do not play together")
+			continue
+		_check(m.squads.size() == 2 and m.squads.all(func(s): return s.bots.size() in [2, 3]), "%s: two squads" % Bot.LEVELS[level].name)
+		m.squads.erase(m.squads[1])
+		m.bots = m.squads[0].bots.duplicate()
+		m.squads[0]._bait_wait = 99.0
+		m.clock = 10.0
+		for v in m.views:
+			v.dev = ""
+			v.set_physics_process(false)
+		var fs: Array = m.fighters.values()
+		_put(fs[0], Vector3(-16, 0.05, 6), 0) # the person fights somebody
+		_put(fs[3], Vector3(-16, 0.05, 3.8), 180)
+		_put(fs[1], Vector3(-15, 0.05, 14), 0)
+		_put(fs[2], Vector3(-13, 0.05, 14), 0)
+		_put(fs[4], Vector3(-3, 0.05, 14), 0) # nearer to the two
+		_put(fs[5], Vector3(16, 0.05, -12), 0)
+		await _steps(20)
+		_check(m.squads[0].prey == fs[3] and m.bots.all(func(b): return b.target == fs[3]), "both go for whoever the person is fighting")
+		var behind := false
+		var hurt := 0
+		for i in 600:
+			await _steps(1)
+			if fs[3].state == Fighter.DEAD:
+				break
+			hurt = i
+			for f in [fs[1], fs[2]]:
+				behind = behind or fs[3].forward().dot((f.global_position - fs[3].global_position).normalized()) < -0.2 and f.global_position.distance_to(fs[3].global_position) < 3.0
+		_check(fs[3].state == Fighter.DEAD, "together they bring them down (%.1f s)" % (hurt / 60.0))
+		_check(behind or hurt < 240 or level == 2, "the legendary ones get behind them, if there is time")
+
+
+## Equal teams, the same gear: one plays together, in the other everybody fights for themselves.
+func _tactics() -> void:
+	var n := int(_args.get("n", "3"))
+	var level := int(_args.get("level", "3"))
+	Squad.without = _args.get("without", "")
+	var first := int(_args.get("first", "0"))
+	var won := [0, 0]
+	var tally := {"hunt": 0, "bait": 0, "sprung": 0, "round": 0, "rest": 0}
+	var times := []
+	for i in range(first, first + int(_args.get("fights", "10"))):
+		Game.leave()
+		await _steps(2)
+		Game.fixed_seed = i / 2 + 1
+		Game.start_local()
+		for k in n * 2:
+			Game.add_bot_of(level)
+		Game.set_teams(true)
+		for k in n * 2:
+			Game.slots[k].team = k % 2
+			Game.slots[k].loadout = Gear.PRESETS[(i / 2 + k / 2) % Gear.PRESETS.size()].duplicate()
+		Game.start_fight()
+		var m: Match = Game.match_node
+		if m.squads.size() != 2:
+			_check(false, "two squads")
+			return
+		var smart := i % 2 # takes turns, so that sides do not matter
+		for s in m.squads.duplicate():
+			if s.bots[0]._f.info.team != smart:
+				for b in s.bots:
+					b.squad = null
+				m.squads.erase(s)
+		var t := 0.0
+		while not m.over and t < 120.0:
+			await get_tree().physics_frame
+			t += 1.0 / 60.0
+		times.append(roundi(t))
+		for k in tally:
+			tally[k] += m.squads[0].tally[k]
+		for f: Fighter in m.fighters.values():
+			if m.over and f.state != Fighter.DEAD:
+				won[int(f.info.team == smart)] += 1
+				break
+	if won[0] + won[1] >= 20:
+		_check(won[1] > won[0], "playing together pays off")
+	print("  note  TOTAL %d against %d, level %d: together %d, each for themselves %d, %s, seconds %s" % [n, n, level, won[1], won[0], tally, times])
+
+
 func _cloth() -> void:
 	var looks := [{"back": 0, "outfit": 0, "shoes": 0}, {"back": 7, "outfit": 2, "shoes": 7}]
 	var gear := []

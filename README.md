@@ -155,6 +155,11 @@ round on. All settings are remembered, also the weather and twist chosen in the 
 (press a fighter's picture to remove them). The pause menu changes them all at once.
 Hard and legendary ones see your blows coming, strike back when you miss, turn arrows back at you, and are worth 1.5 and 2 times the glory (easy: 0.7).
 
+In **teams**, hard and legendary ones play together, also with the people on their side. They go for one enemy at a time,
+preferably one who is alone, hurt or already fighting you. One keeps the enemy busy while
+the others strike or shoot, and whoever is badly hurt steps back. Legendary ones also come from different sides to get behind you, and set traps: one shows up and runs back past a bush
+where the others are hiding. So stay with your friends, and do not run after somebody who runs away!
+
 ## Good to know
 
 - Warhammers break stone walls quickly. Swords cannot. Anything breaks wood.
@@ -269,6 +274,7 @@ play uses the same path.
 | `main.gd`, `craft_panel.gd`, `ui.gd` | Menus and workbench |
 | `strip.gd`, `icons.gd`, `backdrop.gd` | Rows of pictures; taking those pictures of the models; the arena behind the menus |
 | `bot.gd` | Computer fighters |
+| `squad.gd` | How they play together in a team |
 | `tablet_mouse.gd`, `tools/ipad_mouse.swift` | Mouse support on iPad |
 
 Automated checks: `godot --headless --path . -- rules` (other modes are listed in `tools/autotest.gd`).

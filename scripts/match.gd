@@ -8,6 +8,7 @@ const COUNTDOWN := 3.2
 var arena: Arena
 var fighters := {} # id -> Fighter
 var bots: Array = []
+var squads: Array = [] # computer fighters who play together
 var beaten := {} # fighter id -> ids of those they defeated
 var views: Array = []
 var clock := 0.0
@@ -84,6 +85,7 @@ func _ready() -> void:
 			f.absent = true
 			f.visible = false
 			f.die()
+	squads = Squad.form(self)
 	for p in arena.props:
 		p.crushed.connect(_on_crushed)
 	if Game.look == "rain":
@@ -110,6 +112,9 @@ func _physics_process(dt: float) -> void:
 	if not Game.is_host():
 		return
 	var live := clock > COUNTDOWN
+	if live and not over:
+		for s in squads:
+			s.update(dt)
 	for b in bots:
 		if live:
 			b.update(dt, fighters.values())
