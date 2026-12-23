@@ -78,6 +78,9 @@ var _presses := PackedByteArray()
 var _queued := -1
 var _queue_t := 0.0
 
+var felled_by := -1 # who defeated you, and with what
+var felled_how := ""
+
 var _hit_already: Array = []
 var _combo := 0
 var _combo_t := 0.0

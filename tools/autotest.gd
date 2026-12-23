@@ -3252,6 +3252,61 @@ func _picture(m: Match, at: Vector3, from: Vector3, file: String) -> void:
 	cam.queue_free()
 
 
+## The list of defeats in the corner, and the last one of a team.
+func _feed() -> void:
+	Game.start_local()
+	Game.add_player("kbm")
+	for i in 5:
+		Game.add_bot()
+	await _steps(3)
+	Game.rename(Game.slots[0].id, "Davide")
+	Game.set_teams(true)
+	Game.begin()
+	for s in Game.my_slots():
+		Game.send_loadout(s.id, s.loadout, true)
+	await _steps(3)
+	var m: Match = Game.match_node
+	m.bots.clear()
+	m.clock = 10.0
+	var v: PlayerView = m.views[0]
+	v.dev = ""
+	v._intro = 0.0
+	var me := v.fighter
+	var mates: Array = m.fighters.values().filter(func(f): return f != me and f.is_friend(me))
+	var foes: Array = m.fighters.values().filter(func(f): return not f.is_friend(me))
+	_check(mates.size() == 2 and foes.size() == 3, "three against three")
+	var i := 0
+	for f in m.fighters.values():
+		_put(f, Vector3(-19 + i * 1.5, 0.05, 6), 0)
+		i += 1
+	await _steps(3)
+	_check(m.feed.is_empty() and v._alone_t <= 0.0, "nothing to tell yet")
+	m.strike(me, foes[0], 999.0, me.global_position, 1.0)
+	await _steps(2)
+	var last := func() -> Array: return m.feed[-1].slice(1) if m.feed else []
+	_check(m.feed.size() == 1 and last.call() == [foes[0], me, String(Gear.part(me.info.loadout, "head").name).to_lower()], "you defeated somebody, with your weapon: %s" % last.call()[2])
+	mates[0].hp = 1.0
+	mates[0].burning = 2.0
+	mates[0].burnt_by = foes[1].id
+	mates[0]._scorch_t = 9.0
+	await _steps(2)
+	_check(m.feed.size() == 2 and last.call() == [mates[0], foes[1], "fire"], "sent into a fire")
+	_check(not v._alone, "one teammate is still there")
+	m._hurt(mates[1], 999.0, Vector3.ZERO, 1.0, 0.0, 0.0, "SPIKED!", false)
+	await _wait(0.2)
+	_check(m.feed.size() == 3 and last.call() == [mates[1], null, "spikes"], "walked into spikes by themselves")
+	_check(v._alone and v._alone_t > 3.0 and not m.over, "you are told that you are the last one")
+	if _args.has("dir"):
+		await _shot("feed")
+	m.strike(foes[2], me, 999.0, foes[2].global_position, 1.0)
+	await _wait(0.3)
+	_check(m.feed.size() == 4 and m.over and last.call()[1] == foes[2] and not v._alone, "the last defeat is told too")
+	await _wait(0.5)
+	_check(m.feed.size() == 4, "each only once")
+	Game.leave()
+	await _steps(3)
+
+
 ## Weapons on a chain: tap, whirl, let go.
 func _whirl() -> void:
 	var base := {"handle": 1, "material": 2, "offhand": 0, "armor": 2, "ranged": 0, "extra": 2}

@@ -103,6 +103,9 @@ func set_input(id: int, move: Vector2, yaw: float, pitch: float, held: int, pres
 
 func drop_fighter(id: int) -> void:
 	if fighters.has(id):
+		if fighters[id].state != Fighter.DEAD:
+			fighters[id].felled_by = -1
+			fighters[id].felled_how = "left"
 		fighters[id].die()
 
 
@@ -122,6 +125,8 @@ func _physics_process(dt: float) -> void:
 		f.active = live
 		f.simulate(dt)
 		if f.global_position.y < -8.0 and f.state != Fighter.DEAD:
+			f.felled_by = f.pushed_by if f.pushed_age < 4.0 else -1
+			f.felled_how = "fell"
 			f.die()
 			if Game.boss_fight: # so that they can be helped up
 				f.place(arena.start_of(0, 0), 0.0)
@@ -135,6 +140,7 @@ func _physics_process(dt: float) -> void:
 		_dangers(dt)
 		if boss:
 			_help_up(dt)
+	_tell_fallen()
 	var alive := fighters.values().filter(func(f): return f.state != Fighter.DEAD)
 	if not over and _one_side(alive):
 		over = true
@@ -190,6 +196,23 @@ func call_elves(by: Boss) -> void:
 					places.append(at)
 					break
 	Game.event.rpc("boss_elves", [places])
+
+
+const HOW := {"SPIKED!": "spikes", "BURNT!": "fire", "BOOM!": "powder", "CRUSHED!": "crushed", "LIGHTNING!": "lightning",
+	"STOMPED!": "stomp", "MERRY CHRISTMAS!": "present"}
+var feed: Array = [] # [when, who fell, who did it or null, how], newest last
+var _fallen := {}
+
+
+## Tells everybody who defeated whom. Looks for the fallen, so that no way to fall is forgotten.
+func _tell_fallen() -> void:
+	for f: Fighter in fighters.values():
+		if f.state != Fighter.DEAD:
+			_fallen.erase(f.id)
+		elif not _fallen.has(f.id) and not f.absent:
+			_fallen[f.id] = true
+			if f.info.get("foe", "") != "elf" or boss and boss.state != Fighter.DEAD: # they only give up with Santa
+				Game.event.rpc("fell", [f.id, f.felled_by, f.felled_how])
 
 
 # --- rules (host only) ------------------------------------------------------------
@@ -347,7 +370,9 @@ func _pierce(a: Fighter, f: Fighter) -> float:
 
 
 ## Returns what happened, like Fighter.take_hit.
-func strike(a: Fighter, f: Fighter, dmg: float, from: Vector3, knock: float, pierce := 0.0, guard := 0.0) -> String:
+func strike(a: Fighter, f: Fighter, dmg: float, from: Vector3, knock: float, pierce := 0.0, guard := 0.0, with := "") -> String:
+	if a and not with:
+		with = String(Gear.part(a.info.loadout, "head").name).to_lower()
 	if a and a.info.bot:
 		dmg *= Bot.LEVELS[a.info.get("level", Game.bot_level)].damage
 	var note := ""
@@ -370,6 +395,8 @@ func strike(a: Fighter, f: Fighter, dmg: float, from: Vector3, knock: float, pie
 		f.startled()
 	if a and r == "kill":
 		_credit(a.id, f)
+		f.felled_by = a.id
+		f.felled_how = with
 	elif a and r in ["hit", "guardbreak"]:
 		_pushed(f, a)
 	return r
@@ -403,6 +430,7 @@ func _credit(by: int, f: Fighter) -> void:
 	var a: Fighter = fighters.get(by)
 	if a and not a.is_friend(f):
 		beaten.get_or_add(a.id, []).append(f.id)
+		f.felled_by = a.id
 		a.stamina = 100.0 # the winner of a fight gets a second wind, so a third player cannot just pick them off
 
 
@@ -413,6 +441,8 @@ func _hurt(f: Fighter, dmg: float, from: Vector3, knock: float, pierce: float, g
 		return r
 	if r == "kill":
 		_drop_flask(f)
+		f.felled_how = HOW.get(note, "")
+		f.felled_by = a.id if a else (boss.id if boss and note in ["", "STOMPED!", "MERRY CHRISTMAS!"] else -1)
 	if r == "parry":
 		note = "PARRY!"
 		if a:
@@ -466,6 +496,7 @@ func shove(a: Fighter) -> void:
 				if r == "kill":
 					_drop_flask(f)
 					_credit(a.id, f)
+					f.felled_how = "shove"
 				Game.event.rpc("hit", [f.id, 3.0, r, "", a.id])
 	for p in arena.props:
 		var to := p.global_position - a.center()
@@ -480,7 +511,8 @@ func _on_crushed(f: Fighter, p: Prop, speed: float) -> void:
 		return
 	if fighters.has(p.shover) and f.is_friend(fighters[p.shover]):
 		return
-	_hurt(f, speed * 4.5, p.global_position, 1.6, 0.2, 0.0, "CRUSHED!", false)
+	if _hurt(f, speed * 4.5, p.global_position, 1.6, 0.2, 0.0, "CRUSHED!", false) == "kill" and fighters.has(p.shover) and p.shover != f.id:
+		f.felled_by = p.shover
 
 
 # --- dangers of the arena ---------------------------------------------------------
@@ -631,6 +663,8 @@ func _burn(f: Fighter, dt: float) -> void:
 		if f.hp <= 0.0:
 			f.die()
 			_drop_flask(f)
+			f.felled_by = -1
+			f.felled_how = "fire"
 			_credit(f.burnt_by, f)
 			Game.event.rpc("hit", [f.id, SCORCH, "kill", "BURNT!", -1])
 		else:
@@ -827,7 +861,7 @@ func _move_arrows(dt: float) -> void:
 				var body: Object = hit.collider
 				if body is Fighter:
 					var a: Fighter = fighters.get(w.owner)
-					if strike(a, body, w.dmg, body.global_position - w.vel.normalized(), 0.7) == "parry" and a:
+					if strike(a, body, w.dmg, body.global_position - w.vel.normalized(), 0.7, 0.0, 0.0, String(Gear.part(a.info.loadout, "ranged").name).to_lower() if a else "") == "parry" and a:
 						_send_back(w, hit.position, body, a)
 				elif body is Prop:
 					body.shove(w.owner, w.vel.normalized() * 60.0)
@@ -1092,6 +1126,9 @@ func on_event(kind: String, d: Array) -> void:
 				Sfx.play("go", -6.0)
 				f.rig.flash(Color("7dff9a"))
 				_float_text(f, "+%d" % roundi(d[2]), Color("7dff9a"))
+		"fell":
+			if fighters.has(d[0]):
+				feed.append([Time.get_ticks_msec(), fighters[d[0]], fighters.get(d[1]), d[2]])
 		"over":
 			over = true
 			var s := Game.slot(d[0])

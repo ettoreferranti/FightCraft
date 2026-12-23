@@ -173,6 +173,8 @@ where the others are hiding. So stay with your friends, and do not run after som
 - **Red barrels** are full of powder. Hit or shove one and the fuse burns for a second and a half; an arrow
   sets it off at once, and so does fire. The blast breaks walls and poles, a wall in between protects you,
   and your own barrel hurts you too, but not your team. Just walking into one is safe.
+- The top right corner shows for a few seconds who defeated whom, and with what. If all your teammates
+  are down, the game tells you that you are the last one left.
 - Whoever sent somebody into spikes, fire or a blast gets the credit.
 - Shove crates off the keep and walkways. A crate hurts if somebody else sent it at you
   or it fell from high up, never because you ran into it.
