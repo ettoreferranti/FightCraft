@@ -285,6 +285,9 @@ where the others are hiding. So stay with your friends, and do not run after som
   little stamina, pulling yourself up a ledge a bit more, ladders nothing. The outer walls cannot
   be climbed.
 
+The levels go up in steps: normal ones keep a cool head about half of the time, hard ones most of the time and
+legendary ones always. Easy ones just swing at you, and hit more softly.
+
 **Legendary computer fighters** have the same health, strength and speed as you, and their gear costs no more than the
 100 points everybody has. They are good at fighting: they face you, turn your blow aside and strike when you cannot answer.
 If you wait for them up on a platform, they may chop down its posts.
