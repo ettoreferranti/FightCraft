@@ -932,10 +932,28 @@ func _pick_up(id: int, w: Dictionary) -> void:
 
 # --- network ---------------------------------------------------------------------------
 
+const PACKET := 1150 # bytes; bigger ones are cut up on the way and get lost more easily
+
+
 func _send_snapshot() -> void:
+	for part in snapshot_parts():
+		Game.snapshot.rpc(Game.round_no, part)
+
+
+## Where everybody and everything is, in as many packets as it takes.
+func snapshot_parts() -> Array:
+	var parts := []
 	var fs := []
+	var room := PACKET
 	for f: Fighter in fighters.values():
-		fs.append(f.pack())
+		var d := f.pack()
+		var size := var_to_bytes(d).size()
+		if size > room and fs:
+			parts.append([clock, fs, PackedFloat32Array()])
+			fs = []
+			room = PACKET
+		fs.append(d)
+		room -= size
 	var ps := PackedFloat32Array()
 	for i in arena.props.size():
 		# moving props every time, resting ones now and then in case a packet was lost
@@ -944,10 +962,11 @@ func _send_snapshot() -> void:
 			var o := p.global_position
 			var q := p.quaternion
 			ps.append_array([i, o.x, o.y, o.z, q.x, q.y, q.z, q.w])
-	var most := 8 * 8 if fs.size() > 2 else 8 * 24 # too much for one packet gets lost more easily
-	Game.snapshot.rpc(Game.round_no, [clock, fs, ps.slice(0, most)])
+	var most := maxi(0, room / 32) * 8 # 32 bytes for each
+	parts.append([clock, fs, ps.slice(0, most)])
 	for i in range(most, ps.size(), 8 * 30):
-		Game.snapshot.rpc(Game.round_no, [clock, [], ps.slice(i, i + 8 * 30)])
+		parts.append([clock, [], ps.slice(i, i + 8 * 30)])
+	return parts
 
 
 func apply_snapshot(d: Array) -> void:

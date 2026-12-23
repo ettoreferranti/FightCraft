@@ -124,7 +124,10 @@ func _menu() -> void:
 	v.add_child(h)
 	var first := Ui.card("Play here", "fight", Game.start_local)
 	h.add_child(first)
-	h.add_child(Ui.card("Host a game", "host", func(): _notice.text = Game.start_host()))
+	h.add_child(Ui.card("Host a game", "host", func():
+		var trouble := Game.start_host() # if it works, this page is gone by now
+		if trouble and is_instance_valid(_notice):
+			_notice.text = trouble))
 	h.add_child(Ui.card("Join a game", "join", _join_page))
 	h.add_child(Ui.card("Road to Glory", "road", _road_page))
 	h.add_child(Ui.card("Settings", "settings", _settings_page))
