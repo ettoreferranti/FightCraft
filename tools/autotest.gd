@@ -42,6 +42,8 @@ extends Node
 ##   crownhost, crownjoin   the same over the network, one each in two games on this computer
 ##   climb level=1 [seed=0] [first=1] [n=4]  an ordinary fight: somebody waits up on a platform or behind walls. How long until a computer fighter gets there?
 ##   stroll n=3 level=1 [fights=2] [seed=0]  somebody takes the crown and only walks round the edge, over the walkways: do they get caught?
+##   packets           what is sent to the other computers fits, also with eight fighters and everything flying about
+##   hostcard          pressing Host a game (opens a real game on the network: only in a copy on other ports)
 ##   reign n=4 level=1 [teams] [fights=3]  computer fighters steal the crown: how long, how often it changes heads
 ##   padplay        playing with a controller
 ##   feed           who defeated whom, and being the last of your team
@@ -5217,3 +5219,44 @@ func _climb() -> void:
 	times.sort()
 	print("  note  level %s: %d of %d places never reached; seconds %s" % [_args.get("level", "1"), never, times.size(), times])
 	_check(never <= maxi(1, times.size() / 8), "computer fighters get to somebody up on a platform (%d of %d)" % [times.size() - never, times.size()])
+
+
+func _hostcard() -> void:
+	await _steps(3)
+	_button("Host a game").pressed.emit()
+	await _steps(3)
+	_check(Game.phase == "lobby" and Game.online, "Host a game opens the lobby")
+	Game.leave()
+	await _steps(3)
+
+
+func _packets() -> void:
+	for boss in ["", "dragon"]:
+		Game.leave()
+		await _steps(2)
+		Game.start_local()
+		Game._req_add("test1", Gear.PRESETS[0])
+		for i in 7:
+			Game.add_bot()
+		if boss:
+			Game.set_boss_fight()
+			Game.choose_boss(boss)
+		Game.begin()
+		Game._req_loadout(Game.my_slots()[0].id, Gear.PRESETS[0], true)
+		await _steps(3)
+		var m: Match = Game.match_node
+		for p in m.arena.props:
+			p.sleeping = false
+			p.linear_velocity = Vector3.UP * 5.0
+		var parts := m.snapshot_parts()
+		var ids := []
+		var things := {}
+		var most := 0
+		for part in parts:
+			most = maxi(most, var_to_bytes([Game.round_no, part]).size())
+			ids.append_array(part[1].map(func(d): return d[0]))
+			for k in range(0, part[2].size(), 8):
+				things[int(part[2][k])] = true
+		_check(most < 1330, "%s: at most %d bytes in each of %d packets" % [boss if boss else "brawl", most, parts.size()])
+		_check(ids == m.fighters.keys(), "all %d fighters are in it once" % ids.size())
+		_check(things.size() == m.arena.props.size(), "and all %d crates" % things.size())
