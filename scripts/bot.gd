@@ -21,6 +21,7 @@ const LEVELS := [
 	{"name": "legendary", "think": [0.05, 0.15], "defend": 0.95, "attack": 1.0, "aim": 0.0, "damage": 1.0, "react": 0.14, "parry": 0.6, "shove": 0.9, "cunning": 1.0, "glory": 2.0},
 ]
 
+var squad: Squad = null # who it plays together with
 var level := -1 # -1: whatever the game is set to
 var _saw := false # the enemy's current attack
 var _answer := -1.0 # seconds until it is answered
@@ -46,6 +47,7 @@ var _known := {} # fighter id -> where it was last noticed
 var _lost := {} # fighter id -> hid from it
 var _lair := -1 # the bush it lies in wait in
 var _lair_t := 0.0 # how much longer
+var _lair_by := 0.0 # it should be hidden when this much is left
 var _lair_wait := 0.3 if randf() < 0.5 else randf_range(8.0, 15.0) # until it thinks of hiding (again)
 var _pounce := 0.0
 var _running := false
@@ -61,18 +63,22 @@ func _init(f: Fighter) -> void:
 	_presses.resize(Dev.COUNT)
 
 
+func skill() -> Dictionary:
+	return LEVELS[level if level >= 0 else _f.info.get("level", Game.bot_level)]
+
+
 func _press(b: int) -> void:
 	_presses = _presses.duplicate()
 	_presses[b] = (_presses[b] + 1) % 256
 
 
 func update(dt: float, fighters: Array) -> void:
-	var skill: Dictionary = LEVELS[level if level >= 0 else _f.info.get("level", Game.bot_level)]
+	var skill := skill()
 	var foe: Fighter = null
 	var least := INF
 	for f in fighters:
 		if not _f.is_friend(f) and f.state != Fighter.DEAD:
-			if not _known.has(f.id) or _notices(f):
+			if not _known.has(f.id) or _notices(f) or squad and squad.seen.has(f.id): # friends call out whom they see
 				_known[f.id] = f.global_position
 				_lost.erase(f.id)
 			elif f.concealed and not _lost.has(f.id): # knows the bush only after seeing them go in from nearby
@@ -83,6 +89,12 @@ func update(dt: float, fighters: Array) -> void:
 			if cost < least:
 				foe = f
 				least = cost
+	if squad and _f.match_ref.over:
+		squad = null
+	if squad and foe:
+		var agreed := squad.pick(self, foe)
+		if _known.has(agreed.id): # not when the match is being closed
+			foe = agreed
 	target = foe
 	if not foe:
 		_f.set_input(Vector2.ZERO, _f.in_yaw, 0.0, 0, _presses)
@@ -93,25 +105,33 @@ func update(dt: float, fighters: Array) -> void:
 	if not aware and flat < 1.2: # gone: look somewhere else
 		_known[foe.id] = Vector3(randf_range(-1, 1), 0.0, randf_range(-1, 1)) * (_f.arena.half - 5.0)
 	var yaw := atan2(-to.x, -to.z)
-	if skill.cunning > 0.9 and _ambush(foe, aware, to, flat, dt):
+	if (skill.cunning > 0.9 and (not squad or not squad.prey) or _lair >= 0) and _ambush(foe, aware, to, flat, dt):
 		return
 	# side weapon from afar, main weapon up close
 	_switch_wait -= dt
 	if not _f.side_st.is_empty() and _f.state == Fighter.IDLE and _switch_wait <= 0.0:
-		var far := aware and flat > 9.0 and flat < 25.0 and _sees(foe)
-		if (not _f.aiming and far and _f.ammo > 0) or (_f.aiming and flat < 5.0):
+		var covered: bool = squad != null and squad.covered(self)
+		var far := aware and flat > (5.5 if covered else 9.0) and flat < 25.0 and _sees(foe)
+		if (not _f.aiming and far and _f.ammo > 0) or (_f.aiming and flat < (3.5 if covered else 5.0)):
 			_press(Dev.SWITCH)
 			_switch_wait = 1.0
 	var ranged: bool = _f.st.ranged > 0.0
 	var want: float = 9.0 if ranged else _f.st.reach * 0.85
 	if not aware: # go and look
 		want = 0.8
-	var move := Vector2(0, -1) if flat > want else Vector2(_strafe * 0.6, 0.15)
+	var hold := squad != null and not ranged and squad.holds(self) # only keep them busy
+	var move := Vector2(0, -1) if flat > want + (1.2 if hold else 0.0) else Vector2(_strafe * 0.6, 0.8) if hold and flat < want + 0.6 else Vector2(_strafe * 0.6, 0.15)
 	if ranged and flat < 5.0:
 		move = Vector2(_strafe * 0.5, 1)
+	var drift := squad.drift(self) if squad else 0.0
+	if drift and flat <= want and not hold:
+		move = Vector2(drift, 0.1)
 	# hurt: go for a healing flask if it is closer than the enemy
 	var flask := _nearest_flask()
+	var healing := false
 	if _f.hp < _f.max_hp * 0.65 and flask != Vector3.INF and _f.global_position.distance_to(flask) < flat:
+		hold = false
+		healing = true
 		var tf := flask - _f.global_position
 		yaw = atan2(-tf.x, -tf.z)
 		move = Vector2(0, -1)
@@ -128,6 +148,13 @@ func update(dt: float, fighters: Array) -> void:
 	if ranged: # at the chest, a little higher for what the shot will drop (see Match.shoot and _move_arrows)
 		var fly := flat / float(_f.st.ranged)
 		pitch = atan2(to.y - 0.3 + 3.5 * Twists.gravity() * fly * fly - 0.6 * fly, flat)
+	var post := squad.post(self) if squad and not healing and not helping and not ranged else Vector3.INF
+	var way := (post - _f.global_position).slide(Vector3.UP) if post != Vector3.INF else Vector3.ZERO
+	if way.length() > 0.4:
+		if flat > 5.0 or squad.plan == "bait": # look where it runs, but never turn the back on somebody close
+			yaw = atan2(-way.x, -way.z)
+		var step := way.normalized().rotated(Vector3.UP, -yaw)
+		move = Vector2(step.x, step.z)
 	# Walking into something: jump (which also climbs), then try going around it.
 	if flat > want and not helping and _f.state == Fighter.IDLE and _f.global_position.distance_to(_last_pos) < dt * 1.5:
 		_stuck += dt
@@ -153,8 +180,15 @@ func update(dt: float, fighters: Array) -> void:
 	_pounce -= dt
 	if _pounce > 0.0: # out of the bush and at them
 		_running = true
+	if way.length() > 1.5 and _f.stamina > 40.0:
+		_running = true
 	_think -= dt
 	_hold_block -= dt
+	if squad and squad.runs(self):
+		_running = _f.stamina > 5.0
+		_think = maxf(_think, 0.05)
+	if hold:
+		_think = maxf(_think, 0.05)
 	if skill.react > 0.0:
 		_watch(foe, flat, skill, dt)
 		_watch_shots(skill, dt)
@@ -231,6 +265,19 @@ func _to_help(foe: Fighter) -> Fighter:
 	return best
 
 
+## Hide in this bush for the others (see Squad).
+func lie_in_wait(bush: int, time: float) -> void:
+	_lair = bush
+	_lair_t = time
+	_lair_by = time - 11.0
+
+
+func jump_out() -> void:
+	_lair = -1
+	_pounce = 1.2
+	_think = 0.0
+
+
 ## The best ones hide in a bush nobody saw them enter, and jump out at whoever comes by.
 ## True while that is what they are doing.
 func _ambush(foe: Fighter, aware: bool, to: Vector3, flat: float, dt: float) -> bool:
@@ -253,10 +300,11 @@ func _ambush(foe: Fighter, aware: bool, to: Vector3, flat: float, dt: float) -> 
 		if _lair < 0:
 			return false
 		_lair_t = 14.0
+		_lair_by = 9.0
 	_lair_t -= dt
 	var way: Vector3 = (_f.arena.covers[_lair].zone.frame.origin - me).slide(Vector3.UP)
 	var there := way.length() < 0.5
-	var found := _f._since_hit < 1.0 or _f.burning > 0.0 or (_lair_t < 9.0 and not there and not _f.concealed)
+	var found := _f._since_hit < 1.0 or _f.burning > 0.0 or (_lair_t < _lair_by and not there and not _f.concealed)
 	var away := foe.forward().dot(-to.slide(Vector3.UP).normalized()) < 0.2 # looking somewhere else
 	var now := aware and flat < (5.0 if away else 3.2) and absf(to.y) < 1.6
 	if found or _lair_t <= 0.0 or now or (not _f.concealed and flat < 6.0):
@@ -277,8 +325,7 @@ func _ambush(foe: Fighter, aware: bool, to: Vector3, flat: float, dt: float) -> 
 
 ## Leaves rustle: somebody close enough to hear it may go and look.
 func hear(f: Fighter) -> void:
-	var skill: Dictionary = LEVELS[level if level >= 0 else _f.info.get("level", Game.bot_level)]
-	if not _f.is_friend(f) and _f.global_position.distance_to(f.global_position) < 12.0 and randf() < skill.defend:
+	if not _f.is_friend(f) and _f.global_position.distance_to(f.global_position) < 12.0 and randf() < skill().defend:
 		_known[f.id] = f.global_position
 
 
