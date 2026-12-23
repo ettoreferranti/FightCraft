@@ -4110,6 +4110,9 @@ func _dragon() -> void:
 			_check((a.hp > 99.0) == leave, "fire from above: %s (%.0f left)" % ["next to it nothing happens" if leave else "hurts and burns", a.hp])
 		var hot := m.arena.zones.filter(func(z): return z.kind == "fire").size()
 		_check(hot >= 4, "and the ground burns (%d patches)" % hot)
+		d._go(Fighter.IDLE) # no new fires meanwhile
+		d.act = Dragon.FLY
+		d._wait = 99.0
 		await _steps(260)
 		_check(m.arena.zones.filter(func(z): return z.kind == "fire").is_empty() or pics, "for a while")
 		# a roof helps
