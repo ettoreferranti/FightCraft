@@ -40,6 +40,9 @@ var _undermine_t := 0.0 # how long somebody has been up there
 var _post := -1 # block of the post it chops
 var _calm := true # a cool head right now, see LEVELS
 var _calm_t := 0.0
+var _parried := 0 # how often this enemy turned its blow back
+var _was_parried := false
+var _reel_t := 0.0 # how long it has seen a blow coming while it reels
 var _patience := 0.5 # a duellist waits this long for a mistake before starting something
 var _around := 1.0 # which way around a danger
 var _around_t := 0.0
@@ -149,6 +152,10 @@ func update(dt: float, fighters: Array) -> void:
 	if _calm_t <= 0.0:
 		_calm_t = randf_range(0.8, 2.0)
 		_calm = randf() < skill.calm
+	if skill.react > 0.0 and _calm and not foe is Boss:
+		_learn_parries(foe)
+		if _roll_out(foe, aware, to, flat, yaw, skill, dt):
+			return
 	if skill.cunning > 0.3:
 		_guess_breath(foe, aware, dt)
 		if aware and _calm and _from_above(foe, to, flat, yaw, skill, dt):
@@ -746,6 +753,34 @@ func _from_above(foe: Fighter, to: Vector3, flat: float, yaw: float, skill: Dict
 	return true
 
 
+## Counts how often they turn its blows back.
+func _learn_parries(foe: Fighter) -> void:
+	var now := _f.state == Fighter.STUN and _f._stun_len == 0.9
+	if now and not _was_parried and foe.state == Fighter.BLOCK:
+		_parried += 1
+	_was_parried = now
+
+
+## It reels and the next blow is on its way: roll out of it as soon as the legs obey.
+func _roll_out(foe: Fighter, aware: bool, to: Vector3, flat: float, yaw: float, skill: Dictionary, dt: float) -> bool:
+	if _f.state != Fighter.STUN or not aware or foe.state != Fighter.ATTACK or foe.st.ranged > 0.0 or foe.state_t > foe.lands_at() + 0.1 or flat > float(foe.st.reach) + 1.0 or absf(to.y) > 1.8:
+		_reel_t = 0.0
+		return false
+	_reel_t += dt
+	if _reel_t < skill.react or _f.state_t < _f._escape_at or foe.lands_at() - foe.state_t > 0.2:
+		return false
+	_reel_t = -0.4
+	if _f.stamina < 22.0: # too tired: at least the guard
+		_press(Dev.BLOCK)
+		_hold_block = 0.4
+		_f.set_input(Vector2.ZERO, yaw, 0.0, 1 << Dev.BLOCK, _presses)
+		return true
+	_hold_block = 0.0
+	_press(Dev.DODGE)
+	_f.set_input(_mind_step(Vector2(_strafe, 0.6), yaw, dt), yaw, 0.0, 0, _presses)
+	return true
+
+
 ## Everybody can count blows: whoever has just swung a lot is out of breath.
 func _guess_breath(foe: Fighter, aware: bool, dt: float) -> void:
 	if aware and foe.state == Fighter.ATTACK and foe.st.ranged <= 0.0:
@@ -842,11 +877,11 @@ func _duel(foe: Fighter, to: Vector3, flat: float, move: Vector2, dt: float) -> 
 		return Vector2(_strafe * 0.35, -1)
 	if _breath < 25.0 and foe.state == Fighter.IDLE: # no rest for them now
 		_patience = minf(_patience, 0.05)
-	if _patience < 0.0 and not _tired:
+	if _patience < 0.0 and not _tired and _f.stamina > float(_f.st.swing_cost) + 26.0: # keep enough to roll away
 		if flat < reach * 0.9:
 			if free:
 				_strafe = [-1.0, 1.0].pick_random()
-				_patience = randf_range(0.5, 1.4)
+				_patience = randf_range(1.5, 2.4) + minf(2.0, _parried) # whoever turns blows back has to come to it
 				if flat < 1.7 and _edge(foe, to):
 					_press(Dev.SHOVE)
 				else:

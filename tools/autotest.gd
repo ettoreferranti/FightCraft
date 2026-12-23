@@ -19,7 +19,7 @@ extends Node
 ##   asia           nunchaku, sai, bo, naginata and throwing stars (dir=DIR saves pictures)
 ##   archer         computer fighters draw and shoot; the crossbow
 ##   record   fights against computer fighters are written down for later
-##   spar [n=] [from=] [level=] [learn]   computer fighters against people with random habits, weapons and arenas
+##   spar [n=] [from=] [level=] [learn] [patient]   computer fighters against people with random habits, weapons and arenas
 ##   person         the best computer fighter against tricks people use: trick= n= level=3 weather= gear= cheap=1 late=13 (steps to react)
 ##   fair           computer fighters attack each other as well as people
 ##   dangers        parrying, spikes, fire, powder barrels, ice and lightning
@@ -5701,7 +5701,7 @@ func _spar() -> void:
 		var r := RandomNumberGenerator.new()
 		r.seed = hash("style %d" % (first + i))
 		seed(first + i)
-		var style: Dictionary = SPARRING.draw(r)
+		var style: Dictionary = SPARRING.draw_patient(r) if _args.has("patient") else SPARRING.draw(r)
 		var gear: Dictionary = SPARRING.gear(r)
 		if _args.has("learn") and i >= 6 and i % 4:
 			var old: Array = good[r.randi() % mini(4, good.size())]
