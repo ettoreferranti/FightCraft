@@ -5,6 +5,7 @@ var _ui := Control.new()
 var _shown := ""
 var _screen: Control
 var _players: HBoxContainer # the lobby's places
+var _refresh_later := false # the lobby changed during a click
 var _hint: Label # why something in the lobby did not work
 var _rules: Dictionary = {} # the lobby's buttons for teams and arena size
 var _joins := {} # the lobby's pictures of input devices
@@ -58,7 +59,10 @@ func _on_changed() -> void:
 			"craft": _craft()
 			"fight": _fight()
 	if Game.phase == "lobby":
-		_refresh_lobby()
+		if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT): # keep what is being clicked
+			_refresh_later = true
+		else:
+			_refresh_lobby()
 	elif Game.phase == "craft":
 		var parts := []
 		if Game.teams:
@@ -396,6 +400,11 @@ func _free_pad() -> String:
 ## Four or eight places: who sits there (press to remove them), or how to get in.
 func _refresh_lobby() -> void:
 	var focus := get_viewport().gui_get_focus_owner()
+	var typing := [] # somebody is changing a name: they go on where they were
+	if focus is LineEdit and focus.has_meta("slot"):
+		typing = [focus.get_meta("slot"), focus.text, focus.caret_column]
+		focus.set_meta("slot", -1) # taking it away is not the end of typing
+		focus = null
 	var at := focus.get_parent().get_index() if focus and _players.is_ancestor_of(focus) else -1
 	var deep := focus.get_index() if at >= 0 else 0 # the picture or the team below it
 	for c in _players.get_children():
@@ -454,7 +463,15 @@ func _refresh_lobby() -> void:
 		pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		pic.custom_minimum_size.y = 126
 		v.add_child(pic)
-		v.add_child(Ui.label(Game.slot_name(s), 20, Game.color_of(s).lightened(0.45)))
+		if Game.may_rename(s):
+			var edit := _name_edit(s)
+			v.add_child(edit)
+			if typing and typing[0] == s.id:
+				edit.text = typing[1]
+				edit.grab_focus()
+				edit.caret_column = typing[2]
+		else:
+			v.add_child(Ui.label(Game.slot_name(s), 20, Game.color_of(s).lightened(0.45)))
 		var where := "" if s.bot or not Game.online or s.peer == multiplayer.get_unique_id() else "  (network)"
 		v.add_child(Ui.label(_level_name(s.level) if s.bot else Dev.label(s.dev) + where, 14, Color("c9b79a")))
 		if may:
@@ -469,6 +486,35 @@ func _refresh_lobby() -> void:
 			to.grab_focus()
 		else:
 			_focus_start()
+
+
+## A fighter's name, to click and type over. It counts when you press Enter or click somewhere else.
+func _name_edit(s: Dictionary) -> LineEdit:
+	var e := LineEdit.new()
+	e.set_meta("slot", s.id)
+	e.text = s.get("name", "")
+	e.placeholder_text = Game.plain_name(s)
+	e.max_length = Game.NAME_LENGTH
+	e.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	e.focus_mode = Control.FOCUS_CLICK
+	e.select_all_on_focus = true
+	e.tooltip_text = "Click to change the name"
+	var col := Game.color_of(s).lightened(0.45)
+	e.add_theme_color_override("font_color", col)
+	e.add_theme_color_override("font_placeholder_color", col)
+	for state in ["normal", "focus"]:
+		var look := StyleBoxFlat.new()
+		look.bg_color = Color(0, 0, 0, 0.45)
+		look.border_color = Color("ffd75e") if state == "focus" else Color(1, 1, 1, 0.25)
+		look.set_border_width_all(2 if state == "focus" else 1)
+		look.set_corner_radius_all(6)
+		look.set_content_margin_all(2)
+		e.add_theme_stylebox_override(state, look)
+	e.focus_exited.connect(func(): Game.rename(e.get_meta("slot"), e.text))
+	e.text_submitted.connect(func(_t):
+		e.release_focus()
+		_focus_start())
+	return e
 
 
 ## The team's name under a fighter; pressing it moves them to the next team.
@@ -776,6 +822,10 @@ func _resume() -> void:
 
 func _process(dt: float) -> void:
 	_stick_steps(dt)
+	if _refresh_later and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+		_refresh_later = false
+		if Game.phase == "lobby":
+			_refresh_lobby()
 	if _hosts_box and is_instance_valid(_hosts_box) and not Game.online:
 		var now := Time.get_ticks_msec()
 		var hosts := Game.found_hosts.keys().filter(func(ip): return now - Game.found_hosts[ip] < 4000)
