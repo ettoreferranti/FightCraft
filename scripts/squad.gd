@@ -117,6 +117,8 @@ func _choose(up: Array, foes: Array) -> void:
 				cost -= 4.0
 		if f == was:
 			cost -= 4.0
+		if f.crowned:
+			cost -= 25.0
 		if not seen.has(f.id):
 			cost += 8.0
 		if cost < best:
@@ -240,7 +242,7 @@ func _step_back(b: Bot) -> Vector3:
 # --- bait -------------------------------------------------------------------------------
 
 func _set_bait(up: Array) -> void:
-	if "bait" in without or up.size() < 2 or up.any(func(b): return b._f._since_hit < 3.0 or b.skill().cunning < MASTER):
+	if _match.crown or "bait" in without or up.size() < 2 or up.any(func(b): return b._f._since_hit < 3.0 or b.skill().cunning < MASTER):
 		return
 	var best := 26.0
 	var at := -1

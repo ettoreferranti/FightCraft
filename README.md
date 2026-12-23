@@ -92,6 +92,17 @@ by surprise: choose it, add a computer fighter, and you fight Santa (more of the
 
 From a terminal: `godot --path . -- seed=1234 weather=garden`
 
+## Steal the crown
+
+Press *Steal the crown* in the lobby, with *Each alone* or *Teams*. One crown lies in the middle of the arena, and
+**wearing it scores a point a second**. Whoever has 30 first wins the round (20 with more than four sides). After
+three minutes it is whoever has most.
+
+- **Getting it off somebody:** a shove, a heavy blow, or anything that hurts a lot. It lands a few metres away.
+- **Wearing it:** you cannot sprint or hide, and everybody sees where you are.
+- **Falling:** you are back after four seconds with new arrows, and nobody can hurt you for a moment.
+- In a team everybody's points count together, so protect whoever wears it.
+
 ## Boss fight
 
 *Boss fight* in the lobby puts everybody, people and computer fighters, on one side against a **giant Santa** or
@@ -273,6 +284,8 @@ where the others are hiding. So stay with your friends, and do not run after som
 - [x] Silly twists: moon, big heads, hammer time, glass, bouncy
 - [x] Boss fight: everybody against a giant Santa, helping each other up
 - [x] A second boss: a dragon
+- [x] Steal the crown
+- [ ] Hold the castle: build defences together against waves of enemies
 - [x] Hiding in bushes, surprise attacks
 - [x] Names of your own, floating over the fighters
 - [x] Controllers (tried on the Mac), striking where you push the stick
@@ -293,6 +306,7 @@ play uses the same path.
 | `game.gd` | Session, players, networking |
 | `match.gd` | One round: rules, hits, arrows, effects |
 | `fighter.gd`, `rig.gd` | Movement and combat; model and animation |
+| `crown.gd` | Steal the crown: points, losing it, coming back |
 | `boss.gd`, `dragon.gd`, `dragon_body.gd` | The giant Santa; the dragon and its looks |
 | `twists.gd` | Silly rules for a single round |
 | `gear.gd` | Parts, stats, weapon models |

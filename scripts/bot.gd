@@ -50,6 +50,8 @@ var _lair_t := 0.0 # how much longer
 var _lair_by := 0.0 # it should be hidden when this much is left
 var _lair_wait := 0.3 if randf() < 0.5 else randf_range(8.0, 15.0) # until it thinks of hiding (again)
 var _pounce := 0.0
+var _flee := Vector3.ZERO # where to run with the crown
+var _flee_t := 0.0
 var _running := false
 var _switch_wait := 0.0
 var target: Fighter = null # who it is after
@@ -113,7 +115,8 @@ func update(dt: float, fighters: Array) -> void:
 	if not aware and flat < 1.2: # gone: look somewhere else
 		_known[foe.id] = Vector3(randf_range(-1, 1), 0.0, randf_range(-1, 1)) * (_f.arena.half - 5.0)
 	var yaw := atan2(-to.x, -to.z)
-	if (skill.cunning > 0.9 and (not squad or not squad.prey) or _lair >= 0) and _ambush(foe, aware, to, flat, dt):
+	var crown: Crown = _f.match_ref.crown
+	if not crown and (skill.cunning > 0.9 and (not squad or not squad.prey) or _lair >= 0) and _ambush(foe, aware, to, flat, dt):
 		return
 	var sky: bool = foe is Dragon and foe.high() # out of reach: shoot, or wait for it to come down
 	# side weapon from afar, main weapon up close
@@ -172,13 +175,23 @@ func update(dt: float, fighters: Array) -> void:
 	if ranged: # at the chest, a little higher for what the shot will drop (see Match.shoot and _move_arrows)
 		var fly := Vector2(flat, to.y).length() / float(_f.st.ranged)
 		pitch = atan2(to.y + foe.center().y - foe.global_position.y - 1.1 - 0.3 + 3.5 * Twists.gravity() * fly * fly - 0.6 * fly, flat)
-	var post := squad.post(self) if squad and not healing and not helping and not ranged else Vector3.INF
+	var post := squad.post(self) if squad and not _f.crowned and not healing and not helping and not ranged else Vector3.INF
+	if crown and not healing:
+		var there := _royal_post(crown, foe, flat, dt)
+		if there != Vector3.INF:
+			post = there
+			hold = false
 	var way := (post - _f.global_position).slide(Vector3.UP) if post != Vector3.INF else Vector3.ZERO
 	if way.length() > 0.4:
-		if flat > 5.0 or squad.plan == "bait": # look where it runs, but never turn the back on somebody close
+		if flat > (2.5 if crown and not crown.wearer else 5.0) or squad and squad.plan == "bait": # look where it runs, but never turn the back on somebody close
 			yaw = atan2(-way.x, -way.z)
 		var step := way.normalized().rotated(Vector3.UP, -yaw)
 		move = Vector2(step.x, step.z)
+		if crown and way.length() < 1.6 and absf(post.y - _f.global_position.y) > 1.5 and _detour <= 0.0: # right above or below
+			_detour = randf_range(0.8, 1.8)
+			_detour_side = [-1.0, 1.0].pick_random()
+	elif _f.crowned and post != Vector3.INF: # far enough from everybody
+		move = Vector2.ZERO
 	# Walking into something: jump (which also climbs), then try going around it.
 	if flat > want and not helping and move != Vector2.ZERO and _f.state == Fighter.IDLE and _f.global_position.distance_to(_last_pos) < dt * 1.5:
 		_stuck += dt
@@ -193,7 +206,7 @@ func update(dt: float, fighters: Array) -> void:
 		_detour_side = [-1.0, 1.0].pick_random()
 	if _detour > 0.0:
 		move = Vector2(_detour_side, -0.35)
-	elif absf(to.y) > 1.7 and flat < want + 1.0 and not sky: # right above or below: go around and find a way
+	elif absf(to.y) > 1.7 and flat < want + 1.0 and not sky and (not crown or way.length() <= 0.4 and not _f.crowned): # right above or below: go around and find a way
 		_detour = randf_range(0.8, 1.8)
 		_detour_side = [-1.0, 1.0].pick_random()
 	var archer: bool = skill.cunning > 0.9 and foe.st.ranged > 0.0 and not ranged # no rest for them
@@ -205,6 +218,8 @@ func update(dt: float, fighters: Array) -> void:
 		_running = false
 	_pounce -= dt
 	if _pounce > 0.0: # out of the bush and at them
+		_running = true
+	if foe.crowned and flat > 3.0 and _f.stamina > (20.0 if _running else 45.0): # they cannot run
 		_running = true
 	if way.length() > 1.5 and _f.stamina > 40.0:
 		_running = true
@@ -230,6 +245,8 @@ func update(dt: float, fighters: Array) -> void:
 		_strafe = [-1.0, 1.0].pick_random()
 		var near := aware and flat < want + 0.6 and absf(to.y) < 1.6
 		if near and flat < 1.8 and not ranged and foe.state != Fighter.DODGE and _edge(foe, to) and randf() < skill.shove:
+			_press(Dev.SHOVE)
+		elif near and foe.crowned and flat < 1.7 and not ranged and randf() < 0.25 + skill.cunning * 0.25: # off with it
 			_press(Dev.SHOVE)
 		elif ranged and aware and flat < 25.0 and _sees(foe):
 			_press(Dev.LIGHT if randf() < 0.7 else Dev.HEAVY)
@@ -429,7 +446,50 @@ func _cost(f: Fighter) -> float:
 	for b: Bot in _f.match_ref.bots:
 		if b != self and b.target == f and b._f.state != Fighter.DEAD:
 			cost += 5.0
+	var crown: Crown = _f.match_ref.crown
+	if crown and f.crowned:
+		cost -= 18.0
+	elif crown and crown.wearer and crown.wearer != _f and crown.wearer.is_friend(_f): # keep them off our own
+		cost += f.global_position.distance_to(crown.wearer.global_position) - 6.0
 	return cost - 3.0 if f == target else cost
+
+
+## Steal the crown: to it if it lies around, away from the others when wearing it, close to a friend
+## who wears it. INF: just fight.
+func _royal_post(crown: Crown, foe: Fighter, flat: float, dt: float) -> Vector3:
+	var me := _f.global_position
+	if not crown.wearer:
+		var busy := flat < 2.2 and foe.state == Fighter.ATTACK
+		return Vector3.INF if busy else crown.spot
+	if crown.wearer == _f:
+		_flee_t -= dt
+		if flat < 3.2: # no running away from somebody faster
+			return Vector3.INF
+		if _flee_t <= 0.0:
+			_flee_t = 0.5
+			_flee = _far_from_all()
+		return _flee
+	if crown.wearer.is_friend(_f) and flat > 6.0 and me.distance_to(crown.wearer.global_position) > 4.5:
+		return crown.wearer.global_position
+	return Vector3.INF
+
+
+func _far_from_all() -> Vector3:
+	var me := _f.global_position
+	var room := _f.arena.half - 3.0
+	var foes: Array = _f.match_ref.fighters.values().filter(func(f): return f.state != Fighter.DEAD and not f.is_friend(_f))
+	var near := func(at: Vector3) -> float: return foes.reduce(func(least, f): return minf(least, f.global_position.distance_to(at)), 99.0)
+	var best: float = near.call(me) + (1.5 if near.call(me) > 9.0 else -1.0)
+	var to := me
+	for i in 12:
+		var at := me + Vector3.FORWARD.rotated(Vector3.UP, i * TAU / 12.0) * 5.0
+		if maxf(absf(at.x), absf(at.z)) > room or _f._ray(_f.center(), at + Vector3.UP * 1.1, Fighter.WORLD):
+			continue
+		var worth: float = near.call(at) - at.length() * 0.12 # rather not into a corner
+		if worth > best:
+			best = worth
+			to = at
+	return to
 
 
 ## Better fighters see a blow coming, answer it and strike back.
@@ -508,6 +568,8 @@ func _find_opening(foe: Fighter, near: bool, skill: Dictionary) -> void:
 
 ## Somebody sneaking is only noticed up close or in plain view nearby.
 func _notices(f: Fighter) -> bool:
+	if f.crowned: # it shines, everybody sees where they are
+		return true
 	if Game.look == "fog" and _f.global_position.distance_to(f.global_position) > 14.0:
 		return false
 	if f.concealed:

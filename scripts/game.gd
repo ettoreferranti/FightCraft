@@ -9,7 +9,7 @@ signal notice(text: String)
 const PORT := 24545
 const DISCOVERY_PORT := 24546
 const ASK_PORT := 24549 # hosts answer here
-const DISCOVERY_TAG := "FIGHTCRAFT17" # change it when old versions can no longer join
+const DISCOVERY_TAG := "FIGHTCRAFT18" # change it when old versions can no longer join
 const MAX_PLAYERS := 8 # in the big arena
 const SMALL_ARENA := 4 # how many fit into the small one
 const MAX_HERE := 4 # split-screen players on one computer
@@ -37,6 +37,7 @@ var bot_level := 1 # of the computer fighter added last, see Bot.LEVELS; each ha
 var slots: Array = [] # {id, peer, dev, bot, loadout, ready, wins, color, team, level, glory, why, name, nick}
 var teams := false # else everybody fights alone
 var boss_fight := false # or everybody together against the giant Santa or the dragon
+var royal := false # steal the crown, alone or in teams, instead of being the last one standing
 var fixed_boss := "santa" # who it is, or "surprise"
 var big := false # the big arena
 var phase := "menu" # menu, lobby, craft, fight
@@ -200,6 +201,7 @@ func _reset() -> void:
 	slots = []
 	teams = false
 	boss_fight = false
+	royal = false
 	big = false
 	round_no = 0
 	twist = ""
@@ -282,7 +284,7 @@ func _process(dt: float) -> void:
 
 func _on_peer_connected(id: int) -> void:
 	if is_host():
-		_sync.rpc_id(id, slots, phase, round_no, info, arena_seed, look, teams, big, twist, boss_fight)
+		_sync.rpc_id(id, slots, phase, round_no, info, arena_seed, look, teams, big, twist, boss_fight, royal)
 
 
 func _on_peer_disconnected(id: int) -> void:
@@ -302,16 +304,17 @@ func _on_peer_disconnected(id: int) -> void:
 func _push() -> void:
 	if online:
 		multiplayer.multiplayer_peer.refuse_new_connections = phase != "lobby"
-	_sync.rpc(slots, phase, round_no, info, arena_seed, look, teams, big, twist, boss_fight)
+	_sync.rpc(slots, phase, round_no, info, arena_seed, look, teams, big, twist, boss_fight, royal)
 
 
 @rpc("authority", "call_local", "reliable")
-func _sync(s: Array, p: String, r: int, i: String, a: int, l: String, in_teams: bool, large: bool, silly: String, together: bool) -> void:
+func _sync(s: Array, p: String, r: int, i: String, a: int, l: String, in_teams: bool, large: bool, silly: String, together: bool, for_crown: bool) -> void:
 	var ended := _last_phase == "fight" and p == "craft" # the host has changed phase already
 	_last_phase = p
 	slots = s
 	teams = in_teams
 	boss_fight = together
+	royal = for_crown
 	big = large
 	phase = p
 	if ended:
@@ -458,6 +461,15 @@ func set_boss_fight() -> void:
 	if is_host() and phase == "lobby":
 		teams = false
 		boss_fight = true
+		royal = false
+		_push()
+
+
+## With or without teams, but not against a boss.
+func set_royal(on: bool) -> void:
+	if is_host() and phase == "lobby":
+		royal = on
+		boss_fight = boss_fight and not on
 		_push()
 
 
@@ -660,6 +672,10 @@ func _share_glory(winner_id: int, beaten: Dictionary) -> void:
 		if points > 0.0:
 			parts.append("+%d for enemies" % roundi(points))
 			s.glory += roundi(points)
+		var wore: float = match_node.crown.worn.get(s.id, 0.0) if match_node and match_node.crown else 0.0
+		if wore >= 2.0:
+			parts.append("+%d for the crown" % int(wore * 0.5))
+			s.glory += int(wore * 0.5)
 		if not winner.is_empty() and same_side(s, winner): # also those who fell for their team
 			var foes := slots.filter(func(x): return not same_side(x, s))
 			var alone := foes.all(func(x): return x.bot)

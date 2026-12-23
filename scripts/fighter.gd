@@ -59,6 +59,8 @@ var active := false # false during the countdown
 var sneaking := false
 var concealed := false # in a bush, where enemies see nothing of you
 var _guard_foe: Fighter = null # who the guard is raised against, without a mouse
+var crowned := false # wears the crown: cannot hide or sprint, see Crown
+var safe := 0.0 # seconds nobody can hurt them, just after coming back
 var poised := false # hidden long enough for a surprise attack
 var _spray_wait := 0.0
 var _scraped := false
@@ -403,7 +405,7 @@ func _bounce() -> void:
 
 ## Sneaking or standing still in a bush, for a moment, with nobody hitting you: hidden.
 func _hide(dt: float) -> void:
-	var quiet := active and state == IDLE and grounded and burning <= 0.0 and _since_hit > 1.0 and (sneaking or shown_speed < 0.5) and not info.has("foe")
+	var quiet := active and state == IDLE and grounded and burning <= 0.0 and not crowned and _since_hit > 1.0 and (sneaking or shown_speed < 0.5) and not info.has("foe")
 	_hidden_t = _hidden_t + dt if quiet and arena.zone_at(global_position, ["bush"]) else 0.0
 	var before := concealed
 	concealed = _hidden_t > 0.4
@@ -448,7 +450,7 @@ func _gait(dt: float) -> void:
 		_shape.position.y = (CROUCHED if low else TALL) * 0.5
 	if not in_held & (1 << Dev.SPRINT):
 		_winded = false
-	sprinting = active and state == IDLE and not sneaking and not _winded and in_held & (1 << Dev.SPRINT) and in_move.length() > 0.3
+	sprinting = active and state == IDLE and not crowned and not sneaking and not _winded and in_held & (1 << Dev.SPRINT) and in_move.length() > 0.3
 	if sprinting:
 		stamina = maxf(0.0, stamina - SPRINT_COST * dt)
 		_regen_wait = 0.5
@@ -915,7 +917,7 @@ func stumble() -> void:
 
 ## Returns what happened: "hit", "block", "parry", "guardbreak", "miss" or "kill".
 func take_hit(amount: float, from: Vector3, knock: float, pierce := 0.0, guard := 0.0, blockable := true) -> String:
-	if state == DEAD or (state == DODGE and state_t < 0.28):
+	if state == DEAD or safe > 0.0 or (state == DODGE and state_t < 0.28) or Game.royal and match_ref.over:
 		return "miss"
 	var away := global_position - from
 	away.y = 0

@@ -14,6 +14,8 @@ var views: Array = []
 var clock := 0.0
 var over := false
 var _over_t := 0.0
+var _winner := -1
+var _crown_out := false
 var _tick := 0
 var _arrows := {} # id -> {node, pos, vel, owner, dmg, t}
 var _arrow_id := 0
@@ -22,6 +24,7 @@ var _last_count := 99
 var _drops: Array = [] # platforms coming down: {deck, at, by, hurt}
 var flasks := {} # id -> node: healing flasks dropped by the defeated
 var _flask_id := 0
+var crown: Crown = null # when that is what they fight for
 var boss: Boss = null # the giant Santa or the dragon, in a boss fight
 
 const FLASK_HEAL := 50.0
@@ -85,6 +88,10 @@ func _ready() -> void:
 			f.absent = true
 			f.visible = false
 			f.die()
+	if Game.royal:
+		crown = Crown.new()
+		crown.game_match = self
+		add_child(crown)
 	squads = Squad.form(self)
 	for p in arena.props:
 		p.crushed.connect(_on_crushed)
@@ -120,7 +127,7 @@ func _physics_process(dt: float) -> void:
 			s.update(dt)
 	for b in bots:
 		if live:
-			b.update(dt, fighters.values())
+			b.update(dt, fighters.values() if not (over and crown) else [])
 	for f: Fighter in fighters.values():
 		f.active = live
 		f.simulate(dt)
@@ -140,18 +147,24 @@ func _physics_process(dt: float) -> void:
 		_dangers(dt)
 		if boss:
 			_help_up(dt)
+		if crown:
+			if not _crown_out:
+				_crown_out = true
+				crown.begin()
+			crown.update(dt)
 	_tell_fallen()
 	var alive := fighters.values().filter(func(f): return f.state != Fighter.DEAD)
-	if not over and _one_side(alive):
+	if not over and (crown.winner != 0 if crown else _one_side(alive)):
 		over = true
 		_over_t = 0.0
-		Game.event.rpc("over", [alive[0].id if alive else -1])
+		_winner = crown.winner if crown else alive[0].id if alive else -1
+		Game.event.rpc("over", [_winner])
 	elif over:
 		_over_t += dt
 		if _over_t > 4.0:
 			set_physics_process(false)
 			alive = fighters.values().filter(func(f): return f.state != Fighter.DEAD)
-			Game.finish_round.call_deferred(alive[0].id if alive else -1)
+			Game.finish_round.call_deferred(_winner if crown else alive[0].id if alive else -1)
 			return
 	_tick += 1
 	if Game.online and _tick % 2 == 0:
@@ -433,7 +446,8 @@ func _pushed(f: Fighter, by: Fighter) -> void:
 func _credit(by: int, f: Fighter) -> void:
 	var a: Fighter = fighters.get(by)
 	if a and not a.is_friend(f):
-		beaten.get_or_add(a.id, []).append(f.id)
+		if not crown or f.id not in beaten.get(a.id, []): # they come back: each counts once
+			beaten.get_or_add(a.id, []).append(f.id)
 		f.felled_by = a.id
 		a.stamina = 100.0 # the winner of a fight gets a second wind, so a third player cannot just pick them off
 
@@ -462,12 +476,16 @@ func _hurt(f: Fighter, dmg: float, from: Vector3, knock: float, pierce: float, g
 			f.velocity.y = 5.5
 			f.grounded = false
 	Game.event.rpc("hit", [f.id, before - f.hp, r, note, a.id if a else -1])
+	if crown:
+		crown.struck(f, a, r, before - f.hp)
 	return r
 
 
 ## The defeated drop a healing flask on the ground for whoever gets there first.
 func _drop_flask(f: Fighter, beside := Vector3.ZERO) -> void:
 	if Game.boss_fight and not f.info.has("foe"): # they can be helped up instead
+		return
+	if crown and flasks.size() >= 3: # people fall all the time
 		return
 	var q := PhysicsRayQueryParameters3D.create(f.center() + beside, f.center() + beside + Vector3.DOWN * 14.0, Fighter.WORLD)
 	var hit := get_world_3d().direct_space_state.intersect_ray(q)
@@ -502,6 +520,8 @@ func shove(a: Fighter) -> void:
 					_credit(a.id, f)
 					f.felled_how = "shove"
 				Game.event.rpc("hit", [f.id, 3.0, r, "", a.id])
+				if crown:
+					crown.struck(f, a, r, 3.0, true)
 	for p in arena.props:
 		var to := p.global_position - a.center()
 		if to.length() < 2.0 and fwd.dot(to.slide(Vector3.UP).normalized()) > 0.3:
@@ -962,6 +982,9 @@ func _tell_all(text: String, time: float) -> void:
 func on_event(kind: String, d: Array) -> void:
 	if boss and kind.begins_with("boss_"):
 		boss.on_event(kind, d)
+		return
+	if crown and kind.begins_with("crown_"):
+		crown.on_event(kind, d)
 		return
 	match kind:
 		"swing":

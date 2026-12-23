@@ -451,6 +451,12 @@ func _thing(stage: Node3D, what: String) -> void:
 				r.position.x = [1.05, 0.38, -0.38, -1.05][k] if what == "teams" else 1.05 - k * 0.7
 				r.position.z = 0.4 if k in [1, 2] and what == "alone" else 0.0
 			_look_at(1.0, 2.75)
+		"crown":
+			var c := Crown.model()
+			c.position.y = 0.3
+			c.rotation = Vector3(-0.25, 0.3, 0.12)
+			stage.add_child(c)
+			_look_at(0.36, 0.72)
 		"boss": # Santa, and somebody small in front of him
 			var santa := _person(stage, Gear.SANTA, 0, 0.35)
 			santa.dress_up("santa")
