@@ -14,7 +14,9 @@ Choose **Play here** for split screen. Each player presses their join button (or
 **Start**) begins. If you are alone, a computer fighter joins you.
 
 **Names:** click the name under your fighter in the lobby and type your own (Enter finishes). It is remembered for
-each keyboard or controller, and the host can also name the computer fighters. In the fight, names float over the
+each keyboard or controller, and the host can also rename the computer fighters. They bring
+silly names of their own, which tell how strong they are: *Little Noodle* is easy, *Sir Burpsalot* normal,
+*Baron von Stink* hard and *Waffle of Doom* legendary. In the fight, names float over the
 others in the colour of their team. Enemies who sneak or hide behind a wall do not show theirs.
 
 **Teams:** choose *Each alone* or *Teams* next to Start. People start on the same side and computer

@@ -495,6 +495,7 @@ func _name_edit(s: Dictionary) -> LineEdit:
 	e.text = s.get("name", "")
 	e.placeholder_text = Game.plain_name(s)
 	e.max_length = Game.NAME_LENGTH
+	e.add_theme_font_size_override("font_size", 16)
 	e.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	e.focus_mode = Control.FOCUS_CLICK
 	e.select_all_on_focus = true

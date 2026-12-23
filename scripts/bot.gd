@@ -1,6 +1,14 @@
 class_name Bot
 ## Simple computer opponent. Produces the same input a player would.
 
+## Silly names, one pattern for each level: the name tells how dangerous they are.
+const NAMES := [
+	["Little %s", ["Noodle", "Pickle", "Muffin", "Meatball", "Dumpling", "Nugget", "Gnocchi", "Crumpet", "Pudding", "Sprout", "Ravioli", "Marzipan"]],
+	["Sir %salot", ["Burps", "Sneez", "Snores", "Trips", "Farts", "Naps", "Drools", "Giggles", "Wobbles", "Snacks", "Faints", "Hiccups"]],
+	["Baron von %s", ["Burp", "Stink", "Socks", "Grump", "Bonk", "Wurst", "Kaboom", "Toot", "Cheese", "Belch", "Splat", "Undies"]],
+	["%s of Doom", ["Waffle", "Poodle", "Hamster", "Granny", "Broccoli", "Teapot", "Duckling", "Turnip", "Bunny", "Toilet", "Banana", "Goldfish"]],
+]
+
 # think: seconds between decisions. defend: how often an attack is answered.
 # attack: how often a chance is used. aim: shooting error. damage: on what their blows do.
 # parry: how often a blocked blow is met at the last moment. shove: how often a push into a danger is seen.
@@ -297,3 +305,11 @@ func _nearest_flask() -> Vector3:
 		if best == Vector3.INF or _f.global_position.distance_to(n.global_position) < _f.global_position.distance_to(best):
 			best = n.global_position
 	return best
+
+
+## A name for this level that nobody here has yet.
+static func funny_name(level: int, taken: Array) -> String:
+	var pattern: Array = NAMES[clampi(level, 0, NAMES.size() - 1)]
+	var all: Array = pattern[1].map(func(w): return pattern[0] % w)
+	var free := all.filter(func(n): return n not in taken)
+	return (free if free else all).pick_random()

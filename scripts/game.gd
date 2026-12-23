@@ -15,7 +15,7 @@ const SMALL_ARENA := 4 # how many fit into the small one
 const MAX_HERE := 4 # split-screen players on one computer
 const TEAMS := 4
 const WINS_NEEDED := 3
-const NAME_LENGTH := 12
+const NAME_LENGTH := 16
 const COLORS := [Color("c0392b"), Color("2e6fc9"), Color("2f9e54"), Color("d9a520"),
 	Color("8644b8"), Color("e0701c"), Color("27a7a7"), Color("e06aa8")] # teams wear the first four
 const COLOR_NAMES := ["Red", "Blue", "Green", "Gold", "Purple", "Orange", "Teal", "Pink"]
@@ -29,7 +29,7 @@ var blood := true
 var sound := 2
 var mouse := 1
 var bot_level := 1 # of the computer fighter added last, see Bot.LEVELS; each has its own in its slot
-var slots: Array = [] # {id, peer, dev, bot, loadout, ready, wins, color, team, level, glory, why, name}
+var slots: Array = [] # {id, peer, dev, bot, loadout, ready, wins, color, team, level, glory, why, name, nick}
 var teams := false # else everybody fights alone
 var boss_fight := false # or everybody together against the giant Santa
 var big := false # the big arena
@@ -86,7 +86,7 @@ func slot(id: int) -> Dictionary:
 	return {}
 
 
-## The name somebody typed in the lobby, else their colour.
+## The name somebody typed in the lobby, else their colour, or a silly one for computer fighters.
 func slot_name(s: Dictionary) -> String:
 	return s.name if s.get("name", "") else plain_name(s)
 
@@ -94,11 +94,11 @@ func slot_name(s: Dictionary) -> String:
 func plain_name(s: Dictionary) -> String:
 	if s.has("foe"):
 		return "Giant Santa" if s.foe == "santa" else "Elf"
+	if s.bot:
+		return "Santa" if costume(s) == "santa" else s.nick
 	var n: String = COLOR_NAMES[color_no(s)]
 	if teams: # Red 1, Red 2 ...
 		n += " %d" % (slots.filter(func(x): return x.team == s.team and x.id < s.id).size() + 1)
-	if s.bot:
-		return {"santa": "Santa", "elf": n + " elf"}.get(costume(s), n + " (bot)")
 	return n
 
 
@@ -392,7 +392,8 @@ func _add_slot(peer: int, dev: String, loadout: Dictionary, bot: bool, called :=
 	while slots.any(func(s): return s.color == color):
 		color += 1
 	slots.append({"id": _next_id, "peer": peer, "dev": dev, "bot": bot, "loadout": loadout,
-		"ready": bot, "wins": 0, "color": color, "team": _short_team(), "level": bot_level, "name": clean_name(called)})
+		"ready": bot, "wins": 0, "color": color, "team": _short_team(), "level": bot_level, "name": clean_name(called),
+		"nick": Bot.funny_name(bot_level, slots.map(func(s): return s.nick)) if bot else ""})
 	_next_id += 1
 	_push()
 
@@ -439,7 +440,7 @@ func may_rename(s: Dictionary) -> bool:
 	return s.peer == multiplayer.get_unique_id() # the host also names the computer fighters
 
 
-## An empty name is the colour again. People keep theirs for next time, one for each keyboard half or controller.
+## An empty name is the colour again (the silly name for computer fighters). People keep theirs for next time, one for each keyboard half or controller.
 func rename(id: int, text: String) -> void:
 	var s := slot(id)
 	text = clean_name(text)

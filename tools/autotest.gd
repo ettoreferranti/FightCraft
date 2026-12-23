@@ -967,7 +967,7 @@ func _weather() -> void:
 			Game.add_bot()
 		Game.begin()
 		Game._req_loadout(Game.slots[0].id, Gear.PRESETS[0], true)
-		_check(Game.look == look and Game.slot_name(Game.slots[1]) == ("Santa" if look == "christmas" else "Blue (bot)"), "%s: you fight %s" % [look, Game.slot_name(Game.slots[1])])
+		_check(Game.look == look and Game.slot_name(Game.slots[1]) == ("Santa" if look == "christmas" else Game.slots[1].nick), "%s: you fight %s" % [look, Game.slot_name(Game.slots[1])])
 		var m: Match = Game.match_node
 		m.clock = 10.0
 		m.bots.clear()
@@ -1875,6 +1875,23 @@ func _name_field(at: int) -> LineEdit:
 
 
 func _names() -> void:
+	for l in Bot.LEVELS.size():
+		var got := []
+		for i in Bot.NAMES[l][1].size():
+			got.append(Bot.funny_name(l, got))
+		var once := {}
+		for n in got:
+			once[n] = true
+		_check(once.size() == got.size() and got.all(func(n): return Game.clean_name(n) == n), "%s: %d different names that fit: %s" % [Bot.LEVELS[l].name, got.size(), ", ".join(got)])
+	if _args.has("dir"):
+		Game.start_local()
+		Game.add_player("kbm")
+		for l in [0, 0, 1, 1, 2, 2, 3]:
+			Game.add_bot_of(l)
+		await _wait(2.0)
+		await _shot("names_bots")
+		Game.leave()
+		Game.bot_level = 1
 	Game.start_local()
 	Game.add_player("kbm")
 	Game.add_player("keys")
@@ -1890,14 +1907,14 @@ func _names() -> void:
 	await _steps(2)
 	var again := _name_field(0)
 	_check(again != edit and again.has_focus() and again.text == "Dav" and again.caret_column == 3 and Game.slots[0].name == "", "typing goes on when the lobby changes")
-	again.text = "Davide the Great"
+	again.text = "Davide the Greatest"
 	again.text_submitted.emit(again.text)
 	await _steps(2)
-	_check(Game.slot_name(Game.slots[0]) == "Davide the G" and _name_field(0).text == "Davide the G", "Enter keeps it, not too long: " + Game.slot_name(Game.slots[0]))
+	_check(Game.slot_name(Game.slots[0]) == "Davide the Great" and _name_field(0).text == "Davide the Great", "Enter keeps it, not too long: " + Game.slot_name(Game.slots[0]))
 	Game.rename(Game.slots[0].id, "Davide")
 	Game.rename(Game.slots[1].id, "Ettore")
 	Game.rename(Game.slots[2].id, "Grandpa")
-	_check(Game.slot_name(Game.slots[2]) == "Grandpa" and "(bot)" in Game.slot_name(Game.slots[3]), "computer fighters can have one too")
+	_check(Game.slot_name(Game.slots[2]) == "Grandpa" and Game.slot_name(Game.slots[3]) == Game.slots[3].nick, "computer fighters can be renamed")
 	Game.remove_player("keys")
 	Game.add_player("keys")
 	_check(Game.slot_name(Game.slots[3]) == "Ettore", "remembered for this keyboard")
@@ -1979,7 +1996,7 @@ func _teams() -> void:
 	Game.remove_slot(Game.slots[5].id)
 	Game.remove_slot(Game.slots[4].id)
 	Game.set_big(false)
-	_check(Game.slot_name(Game.slots[1]) == "Red 2" and Game.slot_name(Game.slots[2]) == "Blue 1 (bot)", "named after their team")
+	_check(Game.slot_name(Game.slots[1]) == "Red 2" and Game.slot_name(Game.slots[2]) == Game.slots[2].nick, "named after their team, computer fighters have silly names")
 	for s in Game.slots.duplicate():
 		while Game.slot(s.id).team != 0:
 			Game.next_team(s.id)
