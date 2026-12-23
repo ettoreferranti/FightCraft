@@ -72,11 +72,13 @@ Every round gets a new arena, generated from a number (the seed). In the lobby t
 type a number or any word to always get the same arena; 0 is the original courtyard. The pause
 menu shows the number and can keep the arena for the next round.
 
-**Weather** in the lobby or pause menu: sun, sunrise, rain, snow, fog, Japanese garden or
+**Weather** in the lobby or pause menu: sun, sunrise, rain, snow, ice, fog, Japanese garden or
 Christmas, or a surprise each round. It changes the fight:
 
 - **Snow and Christmas:** frozen lakes, where everybody skates. On ice it is hard to get going and harder to stop, you turn in wide curves and brake sideways before going back, a dodge
   glides, and shoves (and crates) go much further.
+- **Ice:** everything is frozen and slippery: the ground, the walls, even crates and high platforms. Everybody gets
+  ice skates for the round. Only the ground right around the fires is not slippery.
 - **Rain:** the fires are out, but lightning strikes. A ring on the ground shows where: get out of it,
   or under a roof. It goes for people in chainmail and plate twice as often.
 - **Fog:** nobody can lock on from far away.

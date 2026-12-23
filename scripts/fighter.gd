@@ -149,7 +149,11 @@ func setup(slot: Dictionary, color: Color) -> void:
 	rig = Rig.new()
 	add_child(_glide)
 	_glide.add_child(rig)
-	rig.setup(slot.loadout, color)
+	var worn: Dictionary = slot.loadout
+	if Game.look == "ice": # skates for everybody
+		worn = worn.duplicate()
+		worn.look = Wardrobe.clean(worn.get("look")).merged({"shoes": Wardrobe.SKATES}, true)
+	rig.setup(worn, color)
 
 
 func place(pos: Vector3, yaw: float) -> void:

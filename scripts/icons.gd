@@ -304,6 +304,12 @@ func _weather(stage: Node3D, look: String) -> void:
 				Gear.add(stage, Gear.box(0.045, 0.4, 0.04), out * 0.2, m, Vector3(0, 0, -rad_to_deg(a)))
 				for side in [-1.0, 1.0]:
 					Gear.add(stage, Gear.box(0.035, 0.14, 0.04), out * 0.28 + out.rotated(Vector3.BACK, side * 0.9) * 0.06, m, Vector3(0, 0, -rad_to_deg(a) + side * 50.0))
+		"ice":
+			var clear := Gear.mat(Color("9fdcf7"), 0.5)
+			clear.roughness = 0.05
+			Gear.add(stage, Gear.box(0.5, 0.5, 0.5), Vector3(0, -0.02, 0), clear, Vector3(24, 38, 0))
+			for k in 3:
+				Gear.add(stage, Gear.box(0.02, [0.24, 0.16, 0.12][k], 0.02), Vector3([-0.12, -0.04, 0.14][k], [0.0, -0.1, 0.05][k], -0.42), Looks.glow(Color.WHITE), Vector3(0, 0, [35, -40, 20][k]))
 		"fog":
 			for k in 4:
 				var bar := CapsuleMesh.new()

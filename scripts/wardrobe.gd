@@ -9,6 +9,8 @@ const FACE_ROWS := ["hat", "skin", "hair", "hair_color", "face", "beard"] # the 
 const DEFAULT := {"hat": 0, "skin": 2, "body": 0, "build": 0, "hair": 1, "hair_color": 1, "face": 0, "beard": 0,
 	"outfit": 0, "color": 0, "shoes": 0, "back": 0}
 
+const SKATES := 8 # number of the ice skates
+
 # "covers": hides the hair on top of the head
 const OPTIONS := {
 	"hat": [
