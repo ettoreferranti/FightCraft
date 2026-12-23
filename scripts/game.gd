@@ -9,12 +9,13 @@ signal notice(text: String)
 const PORT := 24545
 const DISCOVERY_PORT := 24546
 const ASK_PORT := 24549 # hosts answer here
-const DISCOVERY_TAG := "FIGHTCRAFT12" # change it when old versions can no longer join
+const DISCOVERY_TAG := "FIGHTCRAFT13" # change it when old versions can no longer join
 const MAX_PLAYERS := 8 # in the big arena
 const SMALL_ARENA := 4 # how many fit into the small one
 const MAX_HERE := 4 # split-screen players on one computer
 const TEAMS := 4
 const WINS_NEEDED := 3
+const NAME_LENGTH := 12
 const COLORS := [Color("c0392b"), Color("2e6fc9"), Color("2f9e54"), Color("d9a520"),
 	Color("8644b8"), Color("e0701c"), Color("27a7a7"), Color("e06aa8")] # teams wear the first four
 const COLOR_NAMES := ["Red", "Blue", "Green", "Gold", "Purple", "Orange", "Teal", "Pink"]
@@ -28,7 +29,7 @@ var blood := true
 var sound := 2
 var mouse := 1
 var bot_level := 1 # of the computer fighter added last, see Bot.LEVELS; each has its own in its slot
-var slots: Array = [] # {id, peer, dev, bot, loadout, ready, wins, color, team, level, glory, why}
+var slots: Array = [] # {id, peer, dev, bot, loadout, ready, wins, color, team, level, glory, why, name}
 var teams := false # else everybody fights alone
 var boss_fight := false # or everybody together against the giant Santa
 var big := false # the big arena
@@ -85,7 +86,12 @@ func slot(id: int) -> Dictionary:
 	return {}
 
 
+## The name somebody typed in the lobby, else their colour.
 func slot_name(s: Dictionary) -> String:
+	return s.name if s.get("name", "") else plain_name(s)
+
+
+func plain_name(s: Dictionary) -> String:
 	if s.has("foe"):
 		return "Giant Santa" if s.foe == "santa" else "Elf"
 	var n: String = COLOR_NAMES[color_no(s)]
@@ -318,7 +324,7 @@ func _sender() -> int:
 
 
 func add_player(dev: String) -> void:
-	_req_add.rpc_id(1, dev, load_gear(dev))
+	_req_add.rpc_id(1, dev, load_gear(dev), _load_name(dev))
 
 
 func remove_player(dev: String) -> void:
@@ -335,7 +341,7 @@ func send_loadout(id: int, loadout: Dictionary, ready: bool) -> void:
 
 
 @rpc("any_peer", "call_local", "reliable")
-func _req_add(dev: String, loadout: Dictionary) -> void:
+func _req_add(dev: String, loadout: Dictionary, called := "") -> void:
 	var who := _sender()
 	if phase != "lobby" or slots.any(func(s): return s.peer == who and s.dev == dev and not s.bot):
 		return
@@ -345,7 +351,7 @@ func _req_add(dev: String, loadout: Dictionary) -> void:
 		loadout = Gear.PRESETS[0].duplicate()
 	loadout = loadout.duplicate()
 	loadout.look = Wardrobe.clean(loadout.get("look"))
-	_add_slot(who, dev, loadout, false)
+	_add_slot(who, dev, loadout, false, called)
 
 
 @rpc("any_peer", "call_local", "reliable")
@@ -377,7 +383,7 @@ func _req_loadout(id: int, loadout: Dictionary, ready: bool) -> void:
 	_check_all_ready()
 
 
-func _add_slot(peer: int, dev: String, loadout: Dictionary, bot: bool) -> void:
+func _add_slot(peer: int, dev: String, loadout: Dictionary, bot: bool, called := "") -> void:
 	if slots.size() >= MAX_PLAYERS:
 		return
 	if slots.size() >= SMALL_ARENA:
@@ -386,7 +392,7 @@ func _add_slot(peer: int, dev: String, loadout: Dictionary, bot: bool) -> void:
 	while slots.any(func(s): return s.color == color):
 		color += 1
 	slots.append({"id": _next_id, "peer": peer, "dev": dev, "bot": bot, "loadout": loadout,
-		"ready": bot, "wins": 0, "color": color, "team": _short_team(), "level": bot_level})
+		"ready": bot, "wins": 0, "color": color, "team": _short_team(), "level": bot_level, "name": clean_name(called)})
 	_next_id += 1
 	_push()
 
@@ -427,6 +433,42 @@ func set_boss_fight() -> void:
 		teams = false
 		boss_fight = true
 		_push()
+
+
+func may_rename(s: Dictionary) -> bool:
+	return s.peer == multiplayer.get_unique_id() # the host also names the computer fighters
+
+
+## An empty name is the colour again. People keep theirs for next time, one for each keyboard half or controller.
+func rename(id: int, text: String) -> void:
+	var s := slot(id)
+	text = clean_name(text)
+	if s.is_empty() or not may_rename(s) or text == s.get("name", ""):
+		return
+	if not s.bot:
+		var c := ConfigFile.new()
+		c.load(settings_path)
+		c.set_value("names", s.dev, text)
+		c.save(settings_path)
+	_req_rename.rpc_id(1, id, text)
+
+
+@rpc("any_peer", "call_local", "reliable")
+func _req_rename(id: int, text: String) -> void:
+	var s := slot(id)
+	if phase == "lobby" and not s.is_empty() and s.peer == _sender():
+		s.name = clean_name(text)
+		_push()
+
+
+static func clean_name(text: String) -> String:
+	return text.strip_escapes().strip_edges().left(NAME_LENGTH).strip_edges()
+
+
+func _load_name(dev: String) -> String:
+	var c := ConfigFile.new()
+	c.load(settings_path)
+	return clean_name(str(c.get_value("names", dev, "")))
 
 
 func next_team(id: int) -> void:

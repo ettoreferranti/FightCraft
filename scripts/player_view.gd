@@ -34,6 +34,9 @@ var _wheel := false # turned since the last step
 var _wheel_at := -9.0
 
 
+var _tags := {} # fighter id -> how visible the name is
+
+
 func setup(m: Match, f: Fighter, device: String) -> void:
 	game_match = m
 	fighter = f
@@ -225,7 +228,7 @@ func _text(pos: Vector2, text: String, size_px: int, col: Color, centered := tru
 	var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size_px).x
 	if centered:
 		pos.x -= w * 0.5
-	_hud.draw_string_outline(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size_px, maxi(4, size_px / 5), Color(0, 0, 0, 0.8))
+	_hud.draw_string_outline(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size_px, maxi(4, size_px / 5), Color(0, 0, 0, 0.8 * col.a))
 	_hud.draw_string(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size_px, col)
 
 
@@ -260,10 +263,35 @@ func _draw_boss(s: Vector2) -> void:
 			_text(at + Vector2(0, 42), "Stand here to help" if not game_match.helps(fighter, f) else "Helping...", 16, Color.WHITE)
 
 
+## Names over the others in the colour of their team. Your own side always, also behind walls.
+## Enemies only when you could see them anyway: a name must not give away who is hiding.
+func _draw_names(s: Vector2) -> void:
+	for f: Fighter in game_match.fighters.values():
+		if f == subject or f.info.has("foe"):
+			continue
+		var over := f.shown_position() + Vector3.UP * ((2.7 if Game.twist == "heads" else 2.25) + f.extra)
+		var far := _cam.global_position.distance_to(over)
+		var on := f.state != Fighter.DEAD and not _cam.is_position_behind(over)
+		var friend := f.is_friend(subject)
+		if on and not friend:
+			var hidden := f.sneaking and f.global_position.distance_to(subject.global_position) > 7.0 or Game.look == "fog" and far > 16.0
+			on = not hidden and fighter._ray(_cam.global_position, f.center() + Vector3.UP * 0.5, Fighter.WORLD).is_empty()
+		_tags[f.id] = move_toward(_tags.get(f.id, 0.0), 1.0 if on else 0.0, get_process_delta_time() * 6.0) # no flicker
+		if _tags[f.id] <= 0.0 or _cam.is_position_behind(over):
+			continue
+		var at := _cam.unproject_position(over)
+		if not Rect2(Vector2.ZERO, s).has_point(at):
+			continue
+		var col := Game.color_of(f.info).lightened(0.4)
+		col.a = _tags[f.id]
+		_text(at - Vector2(0, 19 if friend else 8), Game.slot_name(f.info), roundi(clampf(190.0 / far, 17.0, 27.0)), col)
+
+
 func _draw_hud() -> void:
 	if not is_instance_valid(fighter):
 		return
 	var s := _hud.size
+	_draw_names(s)
 	var w := minf(s.x * 0.36, 340)
 	var col: Color = Game.color_of(subject.info)
 	_text(Vector2(24, s.y - 72), Game.slot_name(subject.info) + "  -  " + Gear.weapon_name(subject.info.loadout), 18, col.lightened(0.45), false)

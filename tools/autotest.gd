@@ -22,6 +22,7 @@ extends Node
 ##   dangers        parrying, spikes, fire, powder barrels, ice and lightning
 ##   quake [dir=]   earthquakes in the Japanese garden (pictures need a window)
 ##   skate [dir=]   the legs on ice (pictures need a window)
+##   names [dir=]   typing a name in the lobby, and names over the fighters (pictures need a window)
 ##   boss [dir=]    the giant Santa (pictures need a window)
 ##   bosshost, bossjoin   the same fight over the network, one each in two games on this computer
 ##   raid n=2 level=1 [fights=4]  computer fighters against the giant Santa: who wins, how fast
@@ -525,6 +526,7 @@ func _host() -> void:
 	_check(remote.global_position.distance_to(start) > 1.0, "client's input moves their fighter on the host")
 	print("  note  arena ", Game.arena_seed, " ", Game.look, " ", hash(_stamp(Game.match_node.arena)))
 	_check(remote.info.loadout.head == 3, "client's crafted gear arrived")
+	_check(Game.slot_name(remote.info) == "Davide", "and the name they typed")
 	_check(remote.info.loadout.look.hat == 6 and remote.info.loadout.look.skin == 2, "and their panettone, with the broken skin repaired")
 	Game.match_node.fighters.values()[0].die()
 	await _wait(5.0)
@@ -543,6 +545,9 @@ func _join() -> void:
 	while Game.phase != "lobby":
 		await get_tree().process_frame
 	Game.add_player("join_dev")
+	while Game.my_slots().is_empty():
+		await get_tree().process_frame
+	Game.rename(Game.my_slots()[0].id, "Davide")
 	while Game.phase != "craft":
 		await get_tree().process_frame
 	Game.send_loadout(Game.my_slots()[0].id, Gear.PRESETS[1].merged({"look": {"hat": 6, "skin": 99}}), true)
@@ -1863,6 +1868,99 @@ func _road() -> void:
 	await _wait(5.0)
 	await _shot("craft")
 	print("  note  workbench needs %.0f" % get_tree().root.find_children("*", "CraftPanel", true, false)[0].get_combined_minimum_size().y)
+
+
+func _name_field(at: int) -> LineEdit:
+	return get_parent()._players.get_child(at).find_children("*", "LineEdit", true, false)[0]
+
+
+func _names() -> void:
+	Game.start_local()
+	Game.add_player("kbm")
+	Game.add_player("keys")
+	Game.add_bot()
+	Game.add_bot()
+	await _steps(3)
+	var edit := _name_field(0)
+	_check(edit.text == "" and edit.placeholder_text == "Red", "without a name you are called by your colour")
+	edit.grab_focus()
+	edit.text = "Dav"
+	edit.caret_column = 3
+	Game.next_team(Game.slots[1].id) # something else changes meanwhile
+	await _steps(2)
+	var again := _name_field(0)
+	_check(again != edit and again.has_focus() and again.text == "Dav" and again.caret_column == 3 and Game.slots[0].name == "", "typing goes on when the lobby changes")
+	again.text = "Davide the Great"
+	again.text_submitted.emit(again.text)
+	await _steps(2)
+	_check(Game.slot_name(Game.slots[0]) == "Davide the G" and _name_field(0).text == "Davide the G", "Enter keeps it, not too long: " + Game.slot_name(Game.slots[0]))
+	Game.rename(Game.slots[0].id, "Davide")
+	Game.rename(Game.slots[1].id, "Ettore")
+	Game.rename(Game.slots[2].id, "Grandpa")
+	_check(Game.slot_name(Game.slots[2]) == "Grandpa" and "(bot)" in Game.slot_name(Game.slots[3]), "computer fighters can have one too")
+	Game.remove_player("keys")
+	Game.add_player("keys")
+	_check(Game.slot_name(Game.slots[3]) == "Ettore", "remembered for this keyboard")
+	Game.rename(Game.slots[3].id, " ")
+	_check(Game.slot_name(Game.slots[3]) == Game.plain_name(Game.slots[3]), "an empty one is the colour again")
+	Game.rename(Game.slots[3].id, "Ettore")
+	if _args.has("dir"):
+		await _wait(0.6)
+		await _shot("names_lobby")
+	Game.set_teams(true)
+	if _args.has("dir"):
+		await _wait(2.0)
+		await _shot("names_lobby_teams")
+	Game.begin()
+	for s in Game.my_slots():
+		Game.send_loadout(s.id, s.loadout, true)
+	await _steps(3)
+	var m: Match = Game.match_node
+	m.bots.clear()
+	m.clock = 10.0
+	var by := {}
+	for f in m.fighters.values():
+		by[Game.slot_name(f.info)] = f
+	var me: Fighter = by["Davide"]
+	var mate: Fighter = by["Ettore"]
+	var foe: Fighter = by["Grandpa"]
+	var other: Fighter = m.fighters.values().filter(func(f): return f not in [me, mate, foe])[0]
+	var v: PlayerView = m.views.filter(func(x): return x.fighter == me)[0]
+	for x in m.views:
+		x.dev = ""
+		x._intro = 0.0
+	_check(me.is_friend(mate) and not me.is_friend(foe), "Davide and Ettore against the computers")
+	_put(me, Vector3(-19, 0.05, 6), 0)
+	_put(mate, Vector3(-17.8, 0.05, 2.5), 0)
+	_put(foe, Vector3(-19.4, 0.05, 0), 180)
+	_put(other, Vector3(16, 0.05, -12), 180)
+	await _wait(1.0)
+	var seen := func(f: Fighter) -> bool: return v._tags.get(f.id, 0.0) > 0.9
+	_check(seen.call(mate) and seen.call(foe) and not v._tags.has(me.id), "names over friend and enemy, not over yourself")
+	if _args.has("dir"):
+		await _shot("names_fight")
+	_press(foe, -1, Vector2.ZERO, 1 << Dev.SNEAK)
+	_put(me, Vector3(-19, 0.05, 9), 0)
+	_press(foe, -1, Vector2.ZERO, 1 << Dev.SNEAK)
+	await _wait(1.0)
+	_check(foe.sneaking and v._tags[foe.id] == 0.0, "no name over an enemy sneaking further away")
+	_press(foe, -1)
+	await _wait(1.0)
+	_check(seen.call(foe), "it is back when they stand up")
+	var wall := StaticBody3D.new()
+	wall.collision_layer = Fighter.WORLD
+	var shape := CollisionShape3D.new()
+	shape.shape = BoxShape3D.new()
+	shape.shape.size = Vector3(12, 6, 0.3)
+	wall.add_child(shape)
+	m.add_child(wall)
+	wall.position = Vector3(-19, 3, 4.5)
+	await _wait(1.0)
+	_check(v._tags[foe.id] == 0.0 and seen.call(mate), "behind a wall only friends have a name")
+	wall.free()
+	foe.die()
+	await _wait(0.5)
+	_check(v._tags[foe.id] == 0.0, "none over the fallen")
 
 
 func _teams() -> void:

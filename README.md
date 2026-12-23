@@ -13,6 +13,10 @@ You need [Godot 4.8](https://godotengine.org/download) (free).
 Choose **Play here** for split screen. Each player presses their join button (or its picture), then Enter (or
 **Start**) begins. If you are alone, a computer fighter joins you.
 
+**Names:** click the name under your fighter in the lobby and type your own (Enter finishes). It is remembered for
+each keyboard or controller, and the host can also name the computer fighters. In the fight, names float over the
+others in the colour of their team. Enemies who sneak or hide behind a wall do not show theirs.
+
 **Teams:** choose *Each alone* or *Teams* next to Start. People start on the same side and computer
 fighters fill up both. Press the team's name under a fighter
 to change it (up to four teams). Weapons, shots, shoves and crates do not hurt your own team, arrows on
@@ -218,6 +222,7 @@ Hard and legendary ones see your blows coming, and are worth 1.5 and 2 times the
 - [x] Weather that matters: ice, lightning, earthquakes
 - [x] Silly twists: moon, big heads, hammer time, glass, bouncy
 - [x] Boss fight: everybody against a giant Santa, helping each other up
+- [x] Names of your own, floating over the fighters
 - [x] Controllers (tried on the Mac), striking where you push the stick
 - [x] iPad version with keyboard
 - [x] Mouse on iPad, with the wheel
