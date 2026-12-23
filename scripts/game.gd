@@ -575,7 +575,8 @@ func add_bot() -> void:
 
 
 func _bot_gear() -> Dictionary:
-	var all := Gear.PRESETS if bot_level < Bot.LEVELS.size() - 1 else Gear.MASTERS
+	var best := Bot.LEVELS.size() - 1 # the hard ones bring the good gear half of the time
+	var all := Gear.MASTERS if bot_level == best or bot_level == best - 1 and randf() < 0.5 else Gear.PRESETS
 	if boss_fight and fixed_boss != "santa": # something to shoot or throw at the dragon
 		all = all.filter(func(p): return p.ranged > 0)
 	var l: Dictionary = all.pick_random().duplicate()

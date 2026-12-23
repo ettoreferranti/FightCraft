@@ -14,11 +14,12 @@ const NAMES := [
 # parry: how often a blocked blow is met at the last moment. shove: how often a push into a danger is seen.
 # cunning: how often they use an opening, chase archers and parry shots.
 # react: seconds until an attack is noticed (0: only when they happen to think).
+# calm: how much of the time they fight with a cool head: face the enemy and wait for the right moment
 const LEVELS := [
-	{"name": "easy", "think": [0.7, 1.4], "defend": 0.15, "attack": 0.6, "aim": 0.12, "damage": 0.7, "react": 0.0, "parry": 0.0, "shove": 0.1, "cunning": 0.0, "glory": 0.7},
-	{"name": "normal", "think": [0.3, 0.75], "defend": 0.45, "attack": 1.0, "aim": 0.02, "damage": 1.0, "react": 0.0, "parry": 0.0, "shove": 0.35, "cunning": 0.0, "glory": 1.0},
-	{"name": "hard", "think": [0.15, 0.4], "defend": 0.7, "attack": 1.0, "aim": 0.0, "damage": 1.0, "react": 0.2, "parry": 0.25, "shove": 0.6, "cunning": 0.4, "glory": 1.5},
-	{"name": "legendary", "think": [0.05, 0.15], "defend": 0.97, "attack": 1.0, "aim": 0.0, "damage": 1.0, "react": 0.14, "parry": 0.85, "shove": 0.9, "cunning": 1.0, "glory": 2.0},
+	{"name": "easy", "think": [0.7, 1.4], "defend": 0.15, "attack": 0.6, "aim": 0.12, "damage": 0.7, "react": 0.0, "parry": 0.0, "shove": 0.1, "calm": 0.0, "cunning": 0.0, "glory": 0.7},
+	{"name": "normal", "think": [0.3, 0.75], "defend": 0.75, "attack": 1.0, "aim": 0.02, "damage": 1.0, "react": 0.22, "parry": 0.3, "shove": 0.35, "calm": 0.6, "cunning": 0.0, "glory": 1.0},
+	{"name": "hard", "think": [0.15, 0.4], "defend": 0.85, "attack": 1.0, "aim": 0.0, "damage": 1.0, "react": 0.18, "parry": 0.5, "shove": 0.6, "calm": 0.8, "cunning": 0.4, "glory": 1.5},
+	{"name": "legendary", "think": [0.05, 0.15], "defend": 0.97, "attack": 1.0, "aim": 0.0, "damage": 1.0, "react": 0.14, "parry": 0.85, "shove": 0.9, "calm": 1.0, "cunning": 1.0, "glory": 2.0},
 ]
 
 var squad: Squad = null # who it plays together with
@@ -37,6 +38,8 @@ var _swung := false
 var _swing_at := 0.0
 var _undermine_t := 0.0 # how long somebody has been up there
 var _post := -1 # block of the post it chops
+var _calm := true # a cool head right now, see LEVELS
+var _calm_t := 0.0
 var _patience := 0.5 # a duellist waits this long for a mistake before starting something
 var _around := 1.0 # which way around a danger
 var _around_t := 0.0
@@ -142,9 +145,13 @@ func update(dt: float, fighters: Array) -> void:
 	var crown: Crown = _f.match_ref.crown
 	if not crown and (skill.cunning > 0.9 and (not squad or not squad.prey) or _lair >= 0) and _ambush(foe, aware, to, flat, dt):
 		return
-	if skill.cunning > 0.9:
+	_calm_t -= dt
+	if _calm_t <= 0.0:
+		_calm_t = randf_range(0.8, 2.0)
+		_calm = randf() < skill.calm
+	if skill.cunning > 0.3:
 		_guess_breath(foe, aware, dt)
-		if aware and _from_above(foe, to, flat, yaw, skill, dt):
+		if aware and _calm and _from_above(foe, to, flat, yaw, skill, dt):
 			return
 	if skill.cunning > 0.9 and _undermine(foe, aware, to, flat, skill, dt):
 		return
@@ -294,7 +301,7 @@ func update(dt: float, fighters: Array) -> void:
 		_think = maxf(_think, 0.05)
 	if hold or spinning or _climbs == "climb":
 		_think = maxf(_think, 0.05)
-	var duel: bool = skill.cunning > 0.9 and aware and not ranged and not spinning and not hold and not healing and not helping and not idle \
+	var duel: bool = _calm and skill.react > 0.0 and aware and not ranged and not spinning and not hold and not healing and not helping and not idle \
 		and not foe is Boss and not foe.crowned and not _f.crowned and absf(to.y) < 1.4 and not _climbs and flat < 5.0
 	if skill.react > 0.0:
 		_watch(foe, flat, skill, dt)
@@ -308,6 +315,9 @@ func update(dt: float, fighters: Array) -> void:
 	if ranged and skill.react > 0.0: # aim where the enemy will be
 		var ahead := foe.global_position + foe.velocity * Vector3(1, 0, 1) * flat / float(_f.st.ranged) - _f.global_position
 		yaw = atan2(-ahead.x, -ahead.z)
+	elif _calm and not duel and skill.calm > 0.0 and aware and not ranged and not spinning and not healing and not helping and not hold and not idle and not foe is Boss \
+		and not _climbs and not _f.crowned and absf(to.y) < 1.4 and flat < want + 0.3: # at least do not show them your side
+		move = _face(to)
 	if duel:
 		_think = maxf(_think, 0.02)
 		_running = _running and flat > 3.5
@@ -668,13 +678,13 @@ func _far_from_all() -> Vector3:
 func _watch(foe: Fighter, flat: float, skill: Dictionary, dt: float) -> void:
 	_tired = _f.stamina < (45.0 if _tired else 18.0)
 	var danger: bool = foe.state == Fighter.ATTACK and not (foe is Boss and foe.act != Boss.SWING) and not foe.whirling() and flat < float(foe.st.reach) + 1.0
-	if danger and skill.cunning > 0.3 and foe.state_t < _blow_t: # one blow right after the other
+	if danger and _calm and foe.state_t < _blow_t: # one blow right after the other
 		_saw = false
 	_blow_t = foe.state_t if danger else 0.0
-	var busy: bool = skill.cunning > 0.3 and _f.state in [Fighter.STUN, Fighter.DODGE, Fighter.ATTACK, Fighter.CLIMB] and not _too_late(foe) # look again once it can do something
+	var busy: bool = _calm and _f.state in [Fighter.STUN, Fighter.DODGE, Fighter.ATTACK, Fighter.CLIMB] and not _too_late(foe) # look again once it can do something
 	if danger and not _saw and not (busy and foe.state_t < foe.lands_at()):
 		_saw = true
-		if randf() < skill.defend and (_f.state in [Fighter.IDLE, Fighter.BLOCK] or skill.cunning > 0.9 and _too_late(foe)):
+		if randf() < skill.defend and (_f.state in [Fighter.IDLE, Fighter.BLOCK] or _calm and _too_late(foe)):
 			_answer = skill.react
 			_parry = randf() < skill.parry
 			if _parry: # wait until just before it lands
