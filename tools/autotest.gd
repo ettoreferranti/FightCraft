@@ -678,17 +678,17 @@ func _keys() -> void:
 	_button("Settings").pressed.emit()
 	await _steps(3)
 	var rows := get_tree().root.find_children("*", "Strip", true, false)
-	_check(rows.size() == 5 and rows[0].at == 2 and rows[1].at == 1 and rows[4].at == 1, "settings show the current choices")
+	_check(rows.size() == 5 and rows[0].at == 3 and rows[1].at == 1 and rows[4].at == 1, "settings show the current choices")
 	rows[0].step(-1)
 	rows[1].step(1)
 	rows[4].step(-1)
-	_check(Game.sound == 1 and Game.mouse == 2 and not Game.blood, "choosing changes them")
-	Game.sound = 2
+	_check(Game.sound == 2 and Game.mouse == 2 and not Game.blood, "choosing changes them")
+	Game.sound = 3
 	Game.mouse = 1
 	Game.blood = true
 	Game.load_settings()
-	_check(Game.sound == 1 and Game.mouse == 2 and not Game.blood, "settings are remembered")
-	Game.sound = 2
+	_check(Game.sound == 2 and Game.mouse == 2 and not Game.blood, "settings are remembered")
+	Game.sound = 3
 	Game.mouse = 1
 	Game.set_blood(true)
 	_button("Back").pressed.emit()
@@ -2384,6 +2384,16 @@ func _lock() -> void:
 		await _steps(5)
 		_check(v._lock == fs[1], "arrow keys: always")
 	Game.set_lock(was)
+	for old in [[0, 0], [1, 1], [2, 3]]: # settings from when there were three sound levels
+		var c := ConfigFile.new()
+		c.set_value("sound", "level", old[0])
+		c.save(Game.settings_path)
+		Game.load_settings()
+		_check(Game.sound == old[1], "sound %d from before is now %s" % [old[0], Game.SOUND[Game.sound][0]])
+	Game.set_sound(2)
+	Game.sound = 0
+	Game.load_settings()
+	_check(Game.sound == 2, "medium is remembered")
 
 
 func _name_field(at: int) -> LineEdit:
@@ -4104,7 +4114,7 @@ func _menus() -> void:
 		keys.append("weather:" + l)
 	for t in Twists.all_choices():
 		keys.append("twist:" + t)
-	keys.append_array(["alone", "teams", "small_arena", "big_arena", "fight", "host", "join", "road", "settings", "quit", "return", "dice", "dev_kbm", "dev_keys", "dev_pad", "lock0", "lock1", "lock2", "sound0", "sound1", "sound2", "mouse2", "blood0", "blood1"])
+	keys.append_array(["alone", "teams", "small_arena", "big_arena", "fight", "host", "join", "road", "settings", "quit", "return", "dice", "dev_kbm", "dev_keys", "dev_pad", "lock0", "lock1", "lock2", "sound0", "sound1", "sound2", "sound3", "mouse2", "blood0", "blood1"])
 	for k in keys:
 		Icons.of(k)
 	while Icons.waiting():
