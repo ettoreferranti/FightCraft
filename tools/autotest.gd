@@ -36,6 +36,8 @@ extends Node
 ##   wits           computer fighters keep out of spikes and fire, push others in, and parry (first= seed)
 ##   hazards dir=.. pictures of all of those (needs a window)
 ##   heft           heavy swings are hard to stop, chains tangle
+##   whirl          weapons on a chain: tap, whirl, let go (dir=... for pictures)
+##   feed           who defeated whom, and being the last of your team
 ##   balance        bots duel: heavy and chain weapons (which=0..5) against fast ones
 ##   padmenu        every menu with nothing but a controller
 ##   menus dir=...  pictures of every menu and of all icons (needs a window)
@@ -3248,6 +3250,172 @@ func _picture(m: Match, at: Vector3, from: Vector3, file: String) -> void:
 	await _steps(3)
 	await _shot(file)
 	cam.queue_free()
+
+
+## The list of defeats in the corner, and the last one of a team.
+func _feed() -> void:
+	Game.start_local()
+	Game.add_player("kbm")
+	for i in 5:
+		Game.add_bot()
+	await _steps(3)
+	Game.rename(Game.slots[0].id, "Davide")
+	Game.set_teams(true)
+	Game.begin()
+	for s in Game.my_slots():
+		Game.send_loadout(s.id, s.loadout, true)
+	await _steps(3)
+	var m: Match = Game.match_node
+	m.bots.clear()
+	m.clock = 10.0
+	var v: PlayerView = m.views[0]
+	v.dev = ""
+	v._intro = 0.0
+	var me := v.fighter
+	var mates: Array = m.fighters.values().filter(func(f): return f != me and f.is_friend(me))
+	var foes: Array = m.fighters.values().filter(func(f): return not f.is_friend(me))
+	_check(mates.size() == 2 and foes.size() == 3, "three against three")
+	var i := 0
+	for f in m.fighters.values():
+		_put(f, Vector3(-19 + i * 1.5, 0.05, 6), 0)
+		i += 1
+	await _steps(3)
+	_check(m.feed.is_empty() and v._alone_t <= 0.0, "nothing to tell yet")
+	m.strike(me, foes[0], 999.0, me.global_position, 1.0)
+	await _steps(2)
+	var last := func() -> Array: return m.feed[-1].slice(1) if m.feed else []
+	_check(m.feed.size() == 1 and last.call() == [foes[0], me, String(Gear.part(me.info.loadout, "head").name).to_lower()], "you defeated somebody, with your weapon: %s" % last.call()[2])
+	mates[0].hp = 1.0
+	mates[0].burning = 2.0
+	mates[0].burnt_by = foes[1].id
+	mates[0]._scorch_t = 9.0
+	await _steps(2)
+	_check(m.feed.size() == 2 and last.call() == [mates[0], foes[1], "fire"], "sent into a fire")
+	_check(not v._alone, "one teammate is still there")
+	m._hurt(mates[1], 999.0, Vector3.ZERO, 1.0, 0.0, 0.0, "SPIKED!", false)
+	await _wait(0.2)
+	_check(m.feed.size() == 3 and last.call() == [mates[1], null, "spikes"], "walked into spikes by themselves")
+	_check(v._alone and v._alone_t > 3.0 and not m.over, "you are told that you are the last one")
+	if _args.has("dir"):
+		await _shot("feed")
+	m.strike(foes[2], me, 999.0, foes[2].global_position, 1.0)
+	await _wait(0.3)
+	_check(m.feed.size() == 4 and m.over and last.call()[1] == foes[2] and not v._alone, "the last defeat is told too")
+	await _wait(0.5)
+	_check(m.feed.size() == 4, "each only once")
+	Game.leave()
+	await _steps(3)
+
+
+## Weapons on a chain: tap, whirl, let go.
+func _whirl() -> void:
+	var base := {"handle": 1, "material": 2, "offhand": 0, "armor": 2, "ranged": 0, "extra": 2}
+	for head in [0, 3, 4]:
+		var g: Dictionary = base.merged({"head": head}, true)
+		var what: String = Gear.PARTS.head[head].name
+		var after := []
+		var harm := []
+		for case in [["tap", 1.2, 0], ["tap", 2.0, 0], ["tap", 3.8, 0], ["whirl", 1.0, 20], ["whirl", 2.5, 20], ["strike", 1.2, 14], ["strike", 3.1, 14], ["full", 3.1, 100], ["far", 4.6, 100]]:
+			var fs := await _round(g, Gear.PRESETS[0], "sun")
+			_put(fs[0], Vector3(-16, 0.05, 5), 0)
+			_put(fs[1], Vector3(-16, 0.05, 5 - case[1]), 180)
+			await _steps(10)
+			var t := 0
+			if case[0] == "tap":
+				_press(fs[0], Dev.LIGHT)
+			else:
+				_press(fs[0], Dev.LIGHT, Vector2.ZERO, 1 << Dev.LIGHT)
+				if case[0] != "whirl":
+					if case[0] in ["full", "far"]: # out of the way while it goes round
+						_put(fs[1], Vector3(16, 0.05, 5), 180)
+					await _steps(case[2])
+					fs[1].hp = 100.0
+					_put(fs[1], Vector3(-16, 0.05, 5 - case[1]), 180)
+					_press(fs[0], -1)
+			while fs[1].hp >= 100.0 and t < 100:
+				await _steps(1)
+				t += 1
+			after.append(snappedf(t / 60.0, 0.01))
+			harm.append(roundi(100.0 - fs[1].hp))
+			_press(fs[0], -1)
+		print("  note  %s: after %s s, damage %s" % [what, after, harm])
+		_check(harm[0] > 0 and harm[1] > 0 and harm[2] == 0 and after[0] < 0.5, "%s: a tap is quick and short" % what)
+		_check(harm[3] > 0 and harm[4] > 0 and harm[3] < harm[7] * 0.4, "%s: the whirl hits all around, lightly" % what)
+		_check(harm[5] > 0 and harm[6] > 0 and after[6] < 0.35 and harm[7] > harm[6] * 1.3, "%s: letting go strikes far, harder after a long whirl" % what)
+		_check(harm[8] == 0, "%s: not farther than the circle says" % what)
+	# not even a heavy blow pushes through
+	var brute := await _round(base.merged({"head": 4}, true), {"handle": 1, "head": 3, "material": 2, "offhand": 0, "armor": 3, "ranged": 0, "extra": 3}, "sun")
+	_put(brute[0], Vector3(-16, 0.05, 5), 0)
+	_put(brute[1], Vector3(16, 0.05, 5), 180)
+	_press(brute[0], Dev.LIGHT, Vector2.ZERO, 1 << Dev.LIGHT)
+	await _steps(30)
+	_put(brute[1], Vector3(-16, 0.05, 3), 180)
+	_press(brute[1], Dev.HEAVY)
+	await _steps(60)
+	_check(brute[0].hp >= 100.0 and brute[1].hp < 100.0, "a heavy hammer does not push through the whirl (%.0f, %.0f)" % [brute[0].hp, brute[1].hp])
+	# nobody walks in, breath runs out, and it can be called off
+	var g: Dictionary = base.merged({"head": 4}, true)
+	var fs := await _round(g, Gear.PRESETS[0], "sun")
+	_put(fs[0], Vector3(-16, 0.05, 5), 0)
+	_put(fs[1], Vector3(-16, 0.05, -1), 180)
+	_press(fs[0], Dev.LIGHT, Vector2.ZERO, 1 << Dev.LIGHT)
+	await _steps(30)
+	_check(fs[0].whirling() and fs[0]._ring.visible and fs[0]._spot.visible, "the circle and the mark are on the ground")
+	var close := 9.0
+	fs[1].in_yaw = PI
+	for i in 90:
+		fs[1].set_input(Vector2(0, -1), PI, 0.0, 0, fs[1]._presses)
+		await _steps(1)
+		close = minf(close, fs[1].global_position.distance_to(fs[0].global_position))
+	_check(close > 1.6 and fs[1].hp < 100.0, "walking into it: kept %.1f m away, %.0f health left" % [close, fs[1].hp])
+	_put(fs[1], Vector3(16, 0.05, 5), 180)
+	var t := 0
+	while fs[0].whirling() and t < 400:
+		await _steps(1)
+		t += 1
+	_check(t < 300 and fs[0].dir == Fighter.LASH and fs[0].stamina < 1.0, "out of breath, the head flies off (%.1f s)" % ((t + 120) / 60.0))
+	await _steps(60)
+	_check(fs[0].state == Fighter.IDLE and not fs[0]._ring.visible, "and that is the end of it")
+	for b in [Dev.BLOCK, Dev.DODGE]:
+		fs[0].stamina = 100.0
+		_press(fs[0], Dev.LIGHT, Vector2.ZERO, 1 << Dev.LIGHT)
+		await _steps(30)
+		_press(fs[0], b, Vector2.ZERO, (1 << Dev.LIGHT) | (1 << b))
+		await _steps(2)
+		_check(fs[0].state == (Fighter.BLOCK if b == Dev.BLOCK else Fighter.DODGE), "called off with a %s" % ("block" if b == Dev.BLOCK else "dodge"))
+		_press(fs[0], -1)
+		await _steps(50)
+	if not _args.has("dir"):
+		return
+	var m: Match = Game.match_node
+	for v in m.views:
+		v.visible = v == m.views[0]
+		v.set_process(false)
+	(m.views[0].get_parent() as GridContainer).columns = 1
+	var cam := Camera3D.new()
+	m.views[0]._view.add_child(cam)
+	cam.fov = 60
+	cam.make_current()
+	var sheet := Image.create(5 * 384, 3 * 300, false, Image.FORMAT_RGBA8)
+	_put(fs[0], Vector3(-16, 0.05, 5), 0)
+	_put(fs[1], Vector3(-16, 0.05, 1.2), 180)
+	fs[0].stamina = 100.0
+	_press(fs[0], Dev.LIGHT, Vector2.ZERO, 1 << Dev.LIGHT)
+	for c in 15:
+		if c == 10:
+			_press(fs[0], -1)
+		await _steps(5 if c < 10 else 4)
+		await get_tree().process_frame
+		var at: Vector3 = fs[0].shown_position() + Vector3.UP * 1.0
+		cam.look_at_from_position(at + (Vector3(1.6, 1.9, 4.6) if c < 5 else Vector3(5.0, 0.9, -1.5)), at + Vector3(0, 0, -1.2))
+		await RenderingServer.frame_post_draw
+		var img: Image = m.views[0]._view.get_texture().get_image()
+		img.convert(Image.FORMAT_RGBA8)
+		var h := img.get_height()
+		img = img.get_region(Rect2i(int(img.get_width() * 0.5 - h * 0.64), 0, int(h * 1.28), h))
+		img.resize(384, 300)
+		sheet.blit_rect(img, Rect2i(0, 0, 384, 300), Vector2i(c % 5 * 384, c / 5 * 300))
+	sheet.save_png(String(_args.dir).path_join("whirl.png"))
 
 
 ## Raising the guard: the weapon stays the right way up and still, and a blow can be called off.

@@ -103,6 +103,9 @@ func set_input(id: int, move: Vector2, yaw: float, pitch: float, held: int, pres
 
 func drop_fighter(id: int) -> void:
 	if fighters.has(id):
+		if fighters[id].state != Fighter.DEAD:
+			fighters[id].felled_by = -1
+			fighters[id].felled_how = "left"
 		fighters[id].die()
 
 
@@ -122,6 +125,8 @@ func _physics_process(dt: float) -> void:
 		f.active = live
 		f.simulate(dt)
 		if f.global_position.y < -8.0 and f.state != Fighter.DEAD:
+			f.felled_by = f.pushed_by if f.pushed_age < 4.0 else -1
+			f.felled_how = "fell"
 			f.die()
 			if Game.boss_fight: # so that they can be helped up
 				f.place(arena.start_of(0, 0), 0.0)
@@ -135,6 +140,7 @@ func _physics_process(dt: float) -> void:
 		_dangers(dt)
 		if boss:
 			_help_up(dt)
+	_tell_fallen()
 	var alive := fighters.values().filter(func(f): return f.state != Fighter.DEAD)
 	if not over and _one_side(alive):
 		over = true
@@ -192,6 +198,23 @@ func call_elves(by: Boss) -> void:
 	Game.event.rpc("boss_elves", [places])
 
 
+const HOW := {"SPIKED!": "spikes", "BURNT!": "fire", "BOOM!": "powder", "CRUSHED!": "crushed", "LIGHTNING!": "lightning",
+	"STOMPED!": "stomp", "MERRY CHRISTMAS!": "present"}
+var feed: Array = [] # [when, who fell, who did it or null, how], newest last
+var _fallen := {}
+
+
+## Tells everybody who defeated whom. Looks for the fallen, so that no way to fall is forgotten.
+func _tell_fallen() -> void:
+	for f: Fighter in fighters.values():
+		if f.state != Fighter.DEAD:
+			_fallen.erase(f.id)
+		elif not _fallen.has(f.id) and not f.absent:
+			_fallen[f.id] = true
+			if f.info.get("foe", "") != "elf" or boss and boss.state != Fighter.DEAD: # they only give up with Santa
+				Game.event.rpc("fell", [f.id, f.felled_by, f.felled_how])
+
+
 # --- rules (host only) ------------------------------------------------------------
 
 ## Can a weapon driven straight down reach this fighter?
@@ -211,7 +234,7 @@ func melee(a: Fighter, done: Array, first: bool) -> void:
 		if a.dir == Fighter.PLUNGE:
 			if not below(a, f):
 				continue
-		elif flat.length() - f.girth > a.st.reach + mods[2] + 0.45 or to.y > 1.9 or to.y < -2.6 - f.extra:
+		elif flat.length() - f.girth > a.st.reach - (Gear.CHAIN_LENGTH if a.st.whirl else 0.0) + mods[2] + 0.45 or to.y > 1.9 or to.y < -2.6 - f.extra:
 			continue
 		if a.dir != Fighter.PLUNGE and flat.length() > 0.5 and rad_to_deg(fwd.angle_to(flat)) > a.st.arc * mods[1] * 0.5 + 10.0:
 			continue
@@ -255,6 +278,59 @@ func _hit_thing(a: Fighter, body: Node3D, power: float) -> bool:
 	return false
 
 
+## The head of a chain weapon going round: whoever is inside its circle is hit and pushed out, about twice a second.
+func whirl(a: Fighter) -> void:
+	for f: Fighter in fighters.values():
+		var to := f.global_position - a.global_position
+		if a.is_friend(f) or f.state == Fighter.DEAD or clock - a.whirled.get(f.id, -9.0) < 0.55:
+			continue
+		if Vector2(to.x, to.z).length() - f.girth > a.whirl_reach() + 0.3 or to.y > 1.9 or to.y < -1.6 - f.extra or a._ray(a.center(), f.center(), Fighter.WORLD):
+			continue
+		f.swept = true
+		if strike(a, f, a.damage_out(), a.global_position, a.st.knock * a.strike_mods()[3], _pierce(a, f)) != "miss":
+			a.whirled[f.id] = clock
+		f.swept = false
+		if a.state != Fighter.ATTACK: # parried
+			return
+
+
+## Let go: straight ahead, at the first one in the way.
+func lash(a: Fighter, done: Array, first: bool) -> void:
+	var fwd := a.forward()
+	var best: Fighter = null
+	var least: float = a.st.reach + 0.45
+	for f: Fighter in fighters.values():
+		var to := f.global_position - a.global_position
+		var ahead := fwd.dot(to.slide(Vector3.UP))
+		if a.is_friend(f) or f.state == Fighter.DEAD or ahead < 0.0 or ahead - f.girth > least or to.y > 1.9 or to.y < -2.0 - f.extra:
+			continue
+		if (to.slide(Vector3.UP) - fwd * ahead).length() > 0.65 + f.girth or a._ray(a.center(), f.center(), Fighter.WORLD):
+			continue
+		best = f
+		least = ahead - f.girth
+	if done.is_empty() and best:
+		done.append(best)
+		var mods := a.strike_mods()
+		strike(a, best, a.damage_out(), a.global_position, a.st.knock * mods[3] * (1.0 + a.charge * 0.5), _pierce(a, best), a.st.guard + mods[4])
+	if not first or best:
+		return
+	var q := PhysicsShapeQueryParameters3D.new()
+	var ball := SphereShape3D.new()
+	ball.radius = 0.45
+	q.shape = ball
+	q.collision_mask = Fighter.WORLD | Fighter.PROPS
+	q.exclude = [a.get_rid()]
+	for i in range(1, ceili(a.st.reach / 0.7) + 1): # the first thing it meets
+		var at: Vector3 = a.center() + fwd * minf(i * 0.7, a.st.reach)
+		q.transform = Transform3D(Basis(), at)
+		var hits := get_world_3d().direct_space_state.intersect_shape(q, 8).filter(func(h): return h.collider is Prop or h.collider.has_meta("block"))
+		for h in hits:
+			if _hit_thing(a, h.collider, 1.0 + a.charge * 0.5):
+				Game.event.rpc("clink", [at])
+		if hits:
+			return
+
+
 ## Chain weapons hit where the swinging head really is, harder the faster it flies.
 func chain_sweep(a: Fighter, from: Vector3, to: Vector3, dt: float, done: Array) -> void:
 	var speed := from.distance_to(to) / dt
@@ -294,13 +370,15 @@ func _pierce(a: Fighter, f: Fighter) -> float:
 
 
 ## Returns what happened, like Fighter.take_hit.
-func strike(a: Fighter, f: Fighter, dmg: float, from: Vector3, knock: float, pierce := 0.0, guard := 0.0) -> String:
+func strike(a: Fighter, f: Fighter, dmg: float, from: Vector3, knock: float, pierce := 0.0, guard := 0.0, with := "") -> String:
+	if a and not with:
+		with = String(Gear.part(a.info.loadout, "head").name).to_lower()
 	if a and a.info.bot:
 		dmg *= Bot.LEVELS[a.info.get("level", Game.bot_level)].damage
 	var note := ""
 	var plain := dmg
 	var surprise := a != null and a.surprises()
-	if f.state != Fighter.BLOCK and f.forward().dot((f.global_position - from).slide(Vector3.UP).normalized()) > 0.5:
+	if f.state != Fighter.BLOCK and not (a and a.whirling()) and f.forward().dot((f.global_position - from).slide(Vector3.UP).normalized()) > 0.5:
 		dmg *= 1.6
 		note = "BACKSTAB!"
 	if a and a.st.ranged <= 0.0 and a.is_falling_attack():
@@ -317,6 +395,8 @@ func strike(a: Fighter, f: Fighter, dmg: float, from: Vector3, knock: float, pie
 		f.startled()
 	if a and r == "kill":
 		_credit(a.id, f)
+		f.felled_by = a.id
+		f.felled_how = with
 	elif a and r in ["hit", "guardbreak"]:
 		_pushed(f, a)
 	return r
@@ -350,6 +430,7 @@ func _credit(by: int, f: Fighter) -> void:
 	var a: Fighter = fighters.get(by)
 	if a and not a.is_friend(f):
 		beaten.get_or_add(a.id, []).append(f.id)
+		f.felled_by = a.id
 		a.stamina = 100.0 # the winner of a fight gets a second wind, so a third player cannot just pick them off
 
 
@@ -360,13 +441,15 @@ func _hurt(f: Fighter, dmg: float, from: Vector3, knock: float, pierce: float, g
 		return r
 	if r == "kill":
 		_drop_flask(f)
+		f.felled_how = HOW.get(note, "")
+		f.felled_by = a.id if a else (boss.id if boss and note in ["", "STOMPED!", "MERRY CHRISTMAS!"] else -1)
 	if r == "parry":
 		note = "PARRY!"
 		if a:
 			a.parried()
 	elif r == "guardbreak":
 		note = "GUARD BROKEN!"
-	elif r == "block" and a and a.st.tangle and f.tangle():
+	elif r == "block" and a and a.st.tangle and not a.whirling() and f.tangle():
 		note = "TANGLED!"
 	elif r == "hit" and f.held_on and note == "":
 		note = "UNSTOPPABLE!"
@@ -413,6 +496,7 @@ func shove(a: Fighter) -> void:
 				if r == "kill":
 					_drop_flask(f)
 					_credit(a.id, f)
+					f.felled_how = "shove"
 				Game.event.rpc("hit", [f.id, 3.0, r, "", a.id])
 	for p in arena.props:
 		var to := p.global_position - a.center()
@@ -427,7 +511,8 @@ func _on_crushed(f: Fighter, p: Prop, speed: float) -> void:
 		return
 	if fighters.has(p.shover) and f.is_friend(fighters[p.shover]):
 		return
-	_hurt(f, speed * 4.5, p.global_position, 1.6, 0.2, 0.0, "CRUSHED!", false)
+	if _hurt(f, speed * 4.5, p.global_position, 1.6, 0.2, 0.0, "CRUSHED!", false) == "kill" and fighters.has(p.shover) and p.shover != f.id:
+		f.felled_by = p.shover
 
 
 # --- dangers of the arena ---------------------------------------------------------
@@ -578,6 +663,8 @@ func _burn(f: Fighter, dt: float) -> void:
 		if f.hp <= 0.0:
 			f.die()
 			_drop_flask(f)
+			f.felled_by = -1
+			f.felled_how = "fire"
 			_credit(f.burnt_by, f)
 			Game.event.rpc("hit", [f.id, SCORCH, "kill", "BURNT!", -1])
 		else:
@@ -774,7 +861,7 @@ func _move_arrows(dt: float) -> void:
 				var body: Object = hit.collider
 				if body is Fighter:
 					var a: Fighter = fighters.get(w.owner)
-					if strike(a, body, w.dmg, body.global_position - w.vel.normalized(), 0.7) == "parry" and a:
+					if strike(a, body, w.dmg, body.global_position - w.vel.normalized(), 0.7, 0.0, 0.0, String(Gear.part(a.info.loadout, "ranged").name).to_lower() if a else "") == "parry" and a:
 						_send_back(w, hit.position, body, a)
 				elif body is Prop:
 					body.shove(w.owner, w.vel.normalized() * 60.0)
@@ -1039,6 +1126,9 @@ func on_event(kind: String, d: Array) -> void:
 				Sfx.play("go", -6.0)
 				f.rig.flash(Color("7dff9a"))
 				_float_text(f, "+%d" % roundi(d[2]), Color("7dff9a"))
+		"fell":
+			if fighters.has(d[0]):
+				feed.append([Time.get_ticks_msec(), fighters[d[0]], fighters.get(d[1]), d[2]])
 		"over":
 			over = true
 			var s := Game.slot(d[0])

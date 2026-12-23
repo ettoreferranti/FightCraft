@@ -36,6 +36,8 @@ var _wheel_at := -9.0
 
 
 static var _tag_font: Font
+var _alone := false # the only one left of a team
+var _alone_t := 0.0
 var _tags := {} # fighter id -> how visible the name is
 
 
@@ -234,9 +236,65 @@ func _process(dt: float) -> void:
 	_shake = maxf(0.0, _shake - dt * 1.2)
 	var jolt := Vector3(randf_range(-1, 1), randf_range(-1, 1), 0) * _shake * 0.25
 	_cam.global_transform = Transform3D(look_basis, pivot + look_basis.z * _dist + look_basis * jolt)
+	_watch_team(dt)
 	_msg_t -= dt
 	_intro -= dt
 	_hud.queue_redraw()
+
+
+## Tells you when everybody else on your side is down.
+func _watch_team(dt: float) -> void:
+	_alone_t -= dt
+	var mates: Array = game_match.fighters.values().filter(func(f): return f != fighter and f.is_friend(fighter))
+	var alone := mates.size() > 0 and fighter.state != Fighter.DEAD and not game_match.over \
+		and mates.all(func(f): return f.state == Fighter.DEAD)
+	if alone and not _alone:
+		_alone_t = 4.0
+		Sfx.play("go", -8.0)
+	_alone = alone
+
+
+## Who defeated whom, small and in the corner, gone after a few seconds.
+func _draw_feed(s: Vector2, y: float) -> void:
+	var now := Time.get_ticks_msec()
+	var news := game_match.feed.filter(func(n): return now - n[0] < 6000 and is_instance_valid(n[1]))
+	news = news.slice(-clampi(int((s.y * 0.8 - y) / 27.0), 1, 4))
+	for n in news:
+		var seen := clampf((6000 - (now - n[0])) / 700.0, 0.0, 1.0)
+		var by: Fighter = n[2] if is_instance_valid(n[2]) else null
+		var how: String = n[3] if n[3] else ("candy cane" if by is Boss else "defeated")
+		var parts := []
+		if by:
+			parts.append([Game.slot_name(by.info), Game.color_of(by.info).lightened(0.45)])
+		parts.append([how, Color(1, 1, 1, 0.75)])
+		parts.append([Game.slot_name(n[1].info), Game.color_of(n[1].info).lightened(0.45)])
+		var px := 16
+		var wide := _feed_width(parts, px)
+		while px > 10 and wide > s.x * 0.6:
+			px -= 1
+			wide = _feed_width(parts, px)
+		var box := Rect2((Vector2(s.x - 24 - wide - 16, y - 4)).round(), Vector2(wide + 16, 23))
+		_hud.draw_rect(box, Color(0, 0, 0, 0.5 * seen))
+		if fighter in [by, n[1]]: # about you
+			_hud.draw_rect(box, Color(1, 0.35, 0.25, 0.9 * seen), false, 1.5)
+		var x := box.position.x + 8
+		for i in parts.size():
+			var base := Vector2(x, box.position.y + 17)
+			_hud.draw_string(_names_font(), base + Vector2.ONE, parts[i][0], HORIZONTAL_ALIGNMENT_LEFT, -1, px, Color(0, 0, 0, 0.7 * seen))
+			_hud.draw_string(_names_font(), base, parts[i][0], HORIZONTAL_ALIGNMENT_LEFT, -1, px, Color(parts[i][1], parts[i][1].a * seen))
+			x += _names_font().get_string_size(parts[i][0], HORIZONTAL_ALIGNMENT_LEFT, -1, px).x + 9
+			if i == parts.size() - 2: # points at whoever fell
+				var at := Vector2(x, box.position.y + 11.5)
+				_hud.draw_colored_polygon([at + Vector2(0, -4), at + Vector2(7, 0), at + Vector2(0, 4)], Color(1, 1, 1, 0.75 * seen))
+				x += 16
+		y += 27
+
+
+func _feed_width(parts: Array, px: int) -> float:
+	var wide := 9.0 * (parts.size() - 1) + 16.0
+	for p in parts:
+		wide += _names_font().get_string_size(p[0], HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
+	return wide
 
 
 ## How far (0..1) a small ball can travel along the motion before touching a wall.
@@ -326,8 +384,7 @@ func _mate_health(at: Vector2, left: float, seen: float) -> void:
 	_hud.draw_rect(Rect2(bar.position, Vector2(bar.size.x * clampf(left, 0.0, 1.0), bar.size.y)), Color(col, seen))
 
 
-## Small, narrow and clean, with a soft shadow instead of an outline, like in Counter-Strike.
-func _tag(at: Vector2, text: String, size_px: int, col: Color, seen: float) -> void:
+static func _names_font() -> Font:
 	if not _tag_font:
 		var plain := SystemFont.new() # the first of these that the computer has
 		plain.font_names = ["DIN Alternate", "Avenir Next Condensed", "Bahnschrift", "Roboto Condensed", "Arial Narrow", "sans-serif"]
@@ -336,6 +393,12 @@ func _tag(at: Vector2, text: String, size_px: int, col: Color, seen: float) -> v
 		spaced.base_font = plain
 		spaced.spacing_glyph = 1
 		_tag_font = spaced
+	return _tag_font
+
+
+## Small, narrow and clean, with a soft shadow instead of an outline, like in Counter-Strike.
+func _tag(at: Vector2, text: String, size_px: int, col: Color, seen: float) -> void:
+	_names_font()
 	at.x -= _tag_font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size_px).x * 0.5
 	at = at.round() # sharp letters
 	for by in [[Vector2(0, 1), 0.35], [Vector2(1, 1), 0.7], [Vector2(2, 2), 0.25]]:
@@ -372,6 +435,10 @@ func _draw_hud() -> void:
 			_bar(Rect2(x - 220, y - 5, 130, 9), f.hp / f.max_hp, c)
 		shown_team = slot.team
 		y += 26
+	_draw_feed(s, y)
+	if _alone_t > 0.0 and _alone:
+		_text(Vector2(s.x * 0.5, s.y * 0.26), "You're the last one standing!" if Game.boss_fight else "You're the last one left in your team!",
+			int(minf(30, s.x * 0.038)), Color(1.0, 0.88, 0.54, clampf(_alone_t, 0.0, 1.0)))
 	if Game.boss_fight:
 		_draw_boss(s)
 	if Game.teams or Game.boss_fight: # an arrow over everybody on your side, also behind walls

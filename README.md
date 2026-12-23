@@ -173,6 +173,8 @@ where the others are hiding. So stay with your friends, and do not run after som
 - **Red barrels** are full of powder. Hit or shove one and the fuse burns for a second and a half; an arrow
   sets it off at once, and so does fire. The blast breaks walls and poles, a wall in between protects you,
   and your own barrel hurts you too, but not your team. Just walking into one is safe.
+- The top right corner shows for a few seconds who defeated whom, and with what. If all your teammates
+  are down, the game tells you that you are the last one left.
 - Whoever sent somebody into spikes, fire or a blast gets the credit.
 - Shove crates off the keep and walkways. A crate hurts if somebody else sent it at you
   or it fell from high up, never because you ran into it.
@@ -194,8 +196,12 @@ where the others are hiding. So stay with your friends, and do not run after som
 - Heavy weapons (hammer, axe, morningstar, long poles) are slow but hard to stop: once the swing is well
   under way, light blows still hurt but do not interrupt it. Dodge it first, then strike. Another
   heavy blow, or a hit before it gets going, does stop it. They also push through part of a block.
-- A chain makes the weapon's head swing freely. It hits where the head really is, knocks people
-  back, and wraps around a shield or weapon that blocks it, which leaves that fighter open for a moment.
+- **Weapons on a chain:** hold attack to whirl the head around you. Whoever steps into the circle on the
+  ground is hit and pushed out, even in the middle of a heavy blow. Let go and the head shoots to the
+  yellow mark; the longer you whirled (up to 1.5 seconds), the harder it hits. A quick tap is a short,
+  weaker blow for close by. Whirling costs stamina; block or dodge to call it off. The strike also wraps
+  around a shield or weapon that blocks it, which leaves that fighter open for a moment.
+  Against it: keep out of the circle until they are out of breath, shoot, or parry the strike.
 - Side weapons are for softening someone up from afar: throwing knives (4), throwing stars (8,
   quick but weak), a bow (6 arrows) or a crossbow (3 bolts). Press the switch button to take it, attack to throw, and switch again to put
   it away (even while it reloads). Bow and crossbow: hold attack to draw, let go to shoot. The ring around
