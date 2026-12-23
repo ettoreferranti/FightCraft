@@ -11,6 +11,8 @@ const RANGES := { # habit -> least, most
 	"jump": [0.0, 1.0], # jumping blows
 	"guard": [0.0, 1.0],
 	"roll": [0.0, 1.0],
+	"parry": [0.0, 0.8], # guard just before a blow lands
+	"sharp": [0.02, 0.09], # how far off they are, in seconds
 	"shove": [0.0, 0.6],
 	"fake": [0.0, 0.5], # call their own blow off
 	"circle": [0.0, 1.0],
@@ -36,14 +38,29 @@ var _dice := {}
 var _dice_t := 0.0
 var _rest := false
 var _judged := false
+var _parry_at := -1.0 # when their blow has this long to go
 var _calm := 0.0
+
+
+## How good players fight, going by the recordings of real fights: they wait, turn blows back, hit back at once and stay fresh.
+const PATIENT := {
+	"wait": [0.75, 1.0], "parry": [0.5, 1.0], "sharp": [0.015, 0.06], "guard": [0.5, 1.0], "rest": [15.0, 45.0], "pause": [0.02, 0.2], "back": [0.6, 1.5],
+	"heavy": [0.0, 0.3], "roll": [0.0, 0.2], "shove": [0.0, 0.2], "fake": [0.0, 0.0], "circle": [0.0, 0.4], "late": [8.0, 13.0], "jump": [0.0, 0.3],
+}
+
+
+static func draw_patient(r: RandomNumberGenerator) -> Dictionary:
+	var s := draw(r)
+	for k in PATIENT:
+		s[k] = r.randf_range(PATIENT[k][0], PATIENT[k][1])
+	return s
 
 
 static func draw(r: RandomNumberGenerator) -> Dictionary:
 	var s := {}
 	for k in RANGES:
 		s[k] = r.randf_range(RANGES[k][0], RANGES[k][1])
-	for k in ["heavy", "jump", "guard", "roll", "shove", "fake", "throw", "wait"]: # most people do not do everything
+	for k in ["heavy", "jump", "guard", "roll", "parry", "shove", "fake", "throw", "wait"]: # most people do not do everything
 		if r.randf() < 0.4:
 			s[k] = 0.0
 	s.high = r.randf() < 0.4
@@ -145,9 +162,12 @@ func update(dt: float, foe: Fighter) -> void:
 		_wait = 0.4
 	if not coming:
 		_judged = false
+		_parry_at = -1.0
 	elif not _judged: # one decision for each blow
 		_judged = true
-		if _does("roll") and free:
+		if _does("parry"):
+			_parry_at = 0.1 + randfn(0.0, float(style.sharp))
+		elif _does("roll") and free:
 			move = Vector2(_side, 0.2)
 			_press(Dev.DODGE)
 			_wait = 0.1
@@ -156,11 +176,15 @@ func update(dt: float, foe: Fighter) -> void:
 	if _f.state == Fighter.ATTACK and _f.state_t < 0.12 and _does("fake"):
 		_press(Dev.BLOCK)
 		_dice.fake = 1.0
+	if _parry_at >= 0.0 and foe.state == Fighter.ATTACK and foe.lands_at() - foe.state_t < _parry_at:
+		_parry_at = -1.0
+		_press(Dev.BLOCK) # only a fresh press turns a blow back
+		_hold = 0.2
 	if _rest or _back > 0.0:
 		move = Vector2(_side * 0.5, 1.0) if flat < foe.st.reach + 1.0 else Vector2(_side * 0.5, 0)
 		if coming:
 			_hold = 0.35
-	elif spent or not _does("wait") or _calm > 3.0:
+	elif spent or not _does("wait") or _calm > 3.0 + 4.0 * float(style.wait):
 		if flat < 1.7 and free and _does("shove"):
 			_press(Dev.SHOVE)
 			_wait = 0.3
@@ -171,8 +195,8 @@ func update(dt: float, foe: Fighter) -> void:
 			_dice.jump = 1.0
 		elif near and free and _hold <= 0.0:
 			_press(Dev.HEAVY if _does("heavy") else Dev.LIGHT)
-			_wait = float(style.pause)
-			_back = float(style.back) * 0.4
+			_wait = 0.02 if spent else float(style.pause)
+			_back = 0.0 if spent else float(style.back) * 0.4
 			_calm = 0.0
 	elif flat < foe.st.reach + 0.6:
 		move = Vector2(_side * 0.5, 1.0)
