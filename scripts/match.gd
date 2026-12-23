@@ -8,6 +8,7 @@ const COUNTDOWN := 3.2
 var arena: Arena
 var fighters := {} # id -> Fighter
 var bots: Array = []
+var paths: Paths = null # the map computer fighters find their way with (host only)
 var squads: Array = [] # computer fighters who play together
 var beaten := {} # fighter id -> ids of those they defeated
 var views: Array = []
@@ -122,6 +123,10 @@ func _physics_process(dt: float) -> void:
 	if not Game.is_host():
 		return
 	var live := clock > COUNTDOWN
+	if bots:
+		if not paths:
+			paths = Paths.new(arena)
+		paths.update(dt)
 	if live and not over:
 		for s in squads:
 			s.update(dt)
@@ -1000,10 +1005,15 @@ func on_event(kind: String, d: Array) -> void:
 			arena.burst(b.node.global_position, arena._material(b.kind), 8, 0.12, 4.0)
 		"break":
 			arena.break_block(d[0])
+			if paths:
+				paths.touch(arena.blocks[d[0]].node.global_position, 1.8)
 			Sfx.play("smash", 0.0)
 			for v in views:
 				v.shake(0.25)
 		"drop":
+			if paths:
+				var deck: Dictionary = arena.decks[d[0]]
+				paths.touch(deck.node.global_position, maxf(deck.size.x, deck.size.z) * 0.5 + 1.0, Arena.DECK_WARNING + 0.6)
 			arena.drop_deck(d[0])
 			Sfx.play("creak", 0.0)
 			var tw := create_tween()

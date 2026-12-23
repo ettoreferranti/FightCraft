@@ -50,9 +50,18 @@ var _lair_t := 0.0 # how much longer
 var _lair_by := 0.0 # it should be hidden when this much is left
 var _lair_wait := 0.3 if randf() < 0.5 else randf_range(8.0, 15.0) # until it thinks of hiding (again)
 var _pounce := 0.0
+var _way: Array = [] # the way to where it wants to go, see Paths
+var _way_to := Vector3.INF
+var _way_t := 0.0
+var _leg := 0
+var _climbs := "" # what the next bit of the way takes: "climb" or "ladder"
+var _hop := 0.0
+var _hops := 0 # tries to get up the same edge
+var _edge_at := Vector3.INF # stand here to climb
 var _flee := Vector3.ZERO # where to run with the crown
 var _flee_t := 0.0
 var _running := false
+var _chasing := false
 var _switch_wait := 0.0
 var target: Fighter = null # who it is after
 var _taste := {} # fighter id -> how little it feels like fighting them, in metres
@@ -77,6 +86,7 @@ func _press(b: int) -> void:
 
 func update(dt: float, fighters: Array) -> void:
 	var skill := skill()
+	_climbs = ""
 	if _f.carried: # struggle!
 		_think -= dt
 		if _think <= 0.0:
@@ -125,8 +135,8 @@ func update(dt: float, fighters: Array) -> void:
 		var covered: bool = squad != null and squad.covered(self)
 		if sky:
 			covered = true
-		var far := aware and flat > (0.0 if sky else 5.5 if covered else 9.0) and flat < 25.0 and _sees(foe)
-		if (not _f.aiming and far and _f.ammo > 0) or (_f.aiming and not sky and flat < (3.5 if covered else 5.0)):
+		var far := aware and flat > (0.0 if sky else 5.5 if covered else 9.0) and flat < 25.0 and _sees(foe) and (not foe.crowned or to.y > 1.5 and _f.stamina > 60.0) # run after the crown, do not stop to shoot
+		if (not _f.aiming and far and _f.ammo > 0) or (_f.aiming and not sky and flat < (99.0 if foe.crowned and to.y < 1.5 else 3.5 if covered else 5.0)):
 			_press(Dev.SWITCH)
 			_switch_wait = 1.0
 	var ranged: bool = _f.st.ranged > 0.0
@@ -159,15 +169,17 @@ func update(dt: float, fighters: Array) -> void:
 	if _f.hp < _f.max_hp * 0.65 and flask != Vector3.INF and _f.global_position.distance_to(flask) < flat:
 		hold = false
 		healing = true
-		var tf := flask - _f.global_position
+		var tf := _route(flask, dt) - _f.global_position
 		yaw = atan2(-tf.x, -tf.z)
 		move = Vector2(0, -1)
 	var mate := _to_help(foe)
 	var helping := false
 	if mate:
 		var tm := (mate.global_position - _f.global_position).slide(Vector3.UP)
-		yaw = atan2(-tm.x, -tm.z)
 		helping = tm.length() < 1.2
+		if not helping:
+			tm = (_route(mate.global_position, dt) - _f.global_position).slide(Vector3.UP)
+		yaw = atan2(-tm.x, -tm.z)
 		move = Vector2.ZERO if helping else Vector2(0, -1)
 		if helping:
 			_think = maxf(_think, 0.1)
@@ -181,19 +193,31 @@ func update(dt: float, fighters: Array) -> void:
 		if there != Vector3.INF:
 			post = there
 			hold = false
+	var routed := false # there is no straight way
+	if post == Vector3.INF and not healing and not helping and not idle and not spinning:
+		if absf(to.y) > 1.2 or flat > want and not (ranged and aware and _sees(foe)):
+			var goal: Vector3 = _known[foe.id]
+			if aware and flat > 3.0 and foe.grounded: # where they will be
+				goal = _ahead(foe, flat, goal)
+			var next := _route(goal, dt)
+			if next != goal:
+				post = next
+				routed = true
+				hold = false
+	elif post != Vector3.INF:
+		var next := _route(post, dt)
+		routed = next != post
+		post = next
 	var way := (post - _f.global_position).slide(Vector3.UP) if post != Vector3.INF else Vector3.ZERO
 	if way.length() > 0.4:
-		if flat > (2.5 if crown and not crown.wearer else 5.0) or squad and squad.plan == "bait": # look where it runs, but never turn the back on somebody close
+		if flat > (2.5 if routed or crown and not crown.wearer else 5.0) or routed and absf(to.y) > 1.2 or squad and squad.plan == "bait": # look where it runs, but never turn the back on somebody close
 			yaw = atan2(-way.x, -way.z)
 		var step := way.normalized().rotated(Vector3.UP, -yaw)
 		move = Vector2(step.x, step.z)
-		if crown and way.length() < 1.6 and absf(post.y - _f.global_position.y) > 1.5 and _detour <= 0.0: # right above or below
-			_detour = randf_range(0.8, 1.8)
-			_detour_side = [-1.0, 1.0].pick_random()
 	elif _f.crowned and post != Vector3.INF: # far enough from everybody
 		move = Vector2.ZERO
 	# Walking into something: jump (which also climbs), then try going around it.
-	if flat > want and not helping and move != Vector2.ZERO and _f.state == Fighter.IDLE and _f.global_position.distance_to(_last_pos) < dt * 1.5:
+	if (flat > want or routed) and _climbs != "climb" and not helping and move != Vector2.ZERO and _f.state == Fighter.IDLE and _f.global_position.distance_to(_last_pos) < dt * 1.5:
 		_stuck += dt
 	else:
 		_stuck = maxf(0.0, _stuck - dt)
@@ -204,9 +228,36 @@ func update(dt: float, fighters: Array) -> void:
 		_press(Dev.JUMP)
 		_detour = randf_range(0.6, 1.4)
 		_detour_side = [-1.0, 1.0].pick_random()
+		for leg in _way.slice(_leg, _leg + 3): # something stands in front of it
+			if routed and leg[1] == "climb":
+				_f.match_ref.paths.avoid(leg[2])
+				_way_t = 0.0
+	_hop -= dt
+	if _climbs:
+		_detour = 0.0
+	if _climbs == "climb": # to the edge, a breath, a jump, and pull up
+		var up: Vector3 = (_way[_leg][0] - _edge_at).slide(Vector3.UP)
+		var off := (_edge_at - _f.global_position).slide(Vector3.UP)
+		yaw = atan2(-up.x, -up.z)
+		move = Vector2(0, -1)
+		if _f.grounded and _hop <= 0.0:
+			var step := off.rotated(Vector3.UP, -yaw) * 3.0
+			move = Vector2(step.x, step.z).limit_length(1.0)
+			if off.length() < 0.25:
+				move = Vector2.ZERO
+				if _f.stamina > 26.0 and _f.state == Fighter.IDLE and _f.velocity.length() < 2.0:
+					_hop = 0.7
+					_hops += 1
+					_press(Dev.JUMP)
+					if _hops > 2:
+						_f.match_ref.paths.avoid(_way[_leg][2])
+						_way_t = 0.0
+						_hops = 0
+		elif _f.velocity.y > 3.0: # not under it
+			move = Vector2.ZERO
 	if _detour > 0.0:
 		move = Vector2(_detour_side, -0.35)
-	elif absf(to.y) > 1.7 and flat < want + 1.0 and not sky and (not crown or way.length() <= 0.4 and not _f.crowned): # right above or below: go around and find a way
+	elif not (_f.match_ref.paths and _f.match_ref.paths.ready) and absf(to.y) > 1.7 and flat < want + 1.0 and not sky and (not crown or way.length() <= 0.4 and not _f.crowned): # right above or below: go around and find a way
 		_detour = randf_range(0.8, 1.8)
 		_detour_side = [-1.0, 1.0].pick_random()
 	var archer: bool = skill.cunning > 0.9 and foe.st.ranged > 0.0 and not ranged # no rest for them
@@ -219,22 +270,30 @@ func update(dt: float, fighters: Array) -> void:
 	_pounce -= dt
 	if _pounce > 0.0: # out of the bush and at them
 		_running = true
-	if foe.crowned and flat > 3.0 and _f.stamina > (20.0 if _running else 45.0): # they cannot run
-		_running = true
 	if way.length() > 1.5 and _f.stamina > 40.0:
 		_running = true
+	# somebody gets away: long sprints, right up to them, and a real rest in between
+	if (foe.crowned or skill.attack >= 1.0) and aware and not ranged and not healing and not helping and not hold and not idle:
+		var away := foe.velocity.slide(Vector3.UP).dot(to.slide(Vector3.UP).normalized())
+		if away > 1.5 or foe.crowned and flat > 3.0:
+			_chasing = _f.stamina > (6.0 if _chasing else 35.0 if flat < 3.0 else 75.0)
+			_running = _chasing and flat > want * 0.7
+		else:
+			_chasing = false
+	if _climbs == "climb": # save some breath for it
+		_running = false
 	_think -= dt
 	_hold_block -= dt
 	if squad and squad.runs(self):
 		_running = _f.stamina > 5.0
 		_think = maxf(_think, 0.05)
-	if hold or spinning:
+	if hold or spinning or _climbs == "climb":
 		_think = maxf(_think, 0.05)
 	if skill.react > 0.0:
 		_watch(foe, flat, skill, dt)
 		_watch_shots(skill, dt)
 		_find_opening(foe, flat < want + 0.6, skill)
-		if _tired and flat < 5.0 and not ranged: # catch some breath out of reach
+		if _tired and flat < 5.0 and absf(to.y) < 1.2 and not _climbs and not ranged: # catch some breath out of reach
 			move = Vector2(_strafe * 0.7, 1.0)
 	if ranged and skill.react > 0.0: # aim where the enemy will be
 		var ahead := foe.global_position + foe.velocity * Vector3(1, 0, 1) * flat / float(_f.st.ranged) - _f.global_position
@@ -291,6 +350,67 @@ func update(dt: float, fighters: Array) -> void:
 		held |= (1 << Dev.LIGHT) | (1 << Dev.HEAVY)
 	move = _mind_step(move, yaw, dt)
 	_f.set_input(move, yaw + (_off if ranged else 0.0), pitch, held, _presses)
+
+
+## Where somebody who runs will be. Of several hunters the closest one follows, the others cut off the way.
+func _ahead(foe: Fighter, flat: float, at: Vector3) -> Vector3:
+	var run := foe.velocity.slide(Vector3.UP)
+	var rank := 0
+	for b: Bot in _f.match_ref.bots:
+		if b != self and b.target == foe and b._f.state != Fighter.DEAD and b._f.global_position.distance_to(at) < _f.global_position.distance_to(at):
+			rank += 1
+	if rank == 0 or run.length() < 2.0 or not foe.crowned and not squad:
+		return at + (run * clampf(flat / 7.0, 0.0, 1.2)).limit_length(flat * 0.5)
+	var time := minf(rank * 1.2, flat / 6.0) + 0.3
+	var out := at * Vector3(1, 0, 1)
+	if out.length() < _f.arena.half * 0.5:
+		return at + run * time
+	# along the edge of the arena they have to turn with the walls
+	var turn := signf(out.cross(run).y) * run.length() * time / out.length()
+	var there := out.rotated(Vector3.UP, turn)
+	var most := maxf(absf(there.x), absf(there.z))
+	there *= maxf(absf(out.x), absf(out.z)) / most
+	return Vector3(there.x, at.y, there.z)
+
+
+## Where to walk next on the way there: the place itself if nothing is in between.
+func _route(goal: Vector3, dt: float) -> Vector3:
+	var paths: Paths = _f.match_ref.paths
+	var me := _f.global_position
+	_climbs = ""
+	if not paths or not paths.ready:
+		return goal
+	if _f.grounded and paths.straight(me, goal):
+		_way = []
+		return goal
+	_way_t -= dt
+	if _way.is_empty() or _way_t <= 0.0 or goal.distance_to(_way_to) > 2.0 and _way_t < 0.5:
+		if _f.grounded or _way.is_empty():
+			_way = paths.way(me, goal)
+			_way_to = goal
+			_way_t = randf_range(0.7, 1.0)
+			_leg = 0
+	if _way.is_empty():
+		return goal
+	# as far along as one can walk straight, but never past something to climb or to drop from
+	while _leg < _way.size() - 1:
+		var at: Vector3 = _way[_leg][0]
+		var here := Vector2(at.x - me.x, at.z - me.z).length() < 0.45 and absf(at.y - me.y) < 0.7
+		var below: bool = _way[_leg][1] == "walk" and me.y < at.y - 0.7 and _f.grounded # fell off
+		if below:
+			_way_t = 0.0
+			break
+		if not here and not (_way[_leg + 1][1] == "walk" and absf(_way[_leg + 1][0].y - at.y) < 0.5 and _f.grounded and paths.straight(me, _way[_leg + 1][0])):
+			break
+		_leg += 1
+	if _way[_leg][1] != "walk" and _leg > 0:
+		_edge_at = paths.run_up(_way[_leg - 1][0], _way[_leg][0])
+		if _f.grounded and Vector2(_edge_at.x - me.x, _edge_at.z - me.z).length() > 1.2: # pushed away
+			_way_t = 0.0
+		_climbs = _way[_leg][1]
+	elif _f.grounded:
+		_hops = 0
+	return _way[_leg][0]
 
 
 ## Somebody on our side who fell, if it is our turn to help and the enemy leaves us the time.
