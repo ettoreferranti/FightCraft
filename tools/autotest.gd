@@ -18,6 +18,8 @@ extends Node
 ##   teams          teams: who can hurt whom, who wins, eight fighters in the big arena
 ##   asia           nunchaku, sai, bo, naginata and throwing stars (dir=DIR saves pictures)
 ##   archer         computer fighters draw and shoot; the crossbow
+##   record   fights against computer fighters are written down for later
+##   spar [n=] [from=] [level=] [learn]   computer fighters against people with random habits, weapons and arenas
 ##   person         the best computer fighter against tricks people use: trick= n= level=3 weather= gear= cheap=1 late=13 (steps to react)
 ##   fair           computer fighters attack each other as well as people
 ##   dangers        parrying, spikes, fire, powder barrels, ice and lightning
@@ -63,6 +65,7 @@ extends Node
 ##   shots dir=...  screenshots of each screen
 
 const PERSON := preload("res://tools/person.gd")
+const SPARRING := preload("res://tools/sparring.gd")
 var _args := {}
 var _fails := 0
 
@@ -5681,6 +5684,169 @@ func _castleshow() -> void:
 	await _shot("castle_wave")
 
 
+## Random people against a computer fighter, in random arenas. With "learn" most of them are
+## variations of those who did best so far, to dig out weak spots. Without it, it is the exam.
+func _spar() -> void:
+	var n := int(_args.get("n", "14"))
+	var first := int(_args.get("from", "0"))
+	var level := int(_args.get("level", "3"))
+	var good := []
+	var won := [0, 0, 0]
+	var by := {}
+	var hurt := {}
+	var long := 0.0
+	var kept := 0.0
+	Game.health = 1
+	for i in n:
+		var r := RandomNumberGenerator.new()
+		r.seed = hash("style %d" % (first + i))
+		seed(first + i)
+		var style: Dictionary = SPARRING.draw(r)
+		var gear: Dictionary = SPARRING.gear(r)
+		if _args.has("learn") and i >= 6 and i % 4:
+			var old: Array = good[r.randi() % mini(4, good.size())]
+			style = SPARRING.change(old[1], r)
+			gear = old[2] if r.randf() < 0.7 else gear
+		if _args.has("big_too") or r.randf() < 0.5:
+			_args["big"] = ""
+		else:
+			_args.erase("big")
+		Game.fixed_seed = r.randi_range(1, 999999)
+		var mine := {}
+		if _args.has("tank"):
+			gear = PERSON.TANK
+		# a real match: somebody with a controller, and a computer fighter that joins as usual
+		Game.start_local()
+		Game._req_add("pad9", gear)
+		Game.add_bot_of(level)
+		mine = Game.slots[1].loadout
+		Game.big = _args.has("big")
+		Game.begin()
+		for s in Game.slots.duplicate():
+			if not s.bot:
+				Game._req_loadout(s.id, s.loadout, true)
+		var m: Match = Game.match_node
+		m.clock = 10.0
+		for v in m.views:
+			v.dev = ""
+			v.set_physics_process(false)
+		await _steps(3)
+		var fs: Array = m.fighters.values()
+		var high: Vector3 = _surface(m, r, true) if style.high else Vector3.INF
+		style.high = high != Vector3.INF
+		_put(fs[0], high if style.high else _surface(m, r, false), 0)
+		if not _args.has("starts"):
+			_put(fs[1], _surface(m, r, false), 0)
+		await _steps(2)
+		var p = SPARRING.new(fs[0], style)
+		var t := 0.0
+		var hp: float = fs[1].hp
+		var was := "idle"
+		while not m.over and t < 60.0:
+			await get_tree().physics_frame
+			t += 1.0 / 60.0
+			if not m.over:
+				p.update(1.0 / 60.0, fs[1])
+			if fs[1].hp < hp - 0.5:
+				hurt[was] = hurt.get(was, 0.0) + (hp - fs[1].hp) / n
+			hp = fs[1].hp
+			was = "above" if fs[0].dir == Fighter.PLUNGE and fs[0].state == Fighter.ATTACK else "shot" if fs[0].aiming else "back" if fs[1].forward().dot((fs[0].global_position - fs[1].global_position).normalized()) < 0.2 \
+				else ["idle", "attack", "block", "dodge", "stun", "climb", "dead"][fs[1].state]
+			if fs[1].stamina < 15.0:
+				was += " tired"
+		long += t / n
+		var who := 2 if not m.over else 0 if fs[1].state != Fighter.DEAD else 1
+		won[who] += 1
+		if who == 0:
+			kept += fs[1].hp / fs[1].max_hp
+		for k in ["high" if style.high else "low", "big" if Game.big else "small"]:
+			by[k] = by.get(k, [0, 0, 0])
+			by[k][who] += 1
+		var score: float = (1.0 - fs[1].hp / fs[1].max_hp) - (1.0 - fs[0].hp / fs[0].max_hp) * 0.5
+		good.append([score, style, gear])
+		good.sort_custom(func(x, y): return x[0] > y[0])
+		if who == 1:
+			var text := []
+			for k in style:
+				text.append("%s %.1f" % [k, float(style[k])])
+			print("  lost  %d %s | %s | me %s | %.0f s, %.0f%% left | %s" % [first + i, "high" if style.high else "low", Gear.weapon_name(gear), Gear.weapon_name(mine), t, 100.0 * fs[0].hp / fs[0].max_hp, ", ".join(text)])
+		elif who == 2:
+			print("  draw  %d %s" % [first + i, "high" if style.high else "low"])
+		Game.leave()
+		await _steps(2)
+	_note("SPAR level %d from %d: computer %d person %d nobody %d | %.0f s | keeps %.0f%% | %s | hurt %s" % [level, first, won[0], won[1], won[2], long, 100.0 * kept / maxi(1, won[0]), by, hurt])
+
+
+## A fight against a computer fighter is written down, one against a boss is not.
+func _record() -> void:
+	Recorder.folder = "user://test_fights"
+	for n in DirAccess.get_files_at(Recorder.folder):
+		DirAccess.remove_absolute(Recorder.folder + "/" + n)
+	Game.start_local()
+	Game._req_add("pad9", PERSON.TANK)
+	Game.add_bot_of(3)
+	Game.begin()
+	for s in Game.slots.duplicate():
+		if not s.bot:
+			Game._req_loadout(s.id, s.loadout, true)
+	var m: Match = Game.match_node
+	for v in m.views:
+		v.dev = ""
+		v.set_physics_process(false)
+	var fs: Array = m.fighters.values()
+	var p = PERSON.new(fs[0], "rush")
+	var t := 0.0
+	while is_instance_valid(m) and not m.over and t < 90.0:
+		await get_tree().physics_frame
+		t += 1.0 / 60.0
+		if m.clock > Match.COUNTDOWN and not m.over:
+			p.update(1.0 / 60.0, fs[1])
+	_check(m.over, "the fight ended")
+	Game.leave()
+	await _steps(5)
+	var files := DirAccess.get_files_at(Recorder.folder)
+	_check(files.size() == 1, "one fight was written down (%d)" % files.size())
+	if files:
+		var text := FileAccess.get_file_as_string(Recorder.folder + "/" + files[0])
+		var lines := text.strip_edges().split("\n")
+		var head: Dictionary = JSON.parse_string(lines[0])
+		var last: Array = JSON.parse_string(lines[-1])
+		_check(head.who.size() == 2 and head.who[1].level == 3 and not "name" in head.who[0], "with both fighters, and no names")
+		_check(minf(last[1][11], last[2][11]) <= 0.0, "up to the last blow")
+		_check(last.size() == 3 and absf(lines.size() * Recorder.STEP - last[0]) < 1.0, "20 times a second: %d lines, %.0f s, %d kB" % [lines.size(), last[0], text.length() / 1024])
+	Game.start_local()
+	Game._req_add("pad9", PERSON.TANK)
+	Game.boss_fight = true
+	Game.begin()
+	for x in Game.slots.duplicate():
+		if not x.bot:
+			Game._req_loadout(x.id, x.loadout, true)
+	await _steps(3)
+	_check(Game.match_node != null and Game.match_node.record == null, "boss fights are not written down")
+	Game.boss_fight = false
+	Game.leave()
+
+
+## Somewhere to stand, up high or on the ground.
+func _surface(m: Match, r: RandomNumberGenerator, high: bool) -> Vector3:
+	var space := m.fighters.values()[0].get_world_3d().direct_space_state as PhysicsDirectSpaceState3D
+	for i in 300:
+		var edge: float = m.arena.half - 3.0
+		var at := Vector3(r.randf_range(-edge, edge), 9.0, r.randf_range(-edge, edge))
+		var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(at, at + Vector3.DOWN * 12.0))
+		if not hit or hit.normal.y < 0.95 or hit.collider is Prop or hit.collider is Fighter or m.arena.zone_at(hit.position, ["spikes", "fire"], 1.0):
+			continue
+		if high and hit.position.y > 1.8 and hit.position.y < 5.0 or not high and hit.position.y < 0.1:
+			var ball := PhysicsShapeQueryParameters3D.new()
+			var shape := SphereShape3D.new()
+			shape.radius = 0.5
+			ball.shape = shape
+			ball.transform.origin = hit.position + Vector3.UP * 0.9
+			if space.intersect_shape(ball, 1).is_empty():
+				return hit.position + Vector3.UP * 0.05
+	return Vector3.INF if high else Vector3(0, 0.05, 12)
+
+
 func _person() -> void:
 	var trick: String = _args.get("trick", "mix")
 	var n := int(_args.get("n", "20"))
@@ -5693,7 +5859,7 @@ func _person() -> void:
 	for i in n:
 		var k := int(_args.get("gear", str(i % Gear.PRESETS.size())))
 		var gear: Dictionary = Gear.PRESETS[k] if _args.has("cheap") else Gear.MASTERS[k % Gear.MASTERS.size()]
-		var fs := await _start(PERSON.GEAR, gear)
+		var fs := await _start(PERSON.TANK if trick == "hunt" or _args.has("tank") else PERSON.GEAR, gear)
 		var m: Match = Game.match_node
 		for v in m.views:
 			v.dev = ""
@@ -5708,6 +5874,9 @@ func _person() -> void:
 		if trick in ["high", "drop"]:
 			_put(fs[0], m.arena.decks[i % m.arena.decks.size()].node.global_position + Vector3.UP * 0.4, 0)
 			_put(fs[1], Vector3(0, 0.05, 0), 0)
+		if trick == "hunt":
+			_put(fs[0], Vector3([-2.1, 2.1][i % 2], 3.75, -2.5 if i % 4 < 2 else 2.5), 0)
+			_put(fs[1], Vector3(-9 + i % 4 * 6, 0.05, 11 if i % 2 else -11), 0)
 		var t := 0.0
 		var hp := [fs[0].hp, fs[1].hp]
 		var was := ["idle", "idle"]
