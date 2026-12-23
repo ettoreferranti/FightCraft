@@ -13,6 +13,12 @@ const TOPPLE := 0.45 # seconds a lantern takes to fall over
 const MELTED := 1.5 # around a fire there is no ice
 const BULBS := [Color("ff3b30"), Color("ffd02e"), Color("35d65a"), Color("3fa2ff"), Color("ff6ad5")]
 
+const THICKETS := [Vector2(2.6, 1.6), Vector2(1.7, 1.6)] # the small one where there is less room
+# picture layers: 1 for everything, 2 to 9 for hidden fighters, 10 to 13 for bushes a player looks out of
+const HIDDEN := 1 << 1
+const PARTED := 1 << 9
+const GHOST := 1 << 13
+
 var look := "snow"
 var seed_no := 0
 var big := false # room for eight
@@ -23,6 +29,7 @@ var blocks: Array = [] # {node, hp, min, above, col}
 var props: Array[Prop] = []
 var decks: Array = [] # platforms held up by poles: {node, size, down}
 var zones: Array = [] # ground that does something: {kind, frame, half, round, ...}
+var covers: Array = [] # bushes to hide in: {zone, solid, ghost}
 var trees: Array[Node3D] = []
 var lanterns: Array = [] # {node, down}
 var _stains: Array = []
@@ -180,6 +187,10 @@ func _generate() -> void:
 		for d in [[_fire, FIRE], [_powder, Vector2(0.5, 0.5)], [_fire, FIRE]]:
 			if not _scatter(d[0], d[1], 1.0):
 				_scatter(d[0], d[1], 0.4)
+	for i in (3 if big else 1):
+		for t in [[0, 0.8], [0, 0.2], [1, 0.5], [1, 0.1], [1, 0.0]]:
+			if _scatter(_thicket.bind(THICKETS[t[0]]), THICKETS[t[0]], t[1]):
+				break
 	if look in FROZEN:
 		_freeze()
 
@@ -629,6 +640,7 @@ func _barrel() -> void:
 func _environment() -> void:
 	var l: Array = Looks.LIGHT[look]
 	var sun := DirectionalLight3D.new()
+	sun.shadow_caster_mask = 0xFFFFF & ~(HIDDEN * 0xFF) # no shadow gives a hidden fighter away
 	sun.rotation_degrees = Vector3(l[2], 35, 0)
 	sun.light_color = Color(l[0])
 	sun.light_energy = l[1]
@@ -884,8 +896,55 @@ func _wall_detail(b: Node3D, size: Vector3, kind: String, along_z: bool) -> void
 
 
 func _bush(pos: Vector3) -> void:
-	for o in [Vector3(0, 0.7, 0), Vector3(0.8, 0.6, 0.3), Vector3(-0.7, 0.6, -0.4), Vector3(0.2, 0.6, -0.9), Vector3(-0.3, 0.65, 0.8), Vector3(0.1, 1.3, 0.1)]:
-		Gear.add(self, Gear.ball(0.85), _frame * (pos + o), _material("bush"))
+	var at := _frame
+	_frame = _frame.translated_local(pos)
+	_foliage([Vector3(0, 0.7, 0), Vector3(0.8, 0.6, 0.3), Vector3(-0.7, 0.6, -0.4), Vector3(0.2, 0.6, -0.9), Vector3(-0.3, 0.65, 0.8), Vector3(0.1, 1.3, 0.1)], 0.85)
+	_zone("bush", Vector2(1.35, 1.35), true)
+	covers[-1].zone = zones[-1]
+	_frame = at
+
+
+## Tall and wide enough to creep around in.
+func _thicket(size: Vector2) -> void:
+	var balls := []
+	var wide := 5 if size.x > 2.0 else 3
+	for x in wide:
+		for z in 3:
+			var odd := (x * 7 + z * 5) % 4 * 0.12
+			balls.append(Vector3((x - (wide - 1) * 0.5) * 0.95, 0.65 + odd, (z - 1) * 0.95 + (0.2 if x % 2 else -0.1)))
+	for x in wide - 1:
+		balls.append(Vector3((x - (wide - 2) * 0.5) * 1.05, 1.55 + (x * 3 % 4) * 0.12, 0.3 if x % 2 else -0.3))
+	_foliage(balls, 0.9)
+	_zone("bush", size - Vector2(0.15, 0.15))
+	covers[-1].zone = zones[-1]
+
+
+## Leaves twice: solid, and see-through for whoever is inside (see Match._part_bushes).
+func _foliage(balls: Array, size: float) -> void:
+	var c := {"solid": [], "ghost": []}
+	if not _mats.has("ghost"):
+		var m: StandardMaterial3D = _material("bush").duplicate()
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.albedo_color.a = 0.13
+		_mats.ghost = m
+	for b in balls:
+		c.solid.append(Gear.add(self, Gear.ball(size), _frame * b, _material("bush")))
+		var g := Gear.add(self, Gear.ball(size), _frame * b, _mats.ghost)
+		g.layers = GHOST
+		g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		g.visible = false
+		c.ghost.append(g)
+	covers.append(c)
+
+
+## The bush somebody stands in: its number, or -1.
+func cover_at(at: Vector3) -> int:
+	var z := zone_at(at, ["bush"])
+	if z:
+		for i in covers.size():
+			if is_same(covers[i].zone, z):
+				return i
+	return -1
 
 
 func _prop(pos: Vector3, barrel: bool) -> void:

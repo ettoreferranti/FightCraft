@@ -22,6 +22,8 @@ extends Node
 ##   dangers        parrying, spikes, fire, powder barrels, ice and lightning
 ##   quake [dir=]   earthquakes in the Japanese garden (pictures need a window)
 ##   skate [dir=]   the legs on ice (pictures need a window)
+##   hide [dir=]    hiding in bushes and surprise attacks (pictures need a window)
+##   seek [level=]  how long computer fighters look for somebody hidden
 ##   names [dir=]   typing a name in the lobby, and names over the fighters (pictures need a window)
 ##   boss [dir=]    the giant Santa (pictures need a window)
 ##   bosshost, bossjoin   the same fight over the network, one each in two games on this computer
@@ -1882,6 +1884,148 @@ func _road() -> void:
 	print("  note  workbench needs %.0f" % get_tree().root.find_children("*", "CraftPanel", true, false)[0].get_combined_minimum_size().y)
 
 
+func _hide() -> void:
+	Game.start_local()
+	for d in ["kbm", "keys", "pad7"]:
+		Game._req_add(d, Gear.PRESETS[3].merged({"look": {"hat": 6}})) # a long lance sticks out of any bush
+	Game.set_teams(true)
+	while Game.slots[1].team != 0:
+		Game.next_team(Game.slots[1].id)
+	while Game.slots[2].team != 1:
+		Game.next_team(Game.slots[2].id)
+	Game.begin()
+	for s in Game.my_slots():
+		Game._req_loadout(s.id, s.loadout, true)
+	await _steps(3)
+	var m: Match = Game.match_node
+	m.clock = 10.0
+	for v in m.views:
+		v.dev = ""
+		v._intro = 0.0
+	var fs: Array = m.fighters.values()
+	var me: Fighter = fs[0]
+	var mate: Fighter = fs[1]
+	var foe: Fighter = fs[2]
+	var cam := func(f: Fighter) -> Camera3D: return m.views.filter(func(v): return v.fighter == f)[0]._cam
+	var sees := func(who: Fighter, whom: Fighter) -> bool: # is any piece of them on this camera's layers?
+		return whom.rig.find_children("*", "VisualInstance3D", true, false).any(func(n): return n.layers & cam.call(who).cull_mask)
+	var bush: Vector3 = m.arena.covers[2].zone.frame.origin
+	var out := Vector3(0, 0, 1) # open ground that way
+	var turn := 0.0
+	_put(me, bush + Vector3.UP * 0.05, turn + 180)
+	_put(foe, bush + out * 6.0 + Vector3.UP * 0.05, turn)
+	_put(mate, bush + out * 7.0 + out.cross(Vector3.UP) * 2.0 + Vector3.UP * 0.05, turn)
+	await _steps(10)
+	_check(not me.concealed and sees.call(foe, me), "not hidden at once")
+	await _steps(70)
+	_check(me.concealed and me.poised and not sees.call(foe, me), "standing still in a bush: the enemy's camera sees no piece of you")
+	_check(sees.call(mate, me) and sees.call(me, me), "your teammate and you still do")
+	var c: Dictionary = m.arena.covers[2]
+	_check(c.solid.all(func(n): return n.layers & cam.call(foe).cull_mask and not n.layers & cam.call(me).cull_mask) and c.ghost.all(func(n): return n.visible and n.layers & cam.call(me).cull_mask and not n.layers & cam.call(foe).cull_mask), "the bush is see-through for you alone")
+	var foe_view: PlayerView = m.views.filter(func(v): return v.fighter == foe)[0]
+	_check(foe_view._nearest(25.0) != me and foe._closest(foe.forward(), 60.0, 9.0) != me, "no locking on, no blow finds you from afar")
+	var bot := Bot.new(foe)
+	_check(not bot._notices(me), "computer fighters do not notice you either")
+	if _args.has("dir"):
+		await _wait(0.8)
+		_check(foe_view._tags.get(me.id, 0.0) == 0.0, "no name over the bush")
+		await _shot("hide")
+	_put(foe, bush + out * 1.4 + Vector3.UP * 0.05, turn)
+	await _steps(2)
+	_check(bot._notices(me), "unless they stand right in front of you")
+	# out and at them
+	var got := []
+	for hidden in [false, true, true]:
+		var late: bool = got.size() == 2
+		_put(foe, bush + out * 3.4 + Vector3.UP * 0.05, turn)
+		foe.hp = 100.0
+		foe._since_hit = 9.0
+		foe._breather = 0.0
+		me._since_hit = 9.0
+		me._hidden_t = 0.0
+		me._surprise = 0.0
+		me.concealed = false
+		_put(me, bush + (Vector3.ZERO if hidden else out * 1.6) + Vector3.UP * 0.05, turn + 180)
+		await _steps(80 if hidden else 5)
+		if hidden:
+			_put(me, bush + out * 1.6 + Vector3.UP * 0.05, turn + 180)
+		if late:
+			await _steps(100)
+		_press(me, Dev.LIGHT)
+		await _steps(3)
+		_check(not me.concealed, "attacking shows you")
+		var reeled := 0
+		for i in 60:
+			await _steps(1)
+			reeled += int(foe.state == Fighter.STUN)
+		got.append([100.0 - foe.hp, reeled])
+	_check(got[1][0] > got[0][0] * 1.7 and got[1][1] > got[0][1] + 15, "a surprise attack: %.0f instead of %.0f, reeling for %d steps instead of %d" % [got[1][0], got[0][0], got[1][1], got[0][1]])
+	_check(absf(got[2][0] - got[0][0]) < 0.1, "too late, an ordinary blow (%.0f)" % got[2][0])
+	_put(me, bush + Vector3.UP * 0.05, 0)
+	me._since_hit = 9.0
+	await _steps(60)
+	var hid := me.concealed
+	me.burning = 1.0
+	await _steps(2)
+	_check(hid and not me.concealed, "flames give you away")
+	Game.leave()
+	await _steps(3)
+	# every generated arena has room for thickets
+	var with := 0
+	for number in range(1, 21):
+		var a := Arena.new()
+		a.seed_no = number
+		a.big = number % 3 == 0
+		a.look = Looks.ALL[number % Looks.ALL.size()]
+		add_child(a)
+		with += int(a.covers.any(func(x): return not x.zone.round))
+		a.free()
+	_check(with >= 17, "%d of 20 arenas have a thicket" % with)
+	if _args.has("dir"):
+		Game.fixed_seed = 7
+		var two := await _start(Gear.PRESETS[3], Gear.PRESETS[0])
+		m = Game.match_node
+		for v in m.views:
+			v.dev = ""
+			v._intro = 0.0
+		var thick: Dictionary = m.arena.covers[-1].zone
+		var at: Vector3 = thick.frame.origin
+		print("  note  thicket ", thick.half, " at ", at)
+		out = (Vector3.ZERO - at).slide(Vector3.UP).normalized()
+		turn = rad_to_deg(atan2(out.x, out.z))
+		_put(two[0], at + Vector3.UP * 0.05, turn + 180)
+		_put(two[1], at + out * 6.0 + Vector3.UP * 0.05, turn)
+		await _wait(2.0)
+		var v: PlayerView = m.views[1] # the enemy's camera, from above on the open side
+		v.set_process(false)
+		v._cam.look_at_from_position(at + Vector3(-7, 4.5, 6), at + Vector3.UP * 0.8)
+		await _wait(0.2)
+		await _shot("hide_thicket")
+
+
+## How long do computer fighters look for somebody who hid without being seen?
+func _seek() -> void:
+	var found := []
+	for i in 12:
+		var fs := await _round(Gear.PRESETS[0], Gear.PRESETS[0], "sun")
+		var m: Match = Game.match_node
+		var c: Dictionary = m.arena.covers[i % m.arena.covers.size()]
+		_put(fs[0], c.zone.frame.origin + Vector3.UP * 0.05, 0)
+		var far: Vector3 = m.arena.spawns[0] if m.arena.spawns[0].distance_to(fs[0].global_position) > 15.0 else m.arena.spawns[1]
+		_put(fs[1], far, 0)
+		await _steps(60)
+		var b := Bot.new(fs[1])
+		b.level = int(_args.get("level", "3"))
+		m.bots.append(b)
+		var t := 0.0
+		while fs[0].concealed and t < 40.0:
+			await _steps(1)
+			t += 1.0 / 60.0
+		found.append(roundi(t))
+	print("  note  found after (seconds, 40 = never): ", found)
+	_check(found.any(func(t): return t < 40) and found.any(func(t): return t > 6), "they search, but do not know where you are")
+
+
 func _name_field(at: int) -> LineEdit:
 	return get_parent()._players.get_child(at).find_children("*", "LineEdit", true, false)[0]
 
@@ -2489,7 +2633,7 @@ func _dangers() -> void:
 			add_child(a)
 			var n := {"spikes": 0, "fire": 0, "ice": 0, "water": 0}
 			for z in a.zones:
-				n[z.kind] += 1
+				n[z.kind] = n.get(z.kind, 0) + 1
 			all += n.spikes + n.fire
 			n.powder = a.props.filter(func(p): return p.powder).size()
 			var safe: bool = a.spawns.all(func(p): return not a.zone_at(p, ["spikes", "fire"], 0.8))
@@ -3185,7 +3329,7 @@ func _hazards() -> void:
 		var cam := Camera3D.new()
 		m.views[0]._view.add_child(cam)
 		cam.make_current()
-		var spikes: Vector3 = m.arena.zones[0].frame.origin
+		var spikes: Vector3 = m.arena.zones.filter(func(z): return z.kind == "spikes")[0].frame.origin
 		var fire := Vector3(7.6, 0, -1.2)
 		var look := Vector3(-16, 1, 1)
 		_put(fs[0], Vector3(-16, 0.05, 1.8), 0)

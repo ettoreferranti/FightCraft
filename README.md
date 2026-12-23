@@ -196,7 +196,10 @@ Hard and legendary ones see your blows coming, strike back when you miss, turn a
   heals 50. Anyone can grab it by walking over it, so with three or more players, hurry.
 - Dead, with others still fighting? You watch one of them; the attack button shows the next.
 - The more health somebody has lost, the bloodier they look.
-- Bushes hide you. Ladders and ledges up to about 2.5 m can be climbed. Jumping costs a
+- **Hide in a bush:** sneak or stand still inside it and enemies see nothing of you, not even your name. Teammates still
+  do, and you can see out. The first blow within 1.5 seconds after coming out is a **surprise attack**: 1.8 times the damage, and it
+  staggers. You are seen when you run, attack, burn or have just been hit, and somebody who bumps into the bush can find you.
+- Ladders and ledges up to about 2.5 m can be climbed. Jumping costs a
   little stamina, pulling yourself up a ledge a bit more, ladders nothing. The outer walls cannot
   be climbed.
 
@@ -228,6 +231,7 @@ Hard and legendary ones see your blows coming, strike back when you miss, turn a
 - [x] Weather that matters: ice, lightning, earthquakes
 - [x] Silly twists: moon, big heads, hammer time, glass, bouncy
 - [x] Boss fight: everybody against a giant Santa, helping each other up
+- [x] Hiding in bushes, surprise attacks
 - [x] Names of your own, floating over the fighters
 - [x] Controllers (tried on the Mac), striking where you push the stick
 - [x] iPad version with keyboard

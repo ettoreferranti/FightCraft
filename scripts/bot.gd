@@ -43,6 +43,7 @@ var _stuck := 0.0
 var _detour := 0.0
 var _detour_side := 1.0
 var _known := {} # fighter id -> where it was last noticed
+var _lost := {} # fighter id -> hid from it
 var _running := false
 var _switch_wait := 0.0
 var target: Fighter = null # who it is after
@@ -69,6 +70,11 @@ func update(dt: float, fighters: Array) -> void:
 		if not _f.is_friend(f) and f.state != Fighter.DEAD:
 			if not _known.has(f.id) or _notices(f):
 				_known[f.id] = f.global_position
+				_lost.erase(f.id)
+			elif f.concealed and not _lost.has(f.id): # knows the bush only after seeing them go in from nearby
+				_lost[f.id] = true
+				if _f.global_position.distance_to(f.global_position) > 8.0 or not _sees(f):
+					_known[f.id] = f.global_position + Vector3(randf_range(-6, 6), 0, randf_range(-6, 6))
 			var cost := _cost(f)
 			if cost < least:
 				foe = f
@@ -80,7 +86,7 @@ func update(dt: float, fighters: Array) -> void:
 	var aware := _notices(foe)
 	var to: Vector3 = _known[foe.id] - _f.global_position
 	var flat := maxf(0.0, Vector2(to.x, to.z).length() - foe.girth)
-	if not aware and flat < 2.5: # gone: look somewhere else
+	if not aware and flat < 1.2: # gone: look somewhere else
 		_known[foe.id] = Vector3(randf_range(-1, 1), 0.0, randf_range(-1, 1)) * (_f.arena.half - 5.0)
 	var yaw := atan2(-to.x, -to.z)
 	# side weapon from afar, main weapon up close
@@ -92,6 +98,8 @@ func update(dt: float, fighters: Array) -> void:
 			_switch_wait = 1.0
 	var ranged: bool = _f.st.ranged > 0.0
 	var want: float = 9.0 if ranged else _f.st.reach * 0.85
+	if not aware: # go and look
+		want = 0.8
 	var move := Vector2(0, -1) if flat > want else Vector2(_strafe * 0.6, 0.15)
 	if ranged and flat < 5.0:
 		move = Vector2(_strafe * 0.5, 1)
@@ -330,6 +338,8 @@ func _find_opening(foe: Fighter, near: bool, skill: Dictionary) -> void:
 func _notices(f: Fighter) -> bool:
 	if Game.look == "fog" and _f.global_position.distance_to(f.global_position) > 14.0:
 		return false
+	if f.concealed:
+		return _f.global_position.distance_to(f.global_position) < 1.6
 	if not f.sneaking:
 		return true
 	var to := f.global_position - _f.global_position

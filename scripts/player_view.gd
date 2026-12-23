@@ -61,6 +61,15 @@ func setup(m: Match, f: Fighter, device: String) -> void:
 	m.views.append(self)
 
 
+## What this camera leaves out: hidden enemies, and the bush you are in (you see its ghost).
+func look_from(in_bush: bool, bush: int) -> void:
+	var out := bush if in_bush else Arena.GHOST
+	for f: Fighter in game_match.fighters.values():
+		if f.concealed and not f.is_friend(subject):
+			out |= f.hidden_layer()
+	_cam.cull_mask = 0xFFFFF & ~out
+
+
 func _ready() -> void:
 	_cam.make_current()
 
@@ -94,7 +103,7 @@ func _nearest(limit: float) -> Fighter:
 	var best: Fighter = null
 	for f: Fighter in game_match.fighters.values():
 		var d := f.global_position.distance_to(fighter.global_position)
-		if f.sneaking and d > 7.0 or Game.look == "fog" and d > 14.0:
+		if f.concealed or f.sneaking and d > 7.0 or Game.look == "fog" and d > 14.0:
 			continue
 		if not fighter.is_friend(f) and f.state != Fighter.DEAD and d < limit and _sees(f):
 			best = f
@@ -135,7 +144,7 @@ func _physics_process(dt: float) -> void:
 		yaw -= move.x * dt * 2.0
 	if _lock:
 		var to := _lock.global_position - fighter.global_position
-		var lost := not _sees(_lock) or (_lock.sneaking and to.length() > 9.0)
+		var lost := not _sees(_lock) or _lock.concealed or (_lock.sneaking and to.length() > 9.0)
 		_lock_lost = _lock_lost + dt if lost else 0.0
 		if _lock.state == Fighter.DEAD or _lock_lost > 1.2 or to.length() > 28.0:
 			_lock = null
@@ -278,7 +287,7 @@ func _draw_names(s: Vector2) -> void:
 		var on := f.state != Fighter.DEAD and not _cam.is_position_behind(over)
 		var friend := f.is_friend(subject)
 		if on and not friend:
-			var hidden := f.sneaking and f.global_position.distance_to(subject.global_position) > 7.0 or Game.look == "fog" and far > 16.0
+			var hidden := f.concealed or f.sneaking and f.global_position.distance_to(subject.global_position) > 7.0 or Game.look == "fog" and far > 16.0
 			on = not hidden and fighter._ray(_cam.global_position, f.center() + Vector3.UP * 0.5, Fighter.WORLD).is_empty()
 		_tags[f.id] = move_toward(_tags.get(f.id, 0.0), 1.0 if on else 0.0, get_process_delta_time() * 6.0) # no flicker
 		if _tags[f.id] <= 0.0 or _cam.is_position_behind(over):
@@ -378,6 +387,9 @@ func _draw_hud() -> void:
 		var next: String = {"kbm": "Left click", "keys": ","}.get(dev, "X")
 		_text(Vector2(s.x * 0.5, 40 + down), "Watching " + Game.slot_name(subject.info), 26, Game.color_of(subject.info).lightened(0.45))
 		_text(Vector2(s.x * 0.5, 66 + down), "%s: next player" % next, 16, Color(1, 1, 1, 0.8))
+	if subject.concealed:
+		_text(Vector2(s.x * 0.5, s.y * 0.8), "HIDDEN", int(minf(30, s.x * 0.04)), Color("9be07a"))
+		_text(Vector2(s.x * 0.5, s.y * 0.8 + 24), "Surprise attack ready!" if subject.poised else "...", 17, Color.WHITE)
 	if subject == fighter and fighter.state == Fighter.DEAD:
 		_hud.draw_rect(Rect2(Vector2.ZERO, s), Color(0.25, 0, 0, 0.25))
 	var n := ceili(Match.COUNTDOWN - game_match.clock)
