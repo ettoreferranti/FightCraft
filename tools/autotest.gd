@@ -1416,14 +1416,14 @@ func _combo() -> void:
 			_check(stuck < 0.6, "nobody stays staggered for long (%.2f s)" % stuck)
 
 
-func _pad_axis(axis: int, value: float) -> void:
+func _pad_axis(axis: int, value: float, steps := 0) -> void:
 	var e := InputEventJoypadMotion.new()
 	e.device = 7
 	e.axis = axis
 	e.axis_value = value
 	Input.parse_input_event(e)
 	Input.flush_buffered_events()
-	await _steps(3)
+	await _steps(steps if steps else 3)
 
 
 ## Playing with a controller: aim while whirling, crouch and run with one press.
@@ -1508,6 +1508,55 @@ func _padplay() -> void:
 	_press(fs[1], -1)
 	Game.leave()
 	await _steps(3)
+	fs = await _start({"handle": 1, "head": 0, "material": 2, "offhand": 0, "armor": 1, "ranged": 0, "extra": 0}, Gear.PRESETS[0])
+	m = Game.match_node
+	m.bots.clear()
+	m.clock = 10.0
+	for v in m.views:
+		v.dev = ""
+	m.views[0].dev = "pad7"
+	a = fs[0]
+	_put(a, Vector3(-16, 0.05, 8), 0)
+	_put(fs[1], Vector3(16, 0.05, -8), 0)
+	await _steps(20)
+	var full := await _pulls(a, 0.0, 1.0)
+	var half := await _pulls(a, 0.5, 1.0)
+	var light := await _pulls(a, 0.0, 0.35)
+	_check(full[0] == 12 and half[0] == 12 and light[0] == 12, "every quick pull of RT counts: %d of 12, half let go %d, light %d" % [full[0], half[0], light[0]])
+	_check(full[1] >= 4 and half[1] >= full[1] - 1 and light[1] >= full[1] - 1, "and blows follow each other: %d, half let go %d, light %d" % [full[1], half[1], light[1]])
+	await _pad_axis(JOY_AXIS_TRIGGER_LEFT, 1.0)
+	await _pad_axis(JOY_AXIS_TRIGGER_LEFT, 0.5)
+	await _steps(5)
+	_check(a.state == Fighter.BLOCK, "a tired finger on LT keeps the guard up")
+	await _pad_axis(JOY_AXIS_TRIGGER_LEFT, 0.0)
+	_press(fs[1], -1)
+	Game.leave()
+	await _steps(3)
+
+
+## Twelve pulls of RT, up and down between two depths: [presses seen, blows begun].
+func _pulls(f: Fighter, low: float, high: float) -> Array:
+	await _pad_axis(JOY_AXIS_TRIGGER_RIGHT, 0.0)
+	await _steps(60)
+	var seen := 0
+	var blows := 0
+	var was := false
+	var t := 9.0
+	for i in 12 * 16:
+		f.stamina = 100.0
+		var v := lerpf(low, high, 0.5 - 0.5 * cos(i * TAU / 16.0))
+		await _pad_axis(JOY_AXIS_TRIGGER_RIGHT, 0.0 if i == 0 else v, 1)
+		var down := bool(f.in_held & (1 << Dev.LIGHT))
+		seen += int(down and not was)
+		was = down
+		if f.state == Fighter.ATTACK:
+			blows += int(f.state_t < t)
+			t = f.state_t
+		else:
+			t = 9.0
+	await _pad_axis(JOY_AXIS_TRIGGER_RIGHT, 0.0)
+	await _steps(60)
+	return [seen, blows]
 
 
 func _pad_press(button: int) -> void:

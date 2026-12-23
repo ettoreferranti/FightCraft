@@ -77,15 +77,29 @@ static func buttons(dev: String) -> int:
 	if dev.begins_with("pad"):
 		var id := pad_id(dev)
 		return _mask([Input.is_joy_button_pressed(id, JOY_BUTTON_A),
-			Input.get_joy_axis(id, JOY_AXIS_TRIGGER_RIGHT) > 0.4, # triggers and shoulders: the thumb stays free to aim
+			_pulled(id, JOY_AXIS_TRIGGER_RIGHT, 0.3), # triggers and shoulders: the thumb stays free to aim
 			Input.is_joy_button_pressed(id, JOY_BUTTON_RIGHT_SHOULDER),
-			Input.get_joy_axis(id, JOY_AXIS_TRIGGER_LEFT) > 0.4,
+			_pulled(id, JOY_AXIS_TRIGGER_LEFT, 1.0), # the guard stays up under a tired finger
 			Input.is_joy_button_pressed(id, JOY_BUTTON_X),
 			Input.is_joy_button_pressed(id, JOY_BUTTON_Y),
 			Input.is_joy_button_pressed(id, JOY_BUTTON_LEFT_SHOULDER) or Input.is_joy_button_pressed(id, JOY_BUTTON_DPAD_UP),
 			Input.is_joy_button_pressed(id, JOY_BUTTON_B), # press once for these two, see PlayerView
 			Input.is_joy_button_pressed(id, JOY_BUTTON_LEFT_STICK)])
 	return 0
+
+
+static var _pulls := {} # trigger: [down, how far it went since]
+
+## A trigger counts early, and again after coming up just a little: fast fingers
+## never let go of it all the way. slack: how far it may come up while held.
+static func _pulled(id: int, axis: JoyAxis, slack: float) -> bool:
+	var v := Input.get_joy_axis(id, axis)
+	var p: Array = _pulls.get_or_add(id * 10 + axis, [false, 0.0])
+	p[1] = maxf(p[1], v) if p[0] else minf(p[1], v)
+	if p[0] and (v < 0.12 or v < p[1] - slack) or not p[0] and v > 0.2 and v > p[1] + 0.15:
+		p[0] = not p[0]
+		p[1] = v
+	return p[0]
 
 
 static func lock_pressed(dev: String) -> bool:
