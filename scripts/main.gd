@@ -42,7 +42,7 @@ func _ready() -> void:
 			if a.begins_with("seed="):
 				Game.choose_arena(a.trim_prefix("seed="))
 			elif a.trim_prefix("weather=") in Looks.ALL:
-				Game.choose_look(a.trim_prefix("weather="))
+				Game.fixed_look = a.trim_prefix("weather=") # only this time
 	if args.size() > 0 and not play:
 		var t: Node = load("res://tools/autotest.gd").new()
 		add_child(t)
@@ -165,7 +165,7 @@ func _weather_row(parent: Control) -> Strip:
 func _twist_row(parent: Control) -> Strip:
 	var all := Twists.all_choices()
 	var cards := all.map(func(t): return {"icon": Icons.of("twist:" + t), "name": Twists.choice_name(t)})
-	return _pick_row(parent, "Twist", cards, all.find(Game.fixed_twist), func(i): Game.fixed_twist = all[i])
+	return _pick_row(parent, "Twist", cards, all.find(Game.fixed_twist), func(i): Game.choose_twist(all[i]))
 
 
 ## In the lobby one card goes round all the choices.
@@ -176,7 +176,7 @@ func _twist_card() -> Button:
 		b.icon = Icons.of("twist:" + Game.fixed_twist)
 	b.pressed.connect(func():
 		var all := Twists.all_choices()
-		Game.fixed_twist = all[(all.find(Game.fixed_twist) + 1) % all.size()]
+		Game.choose_twist(all[(all.find(Game.fixed_twist) + 1) % all.size()])
 		Sfx.play("clink", -14.0)
 		show.call())
 	show.call()
@@ -261,6 +261,8 @@ func _fill_settings(v: VBoxContainer, back: Callable) -> void:
 		Game.set_sound(i)
 		Sfx.play("clang"))
 	_pick_row(v, "Mouse speed", names.call(Game.MOUSE.map(func(x): return x[0]), "mouse"), Game.mouse, Game.set_mouse)
+	var hearts := range(Game.HEALTH.size()).map(func(i): return {"icon": Icons.of("health%d" % i), "name": String(Game.HEALTH[i][0]).capitalize(), "note": "%d points" % Game.HEALTH[i][1]})
+	_pick_row(v, "Health", hearts, Game.health, Game.set_health)
 	_pick_row(v, "Blood", names.call(["off", "on"], "blood"), int(Game.blood), func(i): Game.set_blood(i == 1))
 	v.add_child(_centred(Ui.card("Back", "return", back, Vector2(130, 130))))
 	first.grab_focus()
@@ -495,6 +497,7 @@ func _name_edit(s: Dictionary) -> LineEdit:
 	e.text = s.get("name", "")
 	e.placeholder_text = Game.plain_name(s)
 	e.max_length = Game.NAME_LENGTH
+	e.add_theme_font_size_override("font_size", 16)
 	e.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	e.focus_mode = Control.FOCUS_CLICK
 	e.select_all_on_focus = true

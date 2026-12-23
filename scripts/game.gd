@@ -15,7 +15,7 @@ const SMALL_ARENA := 4 # how many fit into the small one
 const MAX_HERE := 4 # split-screen players on one computer
 const TEAMS := 4
 const WINS_NEEDED := 3
-const NAME_LENGTH := 12
+const NAME_LENGTH := 16
 const COLORS := [Color("c0392b"), Color("2e6fc9"), Color("2f9e54"), Color("d9a520"),
 	Color("8644b8"), Color("e0701c"), Color("27a7a7"), Color("e06aa8")] # teams wear the first four
 const COLOR_NAMES := ["Red", "Blue", "Green", "Gold", "Purple", "Orange", "Teal", "Pink"]
@@ -25,11 +25,13 @@ var settings_path := "user://settings.cfg"
 # settings of this computer only
 const SOUND := [["off", -80.0], ["quiet", -14.0], ["normal", 0.0]]
 const MOUSE := [["slow", 0.6], ["normal", 1.0], ["fast", 1.6], ["very fast", 2.4]]
+const HEALTH := [["low", 100.0], ["normal", 125.0], ["high", 160.0], ["very high", 200.0]]
+var health := 1 # of everybody at the start of a round, the host decides
 var blood := true
 var sound := 2
 var mouse := 1
 var bot_level := 1 # of the computer fighter added last, see Bot.LEVELS; each has its own in its slot
-var slots: Array = [] # {id, peer, dev, bot, loadout, ready, wins, color, team, level, glory, why, name}
+var slots: Array = [] # {id, peer, dev, bot, loadout, ready, wins, color, team, level, glory, why, name, nick}
 var teams := false # else everybody fights alone
 var boss_fight := false # or everybody together against the giant Santa
 var big := false # the big arena
@@ -86,7 +88,7 @@ func slot(id: int) -> Dictionary:
 	return {}
 
 
-## The name somebody typed in the lobby, else their colour.
+## The name somebody typed in the lobby, else their colour, or a silly one for computer fighters.
 func slot_name(s: Dictionary) -> String:
 	return s.name if s.get("name", "") else plain_name(s)
 
@@ -94,11 +96,11 @@ func slot_name(s: Dictionary) -> String:
 func plain_name(s: Dictionary) -> String:
 	if s.has("foe"):
 		return "Giant Santa" if s.foe == "santa" else "Elf"
+	if s.bot:
+		return "Santa" if costume(s) == "santa" else s.nick
 	var n: String = COLOR_NAMES[color_no(s)]
 	if teams: # Red 1, Red 2 ...
 		n += " %d" % (slots.filter(func(x): return x.team == s.team and x.id < s.id).size() + 1)
-	if s.bot:
-		return {"santa": "Santa", "elf": n + " elf"}.get(costume(s), n + " (bot)")
 	return n
 
 
@@ -392,7 +394,8 @@ func _add_slot(peer: int, dev: String, loadout: Dictionary, bot: bool, called :=
 	while slots.any(func(s): return s.color == color):
 		color += 1
 	slots.append({"id": _next_id, "peer": peer, "dev": dev, "bot": bot, "loadout": loadout,
-		"ready": bot, "wins": 0, "color": color, "team": _short_team(), "level": bot_level, "name": clean_name(called)})
+		"ready": bot, "wins": 0, "color": color, "team": _short_team(), "level": bot_level, "name": clean_name(called),
+		"nick": Bot.funny_name(bot_level, slots.map(func(s): return s.nick)) if bot else ""})
 	_next_id += 1
 	_push()
 
@@ -439,7 +442,7 @@ func may_rename(s: Dictionary) -> bool:
 	return s.peer == multiplayer.get_unique_id() # the host also names the computer fighters
 
 
-## An empty name is the colour again. People keep theirs for next time, one for each keyboard half or controller.
+## An empty name is the colour again (the silly name for computer fighters). People keep theirs for next time, one for each keyboard half or controller.
 func rename(id: int, text: String) -> void:
 	var s := slot(id)
 	text = clean_name(text)
@@ -541,6 +544,7 @@ func _check_all_ready() -> void:
 
 func choose_look(l: String) -> void:
 	fixed_look = l
+	_save_settings()
 	if phase == "lobby" and l: # so that Santa shows up in the list
 		look = l
 		_push()
@@ -578,6 +582,8 @@ func start_fight() -> void:
 		for s in slots:
 			s.crafted = s.loadout # given back after the round
 			s.loadout = Twists.hammer(s.loadout)
+	for s in slots:
+		s.hp = HEALTH[health][1]
 	if boss_fight:
 		_call_santa()
 	info = ""
@@ -701,6 +707,13 @@ func load_settings() -> void:
 	sound = clampi(int(c.get_value("sound", "level", 2)), 0, SOUND.size() - 1)
 	mouse = clampi(int(c.get_value("input", "mouse", 1)), 0, MOUSE.size() - 1)
 	bot_level = clampi(int(c.get_value("bots", "level", 1)), 0, Bot.LEVELS.size() - 1)
+	health = clampi(int(c.get_value("rules", "health", 1)), 0, HEALTH.size() - 1)
+	fixed_look = str(c.get_value("rules", "weather", ""))
+	if fixed_look not in Looks.ALL:
+		fixed_look = ""
+	fixed_twist = str(c.get_value("rules", "twist", "surprise"))
+	if fixed_twist not in Twists.all_choices():
+		fixed_twist = "surprise"
 	_twist_bag = Array(c.get_value("twists", "bag", [])).filter(func(t): return Twists.INFO.has(t))
 	_last_twist = str(c.get_value("twists", "last", ""))
 	_apply_sound()
@@ -713,6 +726,9 @@ func _save_settings() -> void:
 	c.set_value("sound", "level", sound)
 	c.set_value("input", "mouse", mouse)
 	c.set_value("bots", "level", bot_level)
+	c.set_value("rules", "health", health)
+	c.set_value("rules", "weather", fixed_look)
+	c.set_value("rules", "twist", fixed_twist)
 	c.set_value("twists", "bag", _twist_bag)
 	c.set_value("twists", "last", _last_twist)
 	c.save(settings_path)
@@ -745,6 +761,17 @@ func set_bot_level(level: int) -> void:
 	for f in (match_node.fighters.values() if match_node else []):
 		if f.info.bot:
 			f.info.level = level
+	_save_settings()
+
+
+## From the next round on.
+func set_health(amount: int) -> void:
+	health = amount
+	_save_settings()
+
+
+func choose_twist(t: String) -> void:
+	fixed_twist = t
 	_save_settings()
 
 

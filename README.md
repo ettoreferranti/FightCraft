@@ -14,7 +14,9 @@ Choose **Play here** for split screen. Each player presses their join button (or
 **Start**) begins. If you are alone, a computer fighter joins you.
 
 **Names:** click the name under your fighter in the lobby and type your own (Enter finishes). It is remembered for
-each keyboard or controller, and the host can also name the computer fighters. In the fight, names float over the
+each keyboard or controller, and the host can also rename the computer fighters. They bring
+silly names of their own, which tell how strong they are: *Little Noodle* is easy, *Sir Burpsalot* normal,
+*Baron von Stink* hard and *Waffle of Doom* legendary. In the fight, names float over the
 others in the colour of their team. Enemies who sneak or hide behind a wall do not show theirs.
 
 **Teams:** choose *Each alone* or *Teams* next to Start. People start on the same side and computer
@@ -139,9 +141,12 @@ for becoming champion. It never goes down, and unlocks 56 weapons, hats, skins, 
 the road (see "Road to Glory" in the menu). Locked things can be tried on at the workbench, but not
 taken into a fight. In the menu, grey mannequins show each reward; a padlock means still locked. Each computer has its own glory, shared by everybody who plays on it.
 
+**Health:** *Settings* has four amounts (normal is 125 points). The host's choice counts for everybody, from the next
+round on. All settings are remembered, also the weather and twist chosen in the lobby.
+
 **Computer fighters** can be easy, normal, hard or legendary: in the lobby, press one of the four pictures to add it
 (press a fighter's picture to remove them). The pause menu changes them all at once.
-Hard and legendary ones see your blows coming, and are worth 1.5 and 2 times the glory (easy: 0.7).
+Hard and legendary ones see your blows coming, strike back when you miss, turn arrows back at you, and are worth 1.5 and 2 times the glory (easy: 0.7).
 
 ## Good to know
 

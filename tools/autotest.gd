@@ -53,6 +53,7 @@ func _ready() -> void:
 	DirAccess.remove_absolute(Glory.path)
 	Glory.total = 0 if OS.get_cmdline_user_args()[0] in ["glory", "road"] else 99999 # other checks have everything unlocked
 	Game.bot_level = 1
+	Game.health = 1 if OS.get_cmdline_user_args()[0] in ["raid", "levels", "bots"] else 0 # the others count on 100
 	Game.blood = true
 	var a := OS.get_cmdline_user_args()
 	for x in a:
@@ -967,7 +968,7 @@ func _weather() -> void:
 			Game.add_bot()
 		Game.begin()
 		Game._req_loadout(Game.slots[0].id, Gear.PRESETS[0], true)
-		_check(Game.look == look and Game.slot_name(Game.slots[1]) == ("Santa" if look == "christmas" else "Blue (bot)"), "%s: you fight %s" % [look, Game.slot_name(Game.slots[1])])
+		_check(Game.look == look and Game.slot_name(Game.slots[1]) == ("Santa" if look == "christmas" else Game.slots[1].nick), "%s: you fight %s" % [look, Game.slot_name(Game.slots[1])])
 		var m: Match = Game.match_node
 		m.clock = 10.0
 		m.bots.clear()
@@ -1809,8 +1810,19 @@ func _glory() -> void:
 
 ## Every level against the next one, with the same gear.
 func _levels() -> void:
-	var n := int(_args.get("n", "24"))
-	for low in 3:
+	Game.start_local()
+	Game._req_add("test1", Gear.PRESETS[0])
+	for l in Bot.LEVELS.size():
+		Game.add_bot_of(l)
+	Game.start_fight()
+	var all: Array = Game.match_node.fighters.values()
+	_check(all.all(func(f): return f.hp == all[0].hp and f.stamina == 100.0) and Bot.LEVELS.all(func(l): return l.damage <= 1.0)
+		and Gear.PRESETS.all(func(g): return Gear.cost(g) <= Gear.BUDGET), "nobody cheats: same health and stamina, no stronger blows, gear anybody can afford")
+	Game.leave()
+	Game.bot_level = 1
+	await _steps(3)
+	var n := int(_args.get("n", "40"))
+	for low in ([int(_args.low)] if _args.has("low") else range(3)):
 		var won := [0, 0]
 		for i in n:
 			var gear: Dictionary = Gear.PRESETS[i / 2 % Gear.PRESETS.size()]
@@ -1875,6 +1887,23 @@ func _name_field(at: int) -> LineEdit:
 
 
 func _names() -> void:
+	for l in Bot.LEVELS.size():
+		var got := []
+		for i in Bot.NAMES[l][1].size():
+			got.append(Bot.funny_name(l, got))
+		var once := {}
+		for n in got:
+			once[n] = true
+		_check(once.size() == got.size() and got.all(func(n): return Game.clean_name(n) == n), "%s: %d different names that fit: %s" % [Bot.LEVELS[l].name, got.size(), ", ".join(got)])
+	if _args.has("dir"):
+		Game.start_local()
+		Game.add_player("kbm")
+		for l in [0, 0, 1, 1, 2, 2, 3]:
+			Game.add_bot_of(l)
+		await _wait(2.0)
+		await _shot("names_bots")
+		Game.leave()
+		Game.bot_level = 1
 	Game.start_local()
 	Game.add_player("kbm")
 	Game.add_player("keys")
@@ -1890,14 +1919,14 @@ func _names() -> void:
 	await _steps(2)
 	var again := _name_field(0)
 	_check(again != edit and again.has_focus() and again.text == "Dav" and again.caret_column == 3 and Game.slots[0].name == "", "typing goes on when the lobby changes")
-	again.text = "Davide the Great"
+	again.text = "Davide the Greatest"
 	again.text_submitted.emit(again.text)
 	await _steps(2)
-	_check(Game.slot_name(Game.slots[0]) == "Davide the G" and _name_field(0).text == "Davide the G", "Enter keeps it, not too long: " + Game.slot_name(Game.slots[0]))
+	_check(Game.slot_name(Game.slots[0]) == "Davide the Great" and _name_field(0).text == "Davide the Great", "Enter keeps it, not too long: " + Game.slot_name(Game.slots[0]))
 	Game.rename(Game.slots[0].id, "Davide")
 	Game.rename(Game.slots[1].id, "Ettore")
 	Game.rename(Game.slots[2].id, "Grandpa")
-	_check(Game.slot_name(Game.slots[2]) == "Grandpa" and "(bot)" in Game.slot_name(Game.slots[3]), "computer fighters can have one too")
+	_check(Game.slot_name(Game.slots[2]) == "Grandpa" and Game.slot_name(Game.slots[3]) == Game.slots[3].nick, "computer fighters can be renamed")
 	Game.remove_player("keys")
 	Game.add_player("keys")
 	_check(Game.slot_name(Game.slots[3]) == "Ettore", "remembered for this keyboard")
@@ -1979,7 +2008,7 @@ func _teams() -> void:
 	Game.remove_slot(Game.slots[5].id)
 	Game.remove_slot(Game.slots[4].id)
 	Game.set_big(false)
-	_check(Game.slot_name(Game.slots[1]) == "Red 2" and Game.slot_name(Game.slots[2]) == "Blue 1 (bot)", "named after their team")
+	_check(Game.slot_name(Game.slots[1]) == "Red 2" and Game.slot_name(Game.slots[2]) == Game.slots[2].nick, "named after their team, computer fighters have silly names")
 	for s in Game.slots.duplicate():
 		while Game.slot(s.id).team != 0:
 			Game.next_team(s.id)
@@ -2478,6 +2507,19 @@ func _twists() -> void:
 	Game._twist_bag = []
 	Game.load_settings()
 	_check(Game._twist_bag == ["moon"] and Game._last_twist == "bouncy", "and that is remembered after closing the game")
+	Game.choose_look("rain")
+	Game.choose_twist("moon")
+	Game.set_health(3)
+	Game.fixed_look = ""
+	Game.fixed_twist = "never"
+	Game.health = 0
+	Game.load_settings()
+	_check(Game.fixed_look == "rain" and Game.fixed_twist == "moon" and Game.health == 3, "weather, twist and health are remembered too")
+	Game.choose_look("sun")
+	Game.choose_twist("never")
+	var strong := await _round(sword, sword)
+	_check(strong[0].hp == 200.0 and strong[0].max_hp == 200.0, "very high health: 200 points")
+	Game.set_health(0)
 	_check(Twists.pick("never", "") == "" and Twists.pick("always", "moon") not in ["", "moon"] and Twists.pick("glass", "glass") == "glass", "never, always, and a chosen one")
 	# whole matches, one round after the other
 	for choice in ["always", "surprise"]:
@@ -3234,6 +3276,9 @@ func _padmenu() -> void:
 	await _pad_press(JOY_BUTTON_DPAD_DOWN)
 	await _pad_press(JOY_BUTTON_DPAD_RIGHT)
 	_check(Game.mouse == 2, "Settings: down to the mouse speed, right makes it faster")
+	await _pad_press(JOY_BUTTON_DPAD_DOWN)
+	await _pad_press(JOY_BUTTON_DPAD_RIGHT)
+	_check(Game.health == 1, "below it the health")
 	await _pad_press(JOY_BUTTON_DPAD_DOWN)
 	await _pad_press(JOY_BUTTON_DPAD_DOWN)
 	_check(focus.call() == "Back", "down again twice is Back")
