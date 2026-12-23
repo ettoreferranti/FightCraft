@@ -1886,7 +1886,43 @@ func _name_field(at: int) -> LineEdit:
 	return get_parent()._players.get_child(at).find_children("*", "LineEdit", true, false)[0]
 
 
+## Does the page need more room than the screen has?
+func _fits(what: String) -> void:
+	await _steps(3)
+	var page: Control = get_parent()._screen.get_child(0)
+	var need := page.get_combined_minimum_size()
+	var room := page.get_viewport_rect().size
+	_check(need.x <= room.x and need.y <= room.y and page.size.x <= room.x + 1.0, "%s fits the screen (needs %s of %s)" % [what, need, room])
+
+
+func _long_names() -> void:
+	for people in [1, 4]:
+		for won in [0, 2]:
+			Game.start_local()
+			for i in people:
+				Game._req_add(["kbm", "keys", "pad0", "pad1"][i], Gear.PRESETS[i], "WWWWMMMMWWWWMMMM")
+			while Game.slots.size() < 8:
+				Game.add_bot_of(3)
+			for s in Game.slots:
+				s.wins = won
+			await _fits("the lobby with 8, %d of them people," % people)
+			Game.begin()
+			Game.info = "WWWWMMMMWWWWMMMM IS THE CHAMPION!  New match:"
+			get_parent()._shown = ""
+			Game.changed.emit()
+			for p in get_tree().root.find_children("*", "CraftPanel", true, false):
+				p.loadout.head = 8 # the longest description
+				p._row = 1
+				p._refresh()
+			await _fits("the workbench with 8, %d of them people," % people)
+			if _args.has("dir") and won:
+				await _wait(1.5)
+				await _shot("craft_long_%d" % people)
+			Game.leave()
+
+
 func _names() -> void:
+	await _long_names()
 	for l in Bot.LEVELS.size():
 		var got := []
 		for i in Bot.NAMES[l][1].size():

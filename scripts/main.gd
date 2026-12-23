@@ -72,7 +72,8 @@ func _on_changed() -> void:
 					parts.append("%s: %d win%s (%d of %d ready)" % [Game.side_name(team[0]), team[0].wins, "" if team[0].wins == 1 else "s", team.filter(func(s): return s.ready).size(), team.size()])
 		for s in ([] if Game.teams else Game.slots):
 			parts.append("%s: %d win%s%s" % [Game.slot_name(s), s.wins, "" if s.wins == 1 else "s", "  READY" if s.ready else ""])
-		_craft_status.text = "     ".join(parts)
+		# breaks only between two fighters, not inside a name
+		_craft_status.text = "     ".join(parts.map(func(p): return p.replace(" ", "\u00a0")))
 
 
 func _close_screen() -> void:
@@ -565,6 +566,7 @@ func _focus_start() -> void:
 func _craft() -> void:
 	var v := _page(Game.info if Game.info else "Craft your gear", 30)
 	_craft_status = Ui.label("", 18, Color("c9b79a"))
+	_craft_status.autowrap_mode = TextServer.AUTOWRAP_WORD # or eight names push the page off the screen
 	v.add_child(_craft_status)
 	var gained := "+%d glory!   " % Glory.last_gain if Glory.last_gain > 0 else ""
 	_glory_line = Ui.label(gained + Glory.progress_text(), 18, Color("ffd75e"))

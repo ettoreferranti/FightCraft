@@ -35,6 +35,7 @@ func setup(slot: Dictionary) -> void:
 	loadout = Glory.only_open(loadout)
 	size_flags_horizontal = SIZE_EXPAND_FILL
 	size_flags_vertical = SIZE_EXPAND_FILL
+	var narrow := Game.my_slots().size() > 2 # three or four next to each other
 	var col := Game.color_of(slot)
 	add_theme_stylebox_override("panel", Ui.panel(col))
 	var v := VBoxContainer.new()
@@ -42,6 +43,7 @@ func setup(slot: Dictionary) -> void:
 	add_child(v)
 	_title.text = "%s's workbench  (%s)" % [Game.slot_name(slot), Dev.label(dev)]
 	_title.add_theme_font_size_override("font_size", 24)
+	_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS # a long name must not widen the panel
 	_title.add_theme_color_override("font_color", col.lightened(0.4))
 	v.add_child(_title)
 	var tabs := HBoxContainer.new()
@@ -53,7 +55,7 @@ func setup(slot: Dictionary) -> void:
 		b.focus_mode = FOCUS_NONE
 		b.size_flags_horizontal = SIZE_EXPAND_FILL
 		b.custom_minimum_size.y = 44
-		b.add_theme_font_size_override("font_size", 21)
+		b.add_theme_font_size_override("font_size", 15 if narrow else 21)
 		b.pressed.connect(_open.bind(i))
 		tabs.add_child(b)
 		_tabs.append(b)
@@ -124,10 +126,15 @@ func setup(slot: Dictionary) -> void:
 	right.add_child(_choices)
 	_desc.add_theme_color_override("font_color", Color("e8d9a8"))
 	_desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_desc.autowrap_mode = TextServer.AUTOWRAP_WORD
+	if narrow: # always the same height, so that nothing jumps
+		_desc.add_theme_font_size_override("font_size", 14)
+		_desc.custom_minimum_size.y = 62
+		_desc.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	right.add_child(_desc)
 	var grid := GridContainer.new()
 	grid.columns = 4
-	grid.add_theme_constant_override("h_separation", 12)
+	grid.add_theme_constant_override("h_separation", 6 if narrow else 12)
 	right.add_child(grid)
 	_grid = grid
 	for b in BARS:
@@ -139,7 +146,7 @@ func setup(slot: Dictionary) -> void:
 		p.show_percentage = false
 		p.max_value = 1.0
 		p.step = 0.001
-		p.custom_minimum_size = Vector2(60, 12)
+		p.custom_minimum_size = Vector2(24 if narrow else 60, 12)
 		p.size_flags_horizontal = SIZE_EXPAND_FILL
 		p.size_flags_vertical = SIZE_SHRINK_CENTER
 		grid.add_child(p)
@@ -148,6 +155,7 @@ func setup(slot: Dictionary) -> void:
 	_money.add_theme_font_size_override("font_size", 20)
 	right.add_child(_money)
 	_ready_btn.focus_mode = FOCUS_NONE
+	_ready_btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_ready_btn.custom_minimum_size.y = 42
 	_ready_btn.pressed.connect(_toggle_ready)
 	v.add_child(_ready_btn)
