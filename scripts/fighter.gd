@@ -49,6 +49,7 @@ var shown_speed := 0.0
 var active := false # false during the countdown
 var sneaking := false
 var concealed := false # in a bush, where enemies see nothing of you
+var _guard_foe: Fighter = null # who the guard is raised against, without a mouse
 var poised := false # hidden long enough for a surprise attack
 var _spray_wait := 0.0
 var _scraped := false
@@ -255,8 +256,13 @@ func simulate(dt: float) -> void:
 			else:
 				_free_actions(wish)
 		ATTACK:
-			target = _attack_motion(wish)
-			_attack(dt)
+			if _queued == Dev.BLOCK and _may_call_off():
+				_queued = -1
+				_combo = 0
+				_guard()
+			else:
+				target = _attack_motion(wish)
+				_attack(dt)
 		DODGE:
 			target = _dodge_dir * lerpf(11.0, 4.0, state_t / 0.36)
 			if state_t > 0.1 and (_queued == Dev.LIGHT or _queued == Dev.HEAVY):
@@ -483,9 +489,13 @@ func _aim() -> float:
 func _guard_yaw(wish: Vector3) -> float:
 	if not _steers():
 		return in_yaw
+	# keeps facing the same one, instead of turning to and fro between two
+	if is_instance_valid(_guard_foe) and _guard_foe.state != DEAD and not _guard_foe.concealed and _guard_foe.global_position.distance_to(global_position) < 5.5:
+		return _yaw_of(_guard_foe.global_position - global_position)
 	var foe := _closest(forward(), 110.0, 5.0)
 	if not foe:
 		foe = _closest(Basis(Vector3.UP, in_yaw) * Vector3.FORWARD, 60.0, 5.0)
+	_guard_foe = foe
 	if foe:
 		return _yaw_of(foe.global_position - global_position)
 	return _yaw_of(wish) if wish.length() > 0.3 else rotation.y
@@ -497,6 +507,17 @@ func _spend(amount: float) -> bool:
 	stamina = maxf(0.0, stamina - amount)
 	_regen_wait = 0.6
 	return true
+
+
+func _guard() -> void:
+	_guard_foe = null
+	_go(BLOCK)
+
+
+## Still winding up: think better of it and raise the guard. The stamina is gone.
+func _may_call_off(asking := false) -> bool:
+	return st.ranged <= 0.0 and not slide and dir != PLUNGE and grounded and (asking or in_held & (1 << Dev.BLOCK)) \
+		and state_t < st.windup * heavy_time(st, heavy) * 0.7
 
 
 func _free_actions(wish: Vector3) -> void:
@@ -530,7 +551,7 @@ func _free_actions(wish: Vector3) -> void:
 				velocity.y = JUMP_SPEED
 				grounded = false
 	elif in_held & (1 << Dev.BLOCK) and state != BLOCK and grounded:
-		_go(BLOCK)
+		_guard()
 
 
 ## Side weapon in the hand (true) or the main weapon.

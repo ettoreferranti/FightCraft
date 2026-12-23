@@ -211,6 +211,8 @@ where the others are hiding. So stay with your friends, and do not run after som
   do, and you can see out. The first blow within 1.5 seconds after coming out is a **surprise attack**: 1.8 times the damage, and it
   staggers. You are seen when you run, attack, burn or have just been hit, and somebody who bumps into the bush can find you.
   Every few seconds the leaves rustle, more often when you creep about. Legendary computer fighters lie in wait like this too.
+- **Changed your mind?** Block while you are still winding up and the blow is called off: the guard goes up at once, but the
+  stamina is spent. Good for fooling somebody into blocking too early. Once the weapon swings, there is no way back.
 - Ladders and ledges up to about 2.5 m can be climbed. Jumping costs a
   little stamina, pulling yourself up a ledge a bit more, ladders nothing. The outer walls cannot
   be climbed.
