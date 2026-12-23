@@ -3142,6 +3142,51 @@ func _picture(m: Match, at: Vector3, from: Vector3, file: String) -> void:
 	cam.queue_free()
 
 
+## Weather "ice": slippery everywhere, high and low, with skates on.
+func _iced() -> void:
+	var far := {}
+	var high := {}
+	var pushed := {}
+	for look in ["sun", "ice"]:
+		var fs := await _round(Gear.PRESETS[0].merged({"look": {"shoes": 1}}), Gear.PRESETS[2], look)
+		var m: Match = Game.match_node
+		var f: Fighter = fs[0]
+		_put(fs[1], Vector3(16, 0.05, 12), 0)
+		var skates := int(f.rig._look.shoes) == Wardrobe.SKATES
+		_check(skates == (look == "ice"), "%s: %s" % [look, "skates for everybody" if skates else "own shoes"])
+		var deck: Dictionary = m.arena.decks[0]
+		for d in m.arena.decks:
+			if maxf(d.size.x, d.size.z) > maxf(deck.size.x, deck.size.z):
+				deck = d
+		var b: Node3D = deck.node
+		var along: Vector3 = b.global_basis.x if deck.size.x > deck.size.z else b.global_basis.z
+		for high_up in [false, true]:
+			var at: Vector3 = b.global_position + along * 2.0 + Vector3.UP * 0.25 if high_up else Vector3(-16, 0.05, 2)
+			var way := -along if high_up else Vector3.LEFT
+			if high_up:
+				for p in m.arena.props:
+					p.global_position += Vector3.UP * 40.0
+					p.freeze = true
+			_put(f, at, 0)
+			await _steps(20)
+			f.velocity = way * 5.0
+			at = f.global_position
+			await _steps(60)
+			(high if high_up else far)[look] = _slid(f, at)
+			_check(absf(f.global_position.y - at.y) < 0.3, "still at the same height (%.1f)" % f.global_position.y)
+		var keg: Prop = m.arena.props[0]
+		keg.freeze = false
+		keg.global_transform = Transform3D(Basis.IDENTITY, Vector3(-16, 0.62, -4))
+		await _steps(20)
+		var from := keg.global_position
+		keg.shove(f.id, Vector3(0, 0, 1) * 40.0 * 4.0)
+		await _steps(60)
+		pushed[look] = (keg.global_position - from).length()
+	_check(far.ice > far.sun * 2.5, "on the ground you slide %.1f m instead of %.1f" % [far.ice, far.sun])
+	_check(high.ice > high.sun * 2.5, "on a walkway you slide %.1f m instead of %.1f" % [high.ice, high.sun])
+	_check(pushed.ice > pushed.sun * 1.5, "a crate slides %.1f m instead of %.1f" % [pushed.ice, pushed.sun])
+
+
 func _skate() -> void:
 	var fs := await _round(Gear.PRESETS[0], Gear.PRESETS[2], "snow")
 	var m: Match = Game.match_node
@@ -3808,7 +3853,7 @@ func _padmenu() -> void:
 	_check(Game.slots.size() == 1 and Game.slots[0].dev == "pad7", "A joins")
 	await _pad_press(JOY_BUTTON_DPAD_UP)
 	await _pad_press(JOY_BUTTON_DPAD_RIGHT)
-	_check(Game.fixed_look == "fog", "up: the weather (%s)" % Game.fixed_look)
+	_check(Game.fixed_look == "ice", "up: the weather (%s)" % Game.fixed_look)
 	await _pad_press(JOY_BUTTON_DPAD_DOWN)
 	_check(focus.call() == "Start", "down is Start again")
 	await _pad_press(JOY_BUTTON_DPAD_UP)
@@ -3869,7 +3914,7 @@ func _padmenu() -> void:
 	await _pad_press(JOY_BUTTON_DPAD_RIGHT)
 	await _pad_press(JOY_BUTTON_A)
 	await _pad_press(JOY_BUTTON_DPAD_RIGHT)
-	_check(Game.fixed_look == "garden", "Next round: another weather")
+	_check(Game.fixed_look == "fog", "Next round: another weather")
 	await _pad_press(JOY_BUTTON_B)
 	_check(main._pause != null and focus.call() == "Keep fighting", "B goes back to the pause menu")
 	await _pad_press(JOY_BUTTON_B)

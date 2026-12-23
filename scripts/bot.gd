@@ -289,6 +289,13 @@ func _mind_step(move: Vector2, yaw: float, dt: float) -> Vector2:
 	if inside: # straight out again
 		var out := (_f.global_position - _f.arena.heart(inside, _f.global_position)).slide(Vector3.UP).rotated(Vector3.UP, -yaw)
 		return Vector2(out.x, out.z).normalized()
+	var glide := _f.velocity.slide(Vector3.UP)
+	if glide.length() > 1.5 and _f.arena.on_ice(_f.global_position): # brake while there is still room
+		var room := glide.length_squared() / 11.0 + 0.7
+		for i in range(1, ceili(room / 0.4) + 1):
+			if _f.arena.zone_at(_f.global_position + glide.normalized() * minf(i * 0.4, room), ["spikes", "fire"], 0.4):
+				var back := -glide.normalized().rotated(Vector3.UP, -yaw)
+				return Vector2(back.x, back.z)
 	if move.length() < 0.1 or _safe(move, yaw):
 		return move
 	if _around_t <= 0.0:

@@ -2,8 +2,8 @@ class_name Looks
 ## Weather and special themes: how an arena looks and sounds, plus the models of
 ## themed pieces, dangers and ice that Arena places.
 
-const ALL := ["sun", "sunrise", "rain", "snow", "fog", "garden", "christmas"]
-const NAMES := {"": "Surprise", "sun": "Sun", "sunrise": "Sunrise", "rain": "Rain", "snow": "Snow",
+const ALL := ["sun", "sunrise", "rain", "snow", "ice", "fog", "garden", "christmas"]
+const NAMES := {"": "Surprise", "sun": "Sun", "sunrise": "Sunrise", "rain": "Rain", "snow": "Snow", "ice": "Ice",
 	"fog": "Fog", "garden": "Garden", "christmas": "Christmas"}
 
 ## sun colour, strength, height | sky top, horizon | fog colour, density | ground | ambient light
@@ -12,6 +12,7 @@ const LIGHT := {
 	"sunrise": ["ffa64d", 1.9, -23.0, "4f6ca8", "ffbe73", "ffc488", 0.007, "87874a", "b8a55f", 1.1],
 	"rain": ["aab8cc", 0.6, -55.0, "4b545f", "7d8791", "7c8690", 0.014, "45423b", "625c50", 1.0],
 	"snow": ["ffd9a8", 1.3, -38.0, "3a5684", "e3b592", "c8b3a8", 0.004, "c9ced6", "f2f5fa", 0.9],
+	"ice": ["eaf4ff", 1.35, -36.0, "4f94d4", "d3ebf8", "cbe3f2", 0.006, "6fb0d8", "b7def2", 1.0],
 	"fog": ["e4e6ea", 0.7, -50.0, "b4b9bf", "b9bdc1", "b7bbbf", 0.075, "6b7762", "8b9578", 1.0],
 	"garden": ["ffeedb", 1.4, -42.0, "5a94cf", "f3d9e2", "f0dde4", 0.003, "6f9150", "a0b873", 1.0],
 	"christmas": ["a8bcff", 0.7, -42.0, "101a3a", "3d4378", "39406b", 0.006, "c9d2e6", "f2f6ff", 1.0],
@@ -34,7 +35,7 @@ static func tint(look: String, kind: String) -> Array:
 		return [LIGHT[look][7], LIGHT[look][8]]
 	if look == "garden":
 		return {"dark": ["9c2a1c", "c23a26"], "stone": ["a9a59b", "d6d1c4"], "bush": ["3c6b35", "7fa04f"]}.get(kind, [])
-	if look in ["snow", "christmas"] and kind == "bush":
+	if look in ["snow", "christmas", "ice"] and kind == "bush":
 		return ["3f6a4a", "c9dccf"]
 	return []
 
@@ -42,7 +43,7 @@ static func tint(look: String, kind: String) -> Array:
 # --- falling things -----------------------------------------------------------------
 
 static func weather(look: String) -> CPUParticles3D:
-	if look not in ["snow", "christmas", "rain", "garden", "sunrise"]:
+	if look not in ["snow", "ice", "christmas", "rain", "garden", "sunrise"]:
 		return null
 	var p := CPUParticles3D.new()
 	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
@@ -91,7 +92,7 @@ static func weather(look: String) -> CPUParticles3D:
 			p.mesh = Gear.box(0.025, 0.025, 0.025)
 			col = Color("ffe2a0")
 		_:
-			p.amount = 500
+			p.amount = 120 if look == "ice" else 500
 			p.lifetime = 9.0
 			p.direction = Vector3(0.2, -1, 0)
 			p.spread = 12
@@ -110,6 +111,108 @@ static func glow(col: Color) -> StandardMaterial3D:
 	var m := Gear.mat(col)
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	return m
+
+
+# --- everything frozen --------------------------------------------------------------------
+
+const GLAZE := """
+shader_type spatial;
+uniform sampler2D tex : source_color, repeat_enable, filter_linear_mipmap;
+uniform sampler2D cracks : repeat_enable, filter_linear_mipmap;
+uniform float grain = 0.3;
+uniform bool in_world = false;
+uniform float ground = 0.0;
+varying vec3 at;
+varying vec3 way;
+varying float up;
+varying vec3 spot;
+void vertex() {
+	spot = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	vec3 n = normalize(mat3(MODEL_MATRIX) * NORMAL);
+	at = in_world ? spot : VERTEX;
+	way = in_world ? n : NORMAL;
+	up = n.y;
+}
+void fragment() {
+	vec3 w = pow(abs(normalize(way)), vec3(4.0));
+	w /= w.x + w.y + w.z;
+	vec3 p = at * grain;
+	vec3 under = texture(tex, p.zy).rgb * w.x + texture(tex, p.xz).rgb * w.y + texture(tex, p.xy).rgb * w.z;
+	float top = smoothstep(0.5, 0.85, up);
+	vec2 flat_ = spot.xz;
+	float cloud = texture(tex, flat_ * 0.045).g;
+	float line = smoothstep(0.16, 0.03, texture(cracks, flat_ * 0.07).r) * 0.8;
+	line = max(line, smoothstep(0.12, 0.02, texture(cracks, flat_ * 0.19 + 0.37).r) * 0.35);
+	vec3 sheet = mix(vec3(0.24, 0.52, 0.72), vec3(0.62, 0.84, 0.94), smoothstep(0.35, 0.75, cloud));
+	sheet = mix(mix(under, sheet, 0.72), vec3(0.93, 0.98, 1.0), line);
+	// down the sides it ran and froze: thicker in streaks
+	float streak = texture(tex, vec2((spot.x + spot.z) * 0.35, spot.y * 0.03)).g;
+	vec3 side = mix(under, vec3(0.68, 0.86, 0.95), 0.22 + 0.4 * smoothstep(0.45, 0.7, streak));
+	ALBEDO = mix(side, sheet, max(top, ground));
+	ROUGHNESS = mix(0.22, 0.07 + 0.35 * line, top);
+	METALLIC = 0.25 * top;
+	SPECULAR = 0.75;
+}
+"""
+static var _glaze: Shader
+static var _cracks: NoiseTexture2D
+
+
+## The usual material under a layer of ice, thickest on top.
+static func glaze(under: Texture2D, grain: float, in_world: bool) -> ShaderMaterial:
+	if not _glaze:
+		_glaze = Shader.new()
+		_glaze.code = GLAZE
+		var noise := FastNoiseLite.new()
+		noise.noise_type = FastNoiseLite.TYPE_CELLULAR
+		noise.cellular_return_type = FastNoiseLite.RETURN_DISTANCE2_SUB
+		noise.frequency = 0.022
+		noise.domain_warp_enabled = true
+		noise.domain_warp_amplitude = 12.0
+		_cracks = NoiseTexture2D.new()
+		_cracks.width = 512
+		_cracks.height = 512
+		_cracks.seamless = true
+		_cracks.seamless_blend_skirt = 0.05
+		_cracks.noise = noise
+	var m := ShaderMaterial.new()
+	m.shader = _glaze
+	m.set_shader_parameter("tex", under)
+	m.set_shader_parameter("cracks", _cracks)
+	m.set_shader_parameter("grain", grain)
+	m.set_shader_parameter("in_world", in_world)
+	return m
+
+
+## Icicles all around the lower edge of a slab.
+static func icicles(slab: Node3D, size: Vector3) -> void:
+	var places := []
+	for side in 4:
+		var long := size.x if side % 2 == 0 else size.z
+		var n := int(long / 0.17)
+		for i in n:
+			var k := (i * 37 + side * 11) % 17 / 17.0
+			if k < 0.25:
+				continue
+			var along := -long * 0.5 + (i + 0.5) * long / n
+			var edge := (size.z if side % 2 == 0 else size.x) * 0.5 - 0.02
+			var at := Vector3(along, -size.y * 0.5, edge if side < 2 else -edge)
+			if side % 2:
+				at = Vector3(at.z, at.y, at.x)
+			var tall := 0.12 + 0.5 * k * k
+			places.append(Transform3D(Basis.from_scale(Vector3(0.6 + k * 0.7, tall, 0.6 + k * 0.7)), at + Vector3.DOWN * tall * 0.5))
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = Gear.cyl(0.04, 0.0, 1.0, 6)
+	mm.instance_count = places.size()
+	for i in places.size():
+		mm.set_instance_transform(i, places[i])
+	var mi := MultiMeshInstance3D.new()
+	mi.multimesh = mm
+	mi.material_override = Gear.mat(Color("cfeafa"), 0.3)
+	mi.material_override.roughness = 0.08
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	slab.add_child(mi)
 
 
 # --- dangers and ice ---------------------------------------------------------------------

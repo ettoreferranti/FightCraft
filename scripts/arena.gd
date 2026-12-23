@@ -258,6 +258,8 @@ func _along_wall() -> bool:
 ## Rain puts it out, and then it is harmless.
 func _fire() -> void:
 	Looks.fire_pit(_model(), FIRE.x, look != "rain")
+	if look == "ice": # it has melted the ice around it
+		Gear.add(_model(), Gear.cyl(MELTED, MELTED, 0.02, 24), Vector3.UP * 0.012, Gear.mat(Color("8d9aa0"))).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	if look != "rain":
 		_zone("fire", FIRE, true)
 
@@ -320,6 +322,8 @@ func zone_at(at: Vector3, kinds: Array, margin := 0.0) -> Dictionary:
 ## `height`: how far the middle of a crate may be above it.
 func on_ice(at: Vector3, height := 0.0) -> bool:
 	at.y -= height
+	if look == "ice": # all of it, high and low, except around the fires
+		return zone_at(at, ["fire"], MELTED - FIRE.x).is_empty()
 	return not zone_at(at, ["ice"]).is_empty() and zone_at(at, ["fire"], MELTED - FIRE.x).is_empty()
 
 
@@ -674,7 +678,7 @@ func _environment() -> void:
 	add_child(we)
 
 
-func _material(kind: String) -> StandardMaterial3D:
+func _material(kind: String) -> Material:
 	if _mats.has(kind):
 		return _mats[kind]
 	var base: Array = {
@@ -698,6 +702,11 @@ func _material(kind: String) -> StandardMaterial3D:
 	tex.seamless = true
 	tex.noise = noise
 	tex.color_ramp = ramp
+	if look == "ice" and kind not in ["bush", "snowman"]:
+		var frozen := Looks.glaze(tex, base[2], kind in ["ground", "stone"])
+		frozen.set_shader_parameter("ground", 1.0 if kind == "ground" else 0.0)
+		_mats[kind] = frozen
+		return frozen
 	var m := StandardMaterial3D.new()
 	m.albedo_texture = tex
 	m.uv1_triplanar = true
@@ -776,6 +785,8 @@ func _deck(pos: Vector3, size: Vector3) -> int:
 	var b := _box(pos, size, "wood")
 	for i in int(size.x / 0.5):
 		Gear.add(b, Gear.box(0.03, size.y + 0.02, size.z), Vector3(-size.x * 0.5 + 0.25 + i * 0.5, 0, 0), Gear.mat(Color("2e1f14")))
+	if look == "ice":
+		Looks.icicles(b, size)
 	decks.append({"node": b, "size": size, "down": false})
 	return decks.size() - 1
 
