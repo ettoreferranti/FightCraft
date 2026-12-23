@@ -18,7 +18,7 @@ const LEVELS := [
 	{"name": "easy", "think": [0.7, 1.4], "defend": 0.15, "attack": 0.6, "aim": 0.12, "damage": 0.7, "react": 0.0, "parry": 0.0, "shove": 0.1, "cunning": 0.0, "glory": 0.7},
 	{"name": "normal", "think": [0.3, 0.75], "defend": 0.45, "attack": 1.0, "aim": 0.02, "damage": 1.0, "react": 0.0, "parry": 0.0, "shove": 0.35, "cunning": 0.0, "glory": 1.0},
 	{"name": "hard", "think": [0.15, 0.4], "defend": 0.7, "attack": 1.0, "aim": 0.0, "damage": 1.0, "react": 0.2, "parry": 0.25, "shove": 0.6, "cunning": 0.4, "glory": 1.5},
-	{"name": "legendary", "think": [0.05, 0.15], "defend": 0.95, "attack": 1.0, "aim": 0.0, "damage": 1.0, "react": 0.14, "parry": 0.85, "shove": 0.9, "cunning": 1.0, "glory": 2.0},
+	{"name": "legendary", "think": [0.05, 0.15], "defend": 0.97, "attack": 1.0, "aim": 0.0, "damage": 1.0, "react": 0.14, "parry": 0.85, "shove": 0.9, "cunning": 1.0, "glory": 2.0},
 ]
 
 var squad: Squad = null # who it plays together with
@@ -31,6 +31,10 @@ var _parry := false # the answer will be a parry
 var _shots := {} # arrows it has thought about
 var _shot_in := -1.0 # seconds until the guard goes up against one
 var _opening := false # the enemy missed or reels, already used
+var _drop_t := 0.0 # how long somebody has been in the air above it
+var _breath := 100.0 # its guess of the enemy's stamina, from the blows it saw
+var _swung := false
+var _swing_at := 0.0
 var _undermine_t := 0.0 # how long somebody has been up there
 var _post := -1 # block of the post it chops
 var _patience := 0.5 # a duellist waits this long for a mistake before starting something
@@ -138,6 +142,10 @@ func update(dt: float, fighters: Array) -> void:
 	var crown: Crown = _f.match_ref.crown
 	if not crown and (skill.cunning > 0.9 and (not squad or not squad.prey) or _lair >= 0) and _ambush(foe, aware, to, flat, dt):
 		return
+	if skill.cunning > 0.9:
+		_guess_breath(foe, aware, dt)
+		if aware and _from_above(foe, to, flat, yaw, skill, dt):
+			return
 	if skill.cunning > 0.9 and _undermine(foe, aware, to, flat, skill, dt):
 		return
 	var perched: bool = skill.cunning > 0.9 and not foe is Boss and to.y > 1.6 and foe.grounded and not foe.crowned # shoot them down rather than climb into their blow
@@ -663,7 +671,7 @@ func _watch(foe: Fighter, flat: float, skill: Dictionary, dt: float) -> void:
 	if danger and skill.cunning > 0.3 and foe.state_t < _blow_t: # one blow right after the other
 		_saw = false
 	_blow_t = foe.state_t if danger else 0.0
-	var busy: bool = skill.cunning > 0.3 and _f.state in [Fighter.STUN, Fighter.DODGE, Fighter.ATTACK] and not _too_late(foe) # look again once it can do something
+	var busy: bool = skill.cunning > 0.3 and _f.state in [Fighter.STUN, Fighter.DODGE, Fighter.ATTACK, Fighter.CLIMB] and not _too_late(foe) # look again once it can do something
 	if danger and not _saw and not (busy and foe.state_t < foe.lands_at()):
 		_saw = true
 		if randf() < skill.defend and (_f.state in [Fighter.IDLE, Fighter.BLOCK] or skill.cunning > 0.9 and _too_late(foe)):
@@ -703,11 +711,48 @@ func _too_late(foe: Fighter) -> bool:
 	return foe.state_t + mine > foe.lands_at() * lerpf(0.75, 0.5, foe.st.heft)
 
 
+## Somebody jumps down on it: roll out from under them, just before they land.
+func _from_above(foe: Fighter, to: Vector3, flat: float, yaw: float, skill: Dictionary, dt: float) -> bool:
+	if foe.grounded or foe is Boss or foe.state == Fighter.CLIMB or to.y < 0.5 or flat > 3.4:
+		_drop_t = 0.0
+		return false
+	_drop_t += dt
+	if _drop_t < skill.react or not _f.state in [Fighter.IDLE, Fighter.BLOCK, Fighter.ATTACK]:
+		return false
+	var g := Fighter.GRAVITY * Twists.gravity()
+	var v := foe.velocity.y
+	var lands := (v + sqrt(maxf(0.0, v * v + 2.0 * g * maxf(0.0, to.y - 0.9)))) / g # until their feet are at its shoulders
+	if foe.state != Fighter.ATTACK: # no blow yet: just get out from under them
+		_f.set_input(_mind_step(Vector2(_strafe * 0.5, 1.0), yaw, dt), yaw, 0.0, 0, _presses)
+		return true
+	if maxf(lands, foe.lands_at() - foe.state_t) > 0.13: # too early is no better than not at all
+		return false
+	_hold_block = 0.0
+	if _f.state != Fighter.ATTACK or _f._may_call_off(true):
+		_press(Dev.DODGE)
+	_drop_t = -1.0 # once for each jump
+	_patience = 0.0
+	_f.set_input(_mind_step(Vector2(_strafe, 0.5), yaw, dt), yaw, 0.0, 0, _presses)
+	return true
+
+
+## Everybody can count blows: whoever has just swung a lot is out of breath.
+func _guess_breath(foe: Fighter, aware: bool, dt: float) -> void:
+	if aware and foe.state == Fighter.ATTACK and foe.st.ranged <= 0.0:
+		if not _swung or foe.state_t < _swing_at:
+			_breath = maxf(0.0, _breath - foe.st.swing_cost * (1.6 if foe.heavy else 1.0))
+		_swung = true
+		_swing_at = foe.state_t
+	else:
+		_swung = false
+		_breath = minf(100.0, _breath + dt * 25.0)
+
+
 ## Somebody waits up on a platform for whoever climbs up. Better to chop through a post that holds it.
 func _undermine(foe: Fighter, aware: bool, to: Vector3, flat: float, skill: Dictionary, dt: float) -> bool:
 	var arena := _f.arena
 	_undermine_t = _undermine_t + dt if aware and to.y > 1.5 and foe.grounded and not foe is Boss else maxf(0.0, _undermine_t - dt * 2.0)
-	if _undermine_t < 0.8 or _f.aiming and _f.ammo > 0 and flat > 3.0 or _f.state == Fighter.CLIMB:
+	if _undermine_t < (0.2 if flat < 5.0 else 0.8) or _f.aiming and _f.ammo > 0 and flat > 3.0 or _f.state == Fighter.CLIMB:
 		return false
 	if _post < 0 or arena.blocks[_post].hp <= 0.0 or not arena.on_deck(arena.blocks[_post].deck, foe.global_position):
 		_post = -1
@@ -785,6 +830,8 @@ func _duel(foe: Fighter, to: Vector3, flat: float, move: Vector2, dt: float) -> 
 		if flat < reach and free and not _tired:
 			_press(Dev.LIGHT)
 		return Vector2(_strafe * 0.35, -1)
+	if _breath < 25.0 and foe.state == Fighter.IDLE: # no rest for them now
+		_patience = minf(_patience, 0.05)
 	if _patience < 0.0 and not _tired:
 		if flat < reach * 0.9:
 			if free:

@@ -2,7 +2,7 @@ extends RefCounted
 ## Fights like somebody at the keyboard, to test the computer fighters: sees what the enemy does
 ## a moment late, aims a little off, and sticks to one trick (or changes between them).
 
-const TRICKS := ["rush", "heavy", "punish", "guard", "shove", "dodge", "stars", "jump", "circle", "high", "mix"]
+const TRICKS := ["rush", "heavy", "punish", "guard", "shove", "dodge", "stars", "jump", "circle", "drop", "high", "mix"]
 const LATE := 13 # steps until they react, about 0.22 seconds
 const GEAR := {"handle": 1, "head": 4, "material": 3, "extra": 4, "offhand": 0, "armor": 2, "ranged": 4} # Davide's
 
@@ -44,7 +44,7 @@ func update(dt: float, foe: Fighter) -> void:
 	_bored += dt
 	if _now_t <= 0.0:
 		_now_t = randf_range(3.0, 7.0)
-		_now = TRICKS[randi() % (TRICKS.size() - 2)] if trick == "mix" else trick
+		_now = TRICKS[randi() % (TRICKS.size() - 3)] if trick == "mix" else trick
 	if _side_t <= 0.0:
 		_side_t = randf_range(0.7, 2.0)
 		_side = [-1.0, 1.0].pick_random()
@@ -126,6 +126,21 @@ func update(dt: float, foe: Fighter) -> void:
 				elif near and free and not _rest:
 					_press(Dev.LIGHT)
 					_wait = 0.1
+		"drop": # as in Davide's video: wait up there, jump on whoever comes close, and do not stop hitting
+			if to.y < -1.4 and _f.grounded:
+				move = Vector2.ZERO
+				if flat < 3.6 and free:
+					move = Vector2(0, -1)
+					if flat < 3.2:
+						_press(Dev.JUMP)
+						_wait = 0.05
+			elif not _f.grounded:
+				if flat < reach * 1.1 and to.y > -2.2 and _f.velocity.y < 0.0 and free:
+					_press(Dev.LIGHT)
+					_wait = 0.2
+			elif near and free and _f.stamina > 12.0:
+				_press(Dev.LIGHT)
+				_wait = 0.05
 		"high": # up on a platform: shoot whoever comes, hit whoever climbs up
 			move = Vector2.ZERO
 			if flat < 2.6 and to.y > -2.4:

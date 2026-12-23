@@ -5645,7 +5645,7 @@ func _person() -> void:
 		m.bots.append(b)
 		var p = PERSON.new(fs[0], trick)
 		p.late = int(_args.get("late", "13"))
-		if trick == "high":
+		if trick in ["high", "drop"]:
 			_put(fs[0], m.arena.decks[i % m.arena.decks.size()].node.global_position + Vector3.UP * 0.4, 0)
 			_put(fs[1], Vector3(0, 0.05, 0), 0)
 		var t := 0.0
