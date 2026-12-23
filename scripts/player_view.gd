@@ -286,7 +286,17 @@ func _draw_names(s: Vector2) -> void:
 		var at := _cam.unproject_position(over)
 		if not Rect2(Vector2.ZERO, s).has_point(at):
 			continue
-		_tag(at - Vector2(0, 14 if friend else 6), Game.slot_name(f.info), roundi(clampf(150.0 / far, 17.0, 22.0)), Game.color_of(f.info).lightened(0.45), _tags[f.id])
+		if friend:
+			_mate_health(at - Vector2(0, 18), f.hp / f.max_hp, _tags[f.id])
+		_tag(at - Vector2(0, 25 if friend else 6), Game.slot_name(f.info), roundi(clampf(150.0 / far, 17.0, 22.0)), Game.color_of(f.info).lightened(0.45), _tags[f.id])
+
+
+## A slim bar between a friend's name and the arrow: green, yellow below 60%, red below 30%.
+func _mate_health(at: Vector2, left: float, seen: float) -> void:
+	var bar := Rect2((at - Vector2(26, 0)).round(), Vector2(52, 5))
+	var col := Color("6fd66a") if left >= 0.6 else (Color("ffd04a") if left >= 0.3 else Color("ff4b3a"))
+	_hud.draw_rect(bar.grow(1), Color(0, 0, 0, 0.65 * seen))
+	_hud.draw_rect(Rect2(bar.position, Vector2(bar.size.x * clampf(left, 0.0, 1.0), bar.size.y)), Color(col, seen))
 
 
 ## Small, narrow and clean, with a soft shadow instead of an outline, like in Counter-Strike.

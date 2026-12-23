@@ -18,6 +18,7 @@ each keyboard or controller, and the host can also rename the computer fighters.
 silly names of their own, which tell how strong they are: *Little Noodle* is easy, *Sir Burpsalot* normal,
 *Baron von Stink* hard and *Waffle of Doom* legendary. In the fight, names float over the
 others in the colour of their team. Enemies who sneak or hide behind a wall do not show theirs.
+A bar below a teammate's name shows their health.
 
 **Teams:** choose *Each alone* or *Teams* next to Start. People start on the same side and computer
 fighters fill up both. Press the team's name under a fighter

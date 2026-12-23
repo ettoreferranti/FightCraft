@@ -2004,6 +2004,11 @@ func _names() -> void:
 	_check(seen.call(mate) and seen.call(foe) and not v._tags.has(me.id), "names over friend and enemy, not over yourself")
 	if _args.has("dir"):
 		await _shot("names_fight")
+		mate.hp = mate.max_hp * 0.5
+		await _shot("names_half")
+		mate.hp = mate.max_hp * 0.2
+		await _shot("names_low")
+		mate.hp = mate.max_hp
 	_press(foe, -1, Vector2.ZERO, 1 << Dev.SNEAK)
 	_put(me, Vector3(-19, 0.05, 9), 0)
 	_press(foe, -1, Vector2.ZERO, 1 << Dev.SNEAK)
