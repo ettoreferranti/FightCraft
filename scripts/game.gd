@@ -23,7 +23,7 @@ const COLOR_NAMES := ["Red", "Blue", "Green", "Gold", "Purple", "Orange", "Teal"
 var save_path := "user://loadouts.cfg"
 var settings_path := "user://settings.cfg"
 # settings of this computer only
-const SOUND := [["off", -80.0], ["quiet", -14.0], ["normal", 0.0]]
+const SOUND := [["off", -80.0], ["quiet", -14.0], ["medium", -7.0], ["loud", 0.0]]
 const MOUSE := [["slow", 0.6], ["normal", 1.0], ["fast", 1.6], ["very fast", 2.4]]
 enum { LOCK_OFF, LOCK_CLOSE, LOCK_ON }
 const LOCK := [["off", "keep your eyes open"], ["close only", "up to 6 m, no bows"], ["on", "up to 25 m"]]
@@ -31,7 +31,7 @@ const HEALTH := [["low", 100.0], ["normal", 125.0], ["high", 160.0], ["very high
 var lock := LOCK_OFF # may people lock on to an enemy? The host decides
 var health := 1 # of everybody at the start of a round, the host decides
 var blood := true
-var sound := 2
+var sound := 3
 var mouse := 1
 var bot_level := 1 # of the computer fighter added last, see Bot.LEVELS; each has its own in its slot
 var slots: Array = [] # {id, peer, dev, bot, loadout, ready, wins, color, team, level, glory, why, name, nick}
@@ -708,7 +708,8 @@ func load_settings() -> void:
 	var c := ConfigFile.new()
 	c.load(settings_path)
 	blood = c.get_value("look", "blood", true) == true
-	sound = clampi(int(c.get_value("sound", "level", 2)), 0, SOUND.size() - 1)
+	var old := int(c.get_value("sound", "level", 2)) # from when there was no medium
+	sound = clampi(int(c.get_value("sound", "step", 3 if old == 2 else old)), 0, SOUND.size() - 1)
 	mouse = clampi(int(c.get_value("input", "mouse", 1)), 0, MOUSE.size() - 1)
 	bot_level = clampi(int(c.get_value("bots", "level", 1)), 0, Bot.LEVELS.size() - 1)
 	health = clampi(int(c.get_value("rules", "health", 1)), 0, HEALTH.size() - 1)
@@ -728,7 +729,7 @@ func _save_settings() -> void:
 	var c := ConfigFile.new()
 	c.load(settings_path)
 	c.set_value("look", "blood", blood)
-	c.set_value("sound", "level", sound)
+	c.set_value("sound", "step", sound)
 	c.set_value("input", "mouse", mouse)
 	c.set_value("bots", "level", bot_level)
 	c.set_value("rules", "health", health)

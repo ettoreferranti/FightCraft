@@ -536,9 +536,7 @@ func _thing(stage: Node3D, what: String) -> void:
 			for k in 4: # Y, B, A, X
 				var a := k * TAU / 4.0
 				Gear.add(stage, Gear.ball(0.032), Vector3(-0.27 - sin(a) * 0.07, 0.1 + cos(a) * 0.07, -0.1), Looks.glow([Color("ffc93a"), Color("ff5a4a"), Color("5fd45a"), Color("4a9dff")][k]))
-		"sound0": _bars(stage, 0, 3, gold.albedo_color)
-		"sound1": _bars(stage, 1, 3, gold.albedo_color)
-		"sound2": _bars(stage, 3, 3, gold.albedo_color)
+		"sound0", "sound1", "sound2", "sound3": _bars(stage, int(what.right(1)), 3, gold.albedo_color)
 		"mouse0", "mouse1", "mouse2", "mouse3": _bars(stage, int(what.right(1)) + 1, 4, Color("6db4ff"))
 		"health0", "health1", "health2", "health3":
 			var k := 0.62 + 0.19 * int(what.right(1))
