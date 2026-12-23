@@ -5,7 +5,14 @@ extends CharacterBody3D
 enum { IDLE, ATTACK, BLOCK, DODGE, STUN, CLIMB, DEAD }
 
 ## Ways to strike, picked by how you are moving when you attack.
-enum { FROM_RIGHT, FROM_LEFT, CHOP, RISE, THRUST, PLUNGE }
+enum { FROM_RIGHT, FROM_LEFT, CHOP, RISE, THRUST, PLUNGE, WHIRL, LASH }
+
+# A head on a chain: tap for a short blow with the haft, hold to whirl it, let go to strike far.
+const HOLD := 0.16 # seconds until holding the button counts
+const SPIN_UP := 0.25 # until the whirling head hurts
+const WHIRL_COST := 18.0 # stamina per second
+const CHARGE := 1.5 # seconds of whirling for the hardest strike
+const LASH_T := [0.2, 0.12, 0.36] # wind-up, strike, recovery
 
 const MAX_HP := 100.0
 const GRAVITY := 20.0
@@ -76,6 +83,12 @@ var _combo := 0
 var _combo_t := 0.0
 var _ball_was := Vector3.ZERO
 var _struck := false
+var charge := 0.0 # how much swing the whirl gave the strike
+var swept := false # being hit by a whirling head, which stops any blow
+var whirled := {} # fighter id -> when the whirling head last hit them
+var _whoosh := 0.0
+var _ring: Node3D # on the ground: how far the whirl reaches, and where the strike will land
+var _spot: Node3D
 var draw_power := 1.0 # how far a bow was drawn when it was let go
 const LEAST_DRAW := 0.3
 var _plunge_speed := 0.0 # how fast you fell during an attack from the air
@@ -120,6 +133,21 @@ var _glide := Node3D.new()
 var _was_pos := Vector3.ZERO
 var _was_yaw := 0.0
 var _shape: CollisionShape3D
+
+
+## Seconds from the start of the current blow until it can land.
+func lands_at() -> float:
+	if dir == WHIRL:
+		return 99.0
+	return (LASH_T[0] if dir == LASH else st.windup) * heavy_time(st, heavy)
+
+
+func whirling() -> bool:
+	return state == ATTACK and dir == WHIRL
+
+
+func whirl_reach() -> float:
+	return st.reach - 0.25
 
 
 static func heavy_time(s: Dictionary, is_heavy: bool) -> float:
@@ -517,7 +545,7 @@ func _guard() -> void:
 ## Still winding up: think better of it and raise the guard. The stamina is gone.
 func _may_call_off(asking := false) -> bool:
 	return st.ranged <= 0.0 and not slide and dir != PLUNGE and grounded and (asking or in_held & (1 << Dev.BLOCK)) \
-		and state_t < st.windup * heavy_time(st, heavy) * 0.7
+		and (state_t < lands_at() * 0.7 and dir != LASH)
 
 
 func _free_actions(wish: Vector3) -> void:
@@ -566,7 +594,7 @@ func equip(side: bool) -> void:
 func _start_attack(wish: Vector3, from_slide: bool) -> void:
 	var is_heavy := _queued == Dev.HEAVY
 	_queued = -1
-	if not _spend(st.swing_cost * (1.6 if is_heavy else 1.0)):
+	if not _spend(st.swing_cost * (1.6 if is_heavy else 1.0) * (0.6 if st.whirl else 1.0)):
 		return
 	heavy = is_heavy
 	slide = from_slide and st.ranged <= 0.0
@@ -630,6 +658,10 @@ func _pick_direction(wish: Vector3) -> int:
 func _attack_motion(wish: Vector3) -> Vector3:
 	var k := heavy_time(st, heavy)
 	var wind: float = st.windup * k
+	if dir == WHIRL:
+		return wish * st.speed * 0.65
+	if dir == LASH:
+		return Vector3.ZERO
 	if dir == PLUNGE: # drop onto the enemy
 		if grounded:
 			return Vector3.ZERO
@@ -651,14 +683,75 @@ func _attack_motion(wish: Vector3) -> Vector3:
 func strike_mods() -> Array:
 	var m: Array = {FROM_RIGHT: [1.0, 1.0, 0.0, 1.0, 0.0], FROM_LEFT: [1.0, 1.0, 0.0, 1.0, 0.0],
 		CHOP: [1.2, 0.6, 0.1, 1.1, 0.15], RISE: [0.9, 0.7, 0.0, 1.2, 0.0], THRUST: [1.0, 1.0, 0.3, 0.9, 0.0],
-		PLUNGE: [1.2, 1.0, 0.0, 1.1, 0.15]}[dir].duplicate()
+		PLUNGE: [1.2, 1.0, 0.0, 1.1, 0.15], WHIRL: [0.35, 1.0, 0.0, 1.2, 0.0], LASH: [lerpf(0.95, 1.75, charge), 1.0, 0.0, 1.1, 0.1]}[dir].duplicate()
 	if slide:
 		m[0] *= st.slide
 		m[3] *= 1.6
 	return m
 
 
+## Round and round over the head. Ends by letting go or running out of breath.
+func _whirl(dt: float) -> void:
+	charge = clampf(state_t / CHARGE, 0.0, 1.0)
+	stamina = maxf(0.0, stamina - WHIRL_COST * dt)
+	_regen_wait = 0.6
+	_turn(in_yaw, dt * 12.0)
+	_whoosh -= dt
+	if _whoosh <= 0.0:
+		_whoosh = 0.5
+		Game.event.rpc("swing", [id])
+	if _queued == Dev.DODGE and not _wants_sneak():
+		_go(IDLE)
+		_free_actions(Basis(Vector3.UP, in_yaw) * Vector3(in_move.x, 0, in_move.y))
+	elif stamina <= 0.0 or not in_held & (1 << (Dev.HEAVY if heavy else Dev.LIGHT)):
+		_target = _lash_target()
+		_own_aim = false
+		_aim_yaw = _yaw_of(_target.global_position - global_position) if _target else in_yaw
+		dir = LASH
+		_queued = -1
+		_struck = false
+		_hit_already.clear()
+		_go(ATTACK)
+		Game.event.rpc("swing", [id])
+	elif state_t > SPIN_UP:
+		match_ref.whirl(self)
+
+
+func _lash_target() -> Fighter:
+	return _closest(Basis(Vector3.UP, in_yaw) * Vector3.FORWARD, 18.0, st.reach + 0.3)
+
+
+## Where the head would strike if it were let go now.
+func lash_spot() -> Vector3:
+	var f := _lash_target()
+	return f.global_position if f else global_position + Basis(Vector3.UP, in_yaw) * Vector3.FORWARD * st.reach
+
+
+func _lash(dt: float) -> void:
+	var k := heavy_time(st, heavy)
+	if state_t < LASH_T[0] * k:
+		rotation.y = lerp_angle(rotation.y, _yaw_of(_target.global_position - global_position) if is_instance_valid(_target) else _aim_yaw, minf(dt * 25.0, 1.0))
+	elif state_t < (LASH_T[0] + LASH_T[1]) * k:
+		match_ref.lash(self, _hit_already, not _struck)
+		_struck = true
+	elif state_t > (LASH_T[0] + LASH_T[1] + LASH_T[2]) * k:
+		_go(IDLE)
+
+
 func _attack(dt: float) -> void:
+	if dir == WHIRL:
+		_whirl(dt)
+		return
+	if dir == LASH:
+		_lash(dt)
+		return
+	if st.whirl and dir != PLUNGE and not slide and state_t >= HOLD and state_t < lands_at() and in_held & (1 << (Dev.HEAVY if heavy else Dev.LIGHT)):
+		dir = WHIRL
+		charge = 0.0
+		whirled.clear()
+		_whoosh = 0.0
+		_go(ATTACK)
+		return
 	var k := heavy_time(st, heavy)
 	var wind: float = st.windup * k
 	var done_at: float = wind + (st.active + st.recover) * k
@@ -692,7 +785,7 @@ func _attack(dt: float) -> void:
 		equip(false)
 		_go(IDLE)
 		return
-	if st.chain:
+	if st.chain and not st.whirl:
 		var ball := rig.ball_position()
 		if state_t > wind * 0.8:
 			match_ref.chain_sweep(self, _ball_was, ball, dt, _hit_already)
@@ -720,6 +813,10 @@ func _attack(dt: float) -> void:
 
 
 func damage_out() -> float:
+	if dir in [WHIRL, LASH]:
+		return st.damage * strike_mods()[0] * (1.25 if heavy else 1.0)
+	if st.whirl and dir != PLUNGE: # only the short end
+		return st.damage * strike_mods()[0] * (1.2 if heavy else 0.68)
 	var d: float = st.damage * ((1.5 if st.ranged > 0.0 else 1.75) if heavy else 1.0)
 	return d if st.ranged > 0.0 else d * strike_mods()[0]
 
@@ -741,10 +838,10 @@ func is_falling_attack() -> bool:
 
 ## A heavy swing that is well under way cannot be stopped by a light blow.
 func _steady(amount: float) -> bool:
-	if state != ATTACK or st.heft < 0.2 or amount > 22.0 + 6.0 * st.heft:
+	if state != ATTACK or dir == WHIRL or st.heft < 0.2 or amount > 22.0 + 6.0 * st.heft:
 		return false
 	var k := heavy_time(st, heavy)
-	return state_t > st.windup * k * lerpf(0.75, 0.5, st.heft) and state_t < (st.windup + st.active) * k
+	return state_t > lands_at() * lerpf(0.75, 0.5, st.heft) and state_t < lands_at() + (LASH_T[1] if dir == LASH else st.active) * k
 
 
 ## A chain wrapped around the shield or weapon that blocked it.
@@ -811,7 +908,7 @@ func take_hit(amount: float, from: Vector3, knock: float, pierce := 0.0, guard :
 	if Game.twist == "bouncy":
 		knock *= 3.0
 	hp -= dealt
-	held_on = result == "hit" and _steady(amount) and hp > 0.0
+	held_on = result == "hit" and _steady(amount) and hp > 0.0 and not swept
 	_knock = away * knock * (1.5 if held_on else 5.0)
 	velocity.x = _knock.x
 	velocity.z = _knock.z
@@ -841,7 +938,7 @@ func take_hit(amount: float, from: Vector3, knock: float, pierce := 0.0, guard :
 			_knock = away * minf(maxf(knock, 1.0) * 11.0, 45.0)
 			velocity.x = _knock.x
 			velocity.z = _knock.z
-		if state != ATTACK or dealt > 12.0:
+		if state != ATTACK or dealt > 12.0 or swept:
 			_stun_len = clampf(0.1 + dealt * 0.006 + maxf(dealt - 20.0, 0.0) * 0.008 + knock * 0.05, 0.14, 0.6) * (1.0 if _streak == 1 else 0.6) # a scratch barely slows you
 			_escape_at = _stun_len * 0.55 if _streak == 1 else 0.05
 			_go(STUN)
@@ -985,6 +1082,7 @@ func _process(dt: float) -> void:
 		absent = false
 	visible = not absent
 	_show_layers()
+	_show_whirl()
 	if burning > 0.0 and not _flames:
 		_flames = Looks.flames(0.45)
 		_flames.position.y = 0.7
@@ -992,6 +1090,27 @@ func _process(dt: float) -> void:
 	if _flames:
 		Looks.blaze(_flames, burning > 0.0)
 	_footsteps()
+
+
+## Everybody sees how far the head flies, and where it will come down.
+func _show_whirl() -> void:
+	var on := whirling() and visible
+	if on and not _ring:
+		_ring = Looks.whirl_ring(whirl_reach(), Game.color_of(info))
+		_spot = Looks.whirl_mark()
+		for n in [_ring, _spot]:
+			n.top_level = true
+			add_child(n)
+	if not _ring:
+		return
+	_ring.visible = on
+	_spot.visible = on
+	if on:
+		_ring.global_position = shown_position() + Vector3.UP * 0.05
+		var spot := lash_spot()
+		var floor_hit := _ray(spot + Vector3.UP * 0.8, spot + Vector3.DOWN * 3.0, WORLD)
+		_spot.global_position = (floor_hit.position if floor_hit else spot) + Vector3.UP * 0.06
+		_spot.scale = Vector3.ONE * lerpf(0.55, 1.0, clampf(state_t / CHARGE, 0.0, 1.0))
 
 
 ## Hidden fighters are on a layer of their own, which their enemies' cameras leave out.

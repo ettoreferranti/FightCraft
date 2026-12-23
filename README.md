@@ -194,8 +194,12 @@ where the others are hiding. So stay with your friends, and do not run after som
 - Heavy weapons (hammer, axe, morningstar, long poles) are slow but hard to stop: once the swing is well
   under way, light blows still hurt but do not interrupt it. Dodge it first, then strike. Another
   heavy blow, or a hit before it gets going, does stop it. They also push through part of a block.
-- A chain makes the weapon's head swing freely. It hits where the head really is, knocks people
-  back, and wraps around a shield or weapon that blocks it, which leaves that fighter open for a moment.
+- **Weapons on a chain:** hold attack to whirl the head around you. Whoever steps into the circle on the
+  ground is hit and pushed out, even in the middle of a heavy blow. Let go and the head shoots to the
+  yellow mark; the longer you whirled (up to 1.5 seconds), the harder it hits. A quick tap is a short,
+  weaker blow for close by. Whirling costs stamina; block or dodge to call it off. The strike also wraps
+  around a shield or weapon that blocks it, which leaves that fighter open for a moment.
+  Against it: keep out of the circle until they are out of breath, shoot, or parry the strike.
 - Side weapons are for softening someone up from afar: throwing knives (4), throwing stars (8,
   quick but weak), a bow (6 arrows) or a crossbow (3 bolts). Press the switch button to take it, attack to throw, and switch again to put
   it away (even while it reloads). Bow and crossbow: hold attack to draw, let go to shoot. The ring around

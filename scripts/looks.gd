@@ -407,6 +407,36 @@ static func omen(r: float, time := Match.OMEN, col := Color(0.7, 0.85, 1.0, 0.75
 	return ring
 
 
+## How far a whirled weapon reaches.
+static func whirl_ring(r: float, col: Color) -> Node3D:
+	var m := glow(Color(col.lightened(0.4), 0.5))
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	var edge := TorusMesh.new()
+	edge.inner_radius = r - 0.05
+	edge.outer_radius = r
+	var n := Node3D.new()
+	var ring := Gear.add(n, edge, Vector3.ZERO, m)
+	ring.scale.y = 0.2
+	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return n
+
+
+## Where it will strike when it is let go: grows with the swing.
+static func whirl_mark() -> Node3D:
+	var m := glow(Color(1.0, 0.82, 0.3, 0.85))
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	var edge := TorusMesh.new()
+	edge.inner_radius = 0.42
+	edge.outer_radius = 0.52
+	var n := Node3D.new()
+	Gear.add(n, edge, Vector3.ZERO, m).scale.y = 0.2
+	for i in 4:
+		Gear.add(n, Gear.box(0.07, 0.01, 0.22), Vector3(sin(i * PI / 2), 0, cos(i * PI / 2)) * 0.5, m, Vector3(0, i * 90, 0))
+	for c in n.get_children():
+		c.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return n
+
+
 static func lightning() -> Node3D:
 	var n := Node3D.new()
 	var m := glow(Color("eef6ff"))

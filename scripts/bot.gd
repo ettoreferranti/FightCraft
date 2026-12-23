@@ -55,6 +55,7 @@ var _switch_wait := 0.0
 var target: Fighter = null # who it is after
 var _taste := {} # fighter id -> how little it feels like fighting them, in metres
 var _ring_at := Vector3.INF # the last shockwave it thought about
+var _spin_until := 0.0 # how long it means to whirl its weapon
 var _drawing := 0.0 # seconds the bow has been held
 
 
@@ -116,7 +117,7 @@ func update(dt: float, fighters: Array) -> void:
 			_press(Dev.SWITCH)
 			_switch_wait = 1.0
 	var ranged: bool = _f.st.ranged > 0.0
-	var want: float = 9.0 if ranged else _f.st.reach * 0.85
+	var want: float = 9.0 if ranged else (_f.st.reach - (Gear.CHAIN_LENGTH if _f.st.whirl else 0.0)) * 0.85
 	if not aware: # go and look
 		want = 0.8
 	var hold := squad != null and not ranged and squad.holds(self) # only keep them busy
@@ -126,6 +127,12 @@ func update(dt: float, fighters: Array) -> void:
 	var drift := squad.drift(self) if squad else 0.0
 	if drift and flat <= want and not hold:
 		move = Vector2(drift, 0.1)
+	var spinning: bool = not ranged and _f.st.whirl and _swing_round(foe, aware, to, flat, skill)
+	if spinning:
+		want = _f.whirl_reach() * 0.75
+		move = Vector2(0, -1) if flat > want else Vector2(_strafe * 0.6, 0.5 if flat < want * 0.6 else 0.0)
+	elif skill.react > 0.0 and aware and foe.whirling() and not ranged and flat < foe.whirl_reach() + 0.9: # out of the circle until they are out of breath
+		move = Vector2(_strafe * 0.5, 1.0)
 	# hurt: go for a healing flask if it is closer than the enemy
 	var flask := _nearest_flask()
 	var healing := false
@@ -187,7 +194,7 @@ func update(dt: float, fighters: Array) -> void:
 	if squad and squad.runs(self):
 		_running = _f.stamina > 5.0
 		_think = maxf(_think, 0.05)
-	if hold:
+	if hold or spinning:
 		_think = maxf(_think, 0.05)
 	if skill.react > 0.0:
 		_watch(foe, flat, skill, dt)
@@ -241,6 +248,8 @@ func update(dt: float, fighters: Array) -> void:
 		held |= 1 << Dev.SNEAK
 	elif _running:
 		held |= 1 << Dev.SPRINT
+	if spinning:
+		held |= 1 << Dev.LIGHT
 	_drawing = _drawing + dt if _f.drawing() else 0.0
 	if _drawing > 0.0 and (_f.drawn() < 1.0 or _drawing < 2.5 and not _sees(foe)): # let go when it is worth it
 		held |= (1 << Dev.LIGHT) | (1 << Dev.HEAVY)
@@ -263,6 +272,25 @@ func _to_help(foe: Fighter) -> Fighter:
 			best = f
 			least = d
 	return best
+
+
+## A weapon on a chain: whirl it on the way in, let go when they are in reach. True: keep holding.
+func _swing_round(foe: Fighter, aware: bool, to: Vector3, flat: float, skill: Dictionary) -> bool:
+	if not _f.whirling():
+		if _f.state == Fighter.ATTACK and _spin_until > 0.0 and _f.dir != Fighter.LASH:
+			return true
+		_spin_until = 0.0
+		if _f.state == Fighter.IDLE and aware and _think <= 0.0 and _hold_block <= 0.0 and flat > 2.0 and flat < _f.st.reach + 2.2 and absf(to.y) < 1.5 and _f.stamina > 50.0 and randf() < skill.attack:
+			_spin_until = randf_range(0.5, 1.4)
+			_press(Dev.LIGHT)
+			return true
+		return false
+	var there: bool = flat < _f.st.reach - 0.1 and absf(to.y) < 1.6 and _f.forward().dot(to.slide(Vector3.UP).normalized()) > 0.9
+	var open := foe.state == Fighter.STUN or foe.state == Fighter.ATTACK
+	if there and (_f.state_t > _spin_until or open and skill.cunning > 0.3) or _f.stamina < 12.0 or _f.state_t > 3.0:
+		_spin_until = 0.0
+		return false
+	return true
 
 
 ## Hide in this bush for the others (see Squad).
@@ -388,14 +416,14 @@ func _cost(f: Fighter) -> float:
 ## Better fighters see a blow coming, answer it and strike back.
 func _watch(foe: Fighter, flat: float, skill: Dictionary, dt: float) -> void:
 	_tired = _f.stamina < (45.0 if _tired else 18.0)
-	var danger: bool = foe.state == Fighter.ATTACK and not (foe is Boss and foe.act != Boss.SWING) and flat < float(foe.st.reach) + 1.0
+	var danger: bool = foe.state == Fighter.ATTACK and not (foe is Boss and foe.act != Boss.SWING) and not foe.whirling() and flat < float(foe.st.reach) + 1.0
 	if danger and not _saw:
 		_saw = true
 		if randf() < skill.defend and (_f.state in [Fighter.IDLE, Fighter.BLOCK] or skill.cunning > 0.9 and _too_late(foe)):
 			_answer = skill.react
 			_parry = randf() < skill.parry
 			if _parry: # wait until just before it lands
-				_answer = maxf(_answer, foe.st.windup * Fighter.heavy_time(foe.st, foe.heavy) - foe.state_t - 0.1)
+				_answer = maxf(_answer, foe.lands_at() - foe.state_t - 0.1)
 	elif not danger:
 		if _saw and _hold_block > 0.0: # their blow is spent
 			_hold_block = 0.0
@@ -419,8 +447,8 @@ func _watch(foe: Fighter, flat: float, skill: Dictionary, dt: float) -> void:
 func _too_late(foe: Fighter) -> bool:
 	if _f.state != Fighter.ATTACK or not _f._may_call_off(true):
 		return false
-	var mine: float = _f.st.windup * Fighter.heavy_time(_f.st, _f.heavy) - _f.state_t
-	var theirs: float = foe.st.windup * Fighter.heavy_time(foe.st, foe.heavy) - foe.state_t
+	var mine: float = _f.lands_at() - _f.state_t
+	var theirs: float = foe.lands_at() - foe.state_t
 	return theirs < mine
 
 
@@ -449,7 +477,7 @@ func _watch_shots(skill: Dictionary, dt: float) -> void:
 ## The enemy's blow is spent, or they reel: strike at once.
 func _find_opening(foe: Fighter, near: bool, skill: Dictionary) -> void:
 	var open: bool = foe.state == Fighter.STUN or foe.state == Fighter.ATTACK and foe.st.ranged <= 0.0 \
-		and foe.state_t > (foe.st.windup + foe.st.active) * Fighter.heavy_time(foe.st, foe.heavy)
+		and foe.state_t > foe.lands_at() + float(Fighter.LASH_T[1] if foe.dir == Fighter.LASH else foe.st.active) * Fighter.heavy_time(foe.st, foe.heavy)
 	if not open:
 		_opening = false
 	elif near and not _opening:

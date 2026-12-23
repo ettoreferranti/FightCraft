@@ -43,7 +43,7 @@ const PARTS := {
 	"extra": [
 		{"name": "Nothing", "cost": 0, "w": 0.0, "desc": "Keep it simple"},
 		{"name": "Spikes", "cost": 10, "w": 0.2, "dmg": 4.0, "desc": "More damage"},
-		{"name": "Chain", "cost": 12, "w": 0.5, "dmg": 4.0, "reach": 0.85, "guard": 0.35, "knock": 1.5, "desc": "The head swings freely! Keeps people away, tangles whoever blocks it"},
+		{"name": "Chain", "cost": 12, "w": 0.5, "dmg": 4.0, "reach": 0.85, "guard": 0.35, "knock": 1.5, "desc": "Hold attack to whirl it, let go to strike! Keeps people away, tangles whoever blocks it"},
 		{"name": "Lead weight", "cost": 8, "w": 1.2, "dmg": 2.0, "struct": 1.5, "knock": 1.4, "desc": "Slower, better smashing and knockback"},
 		{"name": "Leather grip", "cost": 8, "w": 0.0, "speed": 0.86, "desc": "Faster swings"},
 	],
@@ -171,12 +171,13 @@ static func stats(l: Dictionary) -> Dictionary:
 	s.reach = 0.75 + ha.len + he.get("reach", 0.0) + ex.get("reach", 0.0)
 	s.arc = he.get("arc", 60.0)
 	s.chain = is_loose(l) and ranged <= 0.0
+	s.whirl = s.tangle # hold attack to whirl the head, let go to strike (see Fighter)
 	s.tip = ha.len + he.get("reach", 0.3)
 	var t := (0.34 + weapon_w * 0.13) * slow
 	s.windup = he.get("windup", t * 0.45) * (slow if ranged > 0.0 else 1.0)
 	s.active = 0.05 if ranged > 0.0 else t * 0.2
 	s.recover = he.get("recover", t * 0.35) * (slow if ranged > 0.0 else 1.0)
-	if s.chain: # a slower, rounder swing that the loose head can follow
+	if s.chain and not s.whirl: # a slower, rounder swing that the loose head can follow
 		s.active *= 2.4
 		s.recover *= 0.9
 		s.windup *= 0.8

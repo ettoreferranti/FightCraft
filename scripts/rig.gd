@@ -58,6 +58,8 @@ var _jolt := Vector3.ZERO
 var _jolt_v := Vector3.ZERO
 var _whip := Vector3.ZERO # the head follows a moment later
 var _joints: Array = []
+var _spin := 0.0 # where a whirled weapon points
+var _lead := Vector3.ZERO # where its chain is flung
 var _smooth: Array = []
 var _lean := Vector3.ZERO
 var _last_at := Vector3.ZERO
@@ -549,10 +551,26 @@ func pose(state: int, t: float, heavy: bool, speed: float, grounded: bool, pitch
 			_bend(limbs[i], _reach_now[i])
 		_grip.position.y = -_reach_now[0]
 	_hang_cloth(dt)
+	_lead_chain(state, t, heavy, dir, dt)
 	_swing_chain(dt)
 	_draw_trail(state, t, heavy)
 	if holding_side and loadout.head == 6 and state != Fighter.ATTACK:
 		Gear.pull_bow(_side_w, 0.0)
+
+
+## Which way the chain is flung while whirling and striking (zero: it swings freely).
+func _lead_chain(state: int, t: float, heavy: bool, dir: int, dt: float) -> void:
+	_lead = Vector3.ZERO
+	if state != Fighter.ATTACK or dir not in [Fighter.WHIRL, Fighter.LASH]:
+		return
+	if dir == Fighter.WHIRL:
+		_spin += dt * lerpf(7.0, 13.0, smoothstep(0.0, 1.0, t))
+		_lead = Vector3(sin(_spin - 0.45), -0.4, cos(_spin - 0.45)).normalized()
+		return
+	var k := Fighter.heavy_time(st, heavy)
+	if t < (Fighter.LASH_T[0] + Fighter.LASH_T[1]) * k + 0.05:
+		var turn := lerpf(2.6, -0.12, ease(clampf(t / (Fighter.LASH_T[0] * k), 0, 1), 2.0))
+		_lead = Vector3(0, sin(turn), -cos(turn))
 
 
 func _hang_cloth(dt: float) -> void:
@@ -724,6 +742,21 @@ func bounce_ball() -> void:
 func _swing_chain(dt: float) -> void:
 	if not _chain_head or not is_inside_tree():
 		return
+	if _lead != Vector3.ZERO and _points: # led by the hand, not left to itself
+		var from := _chain_anchor()
+		var link := Gear.loose_length(loadout) / Gear.CHAIN_LINKS
+		_before = _points.duplicate()
+		for i in _points.size():
+			_points[i] = _points[i].lerp(from + global_basis.orthonormalized() * _lead * link * i, 1.0 - exp(-dt * 40.0)) if i > 0 else from
+		for i in range(1, _points.size()): # links do not stretch
+			_points[i] = _points[i - 1] + (_points[i] - _points[i - 1]).normalized() * link
+		var pace := clampf(1.0 / 240.0 / maxf(dt, 0.001), 0.0, 1.0) # what it needs to fly on by itself
+		for i in _points.size():
+			_before[i] = _points[i].lerp(_before[i], pace)
+		for i in Gear.CHAIN_LINKS:
+			_along(_links[i], (_points[i] + _points[i + 1]) * 0.5, _points[i + 1] - _points[i])
+		_along(_chain_head, _points[-1], _points[-1] - _points[-2])
+		return
 	var n := Gear.CHAIN_LINKS
 	var seg := Gear.loose_length(loadout) / n
 	var anchor := _chain_anchor()
@@ -787,7 +820,9 @@ func _draw_trail(state: int, t: float, heavy: bool) -> void:
 	mesh.clear_surfaces()
 	_trail.global_transform = Transform3D.IDENTITY
 	var k := Fighter.heavy_time(st, heavy)
-	if state == Fighter.ATTACK and st.ranged <= 0.0 and t > st.windup * k * 0.85 and t < (st.windup + st.active) * k + 0.08:
+	if _lead != Vector3.ZERO and _points:
+		_trail_pts.append([_points[-1], _points[-1] + (_points[-1] - _points[-2]).normalized() * maxf(0.25, Gear.part(loadout, "head").get("reach", 0.3))])
+	elif state == Fighter.ATTACK and st.ranged <= 0.0 and t > st.windup * k * 0.85 and t < (st.windup + st.active) * k + 0.08:
 		if st.chain:
 			_trail_pts.append([_points[-2], _points[-1]])
 		else:
@@ -1037,7 +1072,38 @@ func _pose_air() -> void:
 	_arm_r.rotation_degrees.z = lerpf(9, 12 * up + 22 * top + 42 * down, off)
 
 
+## The arm up high, the haft going round, the chain trailing behind it.
+func _pose_whirl(t: float) -> void:
+	var up := smoothstep(0.0, 0.2, t)
+	_brace(0.05, 1.0)
+	_reach[0] = 0.5
+	_arm_r.rotation_degrees = Vector3(lerpf(60, 168, up), 0, 8)
+	_arm_l.rotation_degrees = Vector3(35, 0, -38)
+	_body.rotation_degrees = Vector3(-4 + cos(_spin) * 4, sin(_spin) * 9, 0)
+	_head.rotation_degrees.y = -_body.rotation_degrees.y
+	var way := Vector3(sin(_spin), 0.05, cos(_spin)).normalized()
+	_grip.quaternion = (_body.quaternion * _arm_r.quaternion).inverse() * Quaternion(Vector3.UP, way)
+
+
+## From behind the head straight out to the front.
+func _pose_lash(t: float, k: float) -> void:
+	var a := ease(clampf(t / (Fighter.LASH_T[0] * k), 0, 1), 1.6)
+	var c := smoothstep(0.3, 1.0, clampf((t / k - Fighter.LASH_T[0] - Fighter.LASH_T[1]) / Fighter.LASH_T[2], 0, 1))
+	_brace(0.09, 1.0)
+	_reach[0] = lerpf(lerpf(0.45, ARM, a), 0.5, c)
+	_body.rotation_degrees = Vector3(lerpf(10, -24, a) * (1 - c), lerpf(-25, 22, a) * (1 - c), 0)
+	_head.rotation_degrees.y = -_body.rotation_degrees.y * 0.75
+	_leg_l.rotation_degrees.x += 14.0 * a * (1 - c)
+	_aim_weapon(lerpf(lerpf(165, 96, a), 38, c), lerpf(lerpf(170, 2, a), 55, c))
+
+
 func _pose_attack(t: float, heavy: bool, pitch: float, dir: int, slide: bool) -> void:
+	if dir == Fighter.WHIRL:
+		_pose_whirl(t)
+		return
+	if dir == Fighter.LASH:
+		_pose_lash(t, Fighter.heavy_time(st, heavy))
+		return
 	var k := Fighter.heavy_time(st, heavy)
 	var wind: float = st.windup * k
 	var act: float = st.active * k

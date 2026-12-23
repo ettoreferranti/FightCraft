@@ -211,7 +211,7 @@ func melee(a: Fighter, done: Array, first: bool) -> void:
 		if a.dir == Fighter.PLUNGE:
 			if not below(a, f):
 				continue
-		elif flat.length() - f.girth > a.st.reach + mods[2] + 0.45 or to.y > 1.9 or to.y < -2.6 - f.extra:
+		elif flat.length() - f.girth > a.st.reach - (Gear.CHAIN_LENGTH if a.st.whirl else 0.0) + mods[2] + 0.45 or to.y > 1.9 or to.y < -2.6 - f.extra:
 			continue
 		if a.dir != Fighter.PLUNGE and flat.length() > 0.5 and rad_to_deg(fwd.angle_to(flat)) > a.st.arc * mods[1] * 0.5 + 10.0:
 			continue
@@ -253,6 +253,59 @@ func _hit_thing(a: Fighter, body: Node3D, power: float) -> bool:
 	elif body.has_meta("block"):
 		return not _damage_block(body.get_meta("block"), a.st.structure * power * (1.75 if a.heavy else 1.0), a.id)
 	return false
+
+
+## The head of a chain weapon going round: whoever is inside its circle is hit and pushed out, about twice a second.
+func whirl(a: Fighter) -> void:
+	for f: Fighter in fighters.values():
+		var to := f.global_position - a.global_position
+		if a.is_friend(f) or f.state == Fighter.DEAD or clock - a.whirled.get(f.id, -9.0) < 0.55:
+			continue
+		if Vector2(to.x, to.z).length() - f.girth > a.whirl_reach() + 0.3 or to.y > 1.9 or to.y < -1.6 - f.extra or a._ray(a.center(), f.center(), Fighter.WORLD):
+			continue
+		f.swept = true
+		if strike(a, f, a.damage_out(), a.global_position, a.st.knock * a.strike_mods()[3], _pierce(a, f)) != "miss":
+			a.whirled[f.id] = clock
+		f.swept = false
+		if a.state != Fighter.ATTACK: # parried
+			return
+
+
+## Let go: straight ahead, at the first one in the way.
+func lash(a: Fighter, done: Array, first: bool) -> void:
+	var fwd := a.forward()
+	var best: Fighter = null
+	var least: float = a.st.reach + 0.45
+	for f: Fighter in fighters.values():
+		var to := f.global_position - a.global_position
+		var ahead := fwd.dot(to.slide(Vector3.UP))
+		if a.is_friend(f) or f.state == Fighter.DEAD or ahead < 0.0 or ahead - f.girth > least or to.y > 1.9 or to.y < -2.0 - f.extra:
+			continue
+		if (to.slide(Vector3.UP) - fwd * ahead).length() > 0.65 + f.girth or a._ray(a.center(), f.center(), Fighter.WORLD):
+			continue
+		best = f
+		least = ahead - f.girth
+	if done.is_empty() and best:
+		done.append(best)
+		var mods := a.strike_mods()
+		strike(a, best, a.damage_out(), a.global_position, a.st.knock * mods[3] * (1.0 + a.charge * 0.5), _pierce(a, best), a.st.guard + mods[4])
+	if not first or best:
+		return
+	var q := PhysicsShapeQueryParameters3D.new()
+	var ball := SphereShape3D.new()
+	ball.radius = 0.45
+	q.shape = ball
+	q.collision_mask = Fighter.WORLD | Fighter.PROPS
+	q.exclude = [a.get_rid()]
+	for i in range(1, ceili(a.st.reach / 0.7) + 1): # the first thing it meets
+		var at: Vector3 = a.center() + fwd * minf(i * 0.7, a.st.reach)
+		q.transform = Transform3D(Basis(), at)
+		var hits := get_world_3d().direct_space_state.intersect_shape(q, 8).filter(func(h): return h.collider is Prop or h.collider.has_meta("block"))
+		for h in hits:
+			if _hit_thing(a, h.collider, 1.0 + a.charge * 0.5):
+				Game.event.rpc("clink", [at])
+		if hits:
+			return
 
 
 ## Chain weapons hit where the swinging head really is, harder the faster it flies.
@@ -300,7 +353,7 @@ func strike(a: Fighter, f: Fighter, dmg: float, from: Vector3, knock: float, pie
 	var note := ""
 	var plain := dmg
 	var surprise := a != null and a.surprises()
-	if f.state != Fighter.BLOCK and f.forward().dot((f.global_position - from).slide(Vector3.UP).normalized()) > 0.5:
+	if f.state != Fighter.BLOCK and not (a and a.whirling()) and f.forward().dot((f.global_position - from).slide(Vector3.UP).normalized()) > 0.5:
 		dmg *= 1.6
 		note = "BACKSTAB!"
 	if a and a.st.ranged <= 0.0 and a.is_falling_attack():
@@ -366,7 +419,7 @@ func _hurt(f: Fighter, dmg: float, from: Vector3, knock: float, pierce: float, g
 			a.parried()
 	elif r == "guardbreak":
 		note = "GUARD BROKEN!"
-	elif r == "block" and a and a.st.tangle and f.tangle():
+	elif r == "block" and a and a.st.tangle and not a.whirling() and f.tangle():
 		note = "TANGLED!"
 	elif r == "hit" and f.held_on and note == "":
 		note = "UNSTOPPABLE!"
