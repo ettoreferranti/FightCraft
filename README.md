@@ -364,3 +364,9 @@ play uses the same path.
 | `tablet_mouse.gd`, `tools/ipad_mouse.swift` | Mouse support on iPad |
 
 Automated checks: `godot --headless --path . -- rules` (other modes are listed in `tools/autotest.gd`).
+
+## Recordings of fights
+
+When a person fights against computer fighters, the device that hosts writes down who stood where, did what and got hurt
+(folder `fights` in the game's own data folder). No names, nothing is sent anywhere, and only the last 40 fights are kept.
+`tools/fights.py` sums them up. It shows how the computer fighters do against real people.

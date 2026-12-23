@@ -9,6 +9,7 @@ var arena: Arena
 var fighters := {} # id -> Fighter
 var bots: Array = []
 var paths: Paths = null # the map computer fighters find their way with (host only)
+var record: Recorder = null
 var squads: Array = [] # computer fighters who play together
 var beaten := {} # fighter id -> ids of those they defeated
 var views: Array = []
@@ -102,6 +103,7 @@ func _ready() -> void:
 		castle.game_match = self
 		add_child(castle)
 	squads = Squad.form(self)
+	record = Recorder.of(self)
 	for p in arena.props:
 		p.crushed.connect(_on_crushed)
 	if Game.look == "rain":
@@ -109,6 +111,8 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
+	if record:
+		record.save()
 	Sfx.ambience("")
 
 
@@ -172,9 +176,13 @@ func _physics_process(dt: float) -> void:
 				crown.begin()
 			crown.update(dt)
 	_tell_fallen()
+	if record and live and not over:
+		record.update(dt)
 	var alive := fighters.values().filter(func(f): return f.state != Fighter.DEAD)
 	if not over and (crown.winner != 0 if crown else castle.lost if castle else _one_side(alive)):
 		over = true
+		if record: # the last blow too
+			record.update(1.0)
 		_over_t = 0.0
 		_winner = crown.winner if crown else castle.raiders()[0].id if castle else alive[0].id if alive else -1
 		Game.event.rpc("over", [_winner])

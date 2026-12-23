@@ -2,9 +2,11 @@ extends RefCounted
 ## Fights like somebody at the keyboard, to test the computer fighters: sees what the enemy does
 ## a moment late, aims a little off, and sticks to one trick (or changes between them).
 
-const TRICKS := ["rush", "heavy", "punish", "guard", "shove", "dodge", "stars", "jump", "circle", "drop", "high", "mix"]
+const TRICKS := ["rush", "heavy", "punish", "guard", "shove", "dodge", "stars", "jump", "circle", "hunt", "drop", "high", "mix"]
 const LATE := 13 # steps until they react, about 0.22 seconds
 const GEAR := {"handle": 1, "head": 4, "material": 3, "extra": 4, "offhand": 0, "armor": 2, "ranged": 4} # Davide's
+
+const TANK := {"handle": 0, "head": 4, "material": 3, "extra": 0, "offhand": 1, "armor": 3, "ranged": 0} # and Davide's, for the stone keep
 
 var trick := "mix"
 var late := LATE
@@ -44,7 +46,7 @@ func update(dt: float, foe: Fighter) -> void:
 	_bored += dt
 	if _now_t <= 0.0:
 		_now_t = randf_range(3.0, 7.0)
-		_now = TRICKS[randi() % (TRICKS.size() - 3)] if trick == "mix" else trick
+		_now = TRICKS[randi() % (TRICKS.size() - 4)] if trick == "mix" else trick
 	if _side_t <= 0.0:
 		_side_t = randf_range(0.7, 2.0)
 		_side = [-1.0, 1.0].pick_random()
@@ -141,6 +143,30 @@ func update(dt: float, foe: Fighter) -> void:
 			elif near and free and _f.stamina > 12.0:
 				_press(Dev.LIGHT)
 				_wait = 0.05
+		"hunt": # Davide on the stone keep: go to the edge above them, jump on them, give them no room
+			if to.y < -0.9 and _f.grounded:
+				# wait a step from the edge until they are right below, or on the ladder
+				move = Vector2(0, -1) if flat > 1.7 else Vector2.ZERO
+				if flat > 1.7 and _f.velocity.length() < 0.5: # something is in the way
+					move = Vector2(_side, -0.4)
+				if _brink(foe) and flat > 1.7:
+					move = Vector2.ZERO
+				if flat < 1.7 and to.y > -3.6 and free:
+					move = Vector2(0, -1)
+					_press(Dev.JUMP)
+					_wait = 0.05
+			elif not _f.grounded:
+				move = Vector2(0, -1) if flat > 0.4 else Vector2.ZERO
+				if flat < reach * 1.2 and to.y > -2.6 and _f.velocity.y < 0.0 and free:
+					_press(Dev.LIGHT)
+					_wait = 0.2
+			else:
+				move = Vector2(0, -1) if flat > 0.9 else Vector2.ZERO
+				if to.y > 1.4: # they are up there now: wait below for them
+					move = Vector2(_side * 0.5, 1.0) if flat < 3.0 else Vector2.ZERO
+				if near and free and _f.stamina > 12.0:
+					_press(Dev.LIGHT)
+					_wait = 0.05
 		"high": # up on a platform: shoot whoever comes, hit whoever climbs up
 			move = Vector2.ZERO
 			if flat < 2.6 and to.y > -2.4:
@@ -185,3 +211,10 @@ func update(dt: float, foe: Fighter) -> void:
 	if _hold > 0.0:
 		held |= 1 << Dev.BLOCK
 	_f.set_input(move, yaw, pitch, held, _presses)
+
+
+## Is there nothing to stand on one step further towards them?
+func _brink(foe: Fighter) -> bool:
+	var way := (foe.global_position - _f.global_position).slide(Vector3.UP).normalized() * 0.7
+	var at := _f.global_position + way + Vector3.UP * 0.5
+	return _f._ray(at, at + Vector3.DOWN * 1.6, Fighter.WORLD).is_empty()
