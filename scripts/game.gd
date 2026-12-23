@@ -102,9 +102,9 @@ func slot_name(s: Dictionary) -> String:
 
 func plain_name(s: Dictionary) -> String:
 	if s.has("foe"):
-		return BOSSES[s.foe][0] if BOSSES.has(s.foe) else "Raider" if s.foe == "raider" else "Elf"
+		return BOSSES[s.foe][0] if BOSSES.has(s.foe) else "Raider" if s.foe == "raider" else "Schmutzli" if s.has("costume") else "Elf"
 	if s.bot:
-		return "Santa" if costume(s) == "santa" else s.nick
+		return {"santa": "Santa", "schmutzli": "Schmutzli"}.get(costume(s), s.nick)
 	var n: String = COLOR_NAMES[color_no(s)]
 	if teams: # Red 1, Red 2 ...
 		n += " %d" % (slots.filter(func(x): return x.team == s.team and x.id < s.id).size() + 1)
@@ -143,18 +143,16 @@ func side_name(s: Dictionary) -> String:
 	return COLOR_NAMES[s.team] + " team" if teams else slot_name(s)
 
 
-## At Christmas the first computer fighter is Santa and the others are his elves.
+## At Christmas the first computer fighter is Santa, the second is Schmutzli and the others are elves.
 func costume(s: Dictionary) -> String:
 	if s.has("foe"):
-		return s.foe if s.foe not in ["dragon", "raider"] else ""
+		return s.get("costume", s.foe) if s.foe not in ["dragon", "raider"] else ""
 	if look != "christmas":
 		return ""
 	if not s.bot or together():
 		return "hat"
-	for x in slots:
-		if x.bot:
-			return "santa" if x.id == s.id else "elf"
-	return "elf"
+	var here := slots.filter(func(x): return x.bot).map(func(x): return x.id)
+	return {0: "santa", 1: "schmutzli"}.get(here.find(s.id), "elf")
 
 
 # --- starting and stopping ------------------------------------------------
@@ -639,6 +637,8 @@ func start_fight() -> void:
 	for s in slots:
 		if costume(s) == "santa":
 			s.loadout = Gear.SANTA.duplicate()
+		elif costume(s) == "schmutzli":
+			s.loadout = Gear.SCHMUTZLI.duplicate()
 		elif costume(s) == "elf": # elves are dressed by Rig
 			s.loadout.erase("look")
 	twist = Twists.pick(fixed_twist, _last_twist, _plain_rounds, _twist_bag) if not castle else ""
@@ -673,6 +673,8 @@ func _call_boss() -> void:
 	for i in Boss.elves(n):
 		var l: Dictionary = Gear.PRESETS[0].merged({"offhand": 0, "ranged": 0, "armor": 0}, true)
 		slots.append(foe.merged({"id": 901 + i, "foe": "elf", "hp": 55.0, "loadout": l, "color": 2, "level": clampi(bot_level, 1, 2)}))
+		if i == 0: # Schmutzli comes with them, no stronger than they are
+			slots[-1].merge({"costume": "schmutzli", "color": 3, "loadout": Gear.SCHMUTZLI.merged({"armor": 0, "extra": 0, "ranged": 0}, true)}, true)
 
 
 ## Places for the raiders. Those who fall come again as somebody else in the same wave or the next.
