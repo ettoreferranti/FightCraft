@@ -141,9 +141,12 @@ for becoming champion. It never goes down, and unlocks 56 weapons, hats, skins, 
 the road (see "Road to Glory" in the menu). Locked things can be tried on at the workbench, but not
 taken into a fight. In the menu, grey mannequins show each reward; a padlock means still locked. Each computer has its own glory, shared by everybody who plays on it.
 
+**Health:** *Settings* has four amounts (normal is 125 points). The host's choice counts for everybody, from the next
+round on. All settings are remembered, also the weather and twist chosen in the lobby.
+
 **Computer fighters** can be easy, normal, hard or legendary: in the lobby, press one of the four pictures to add it
 (press a fighter's picture to remove them). The pause menu changes them all at once.
-Hard and legendary ones see your blows coming, and are worth 1.5 and 2 times the glory (easy: 0.7).
+Hard and legendary ones see your blows coming, strike back when you miss, turn arrows back at you, and are worth 1.5 and 2 times the glory (easy: 0.7).
 
 ## Good to know
 

@@ -53,6 +53,7 @@ func _ready() -> void:
 	DirAccess.remove_absolute(Glory.path)
 	Glory.total = 0 if OS.get_cmdline_user_args()[0] in ["glory", "road"] else 99999 # other checks have everything unlocked
 	Game.bot_level = 1
+	Game.health = 1 if OS.get_cmdline_user_args()[0] in ["raid", "levels", "bots"] else 0 # the others count on 100
 	Game.blood = true
 	var a := OS.get_cmdline_user_args()
 	for x in a:
@@ -1809,8 +1810,19 @@ func _glory() -> void:
 
 ## Every level against the next one, with the same gear.
 func _levels() -> void:
-	var n := int(_args.get("n", "24"))
-	for low in 3:
+	Game.start_local()
+	Game._req_add("test1", Gear.PRESETS[0])
+	for l in Bot.LEVELS.size():
+		Game.add_bot_of(l)
+	Game.start_fight()
+	var all: Array = Game.match_node.fighters.values()
+	_check(all.all(func(f): return f.hp == all[0].hp and f.stamina == 100.0) and Bot.LEVELS.all(func(l): return l.damage <= 1.0)
+		and Gear.PRESETS.all(func(g): return Gear.cost(g) <= Gear.BUDGET), "nobody cheats: same health and stamina, no stronger blows, gear anybody can afford")
+	Game.leave()
+	Game.bot_level = 1
+	await _steps(3)
+	var n := int(_args.get("n", "40"))
+	for low in ([int(_args.low)] if _args.has("low") else range(3)):
 		var won := [0, 0]
 		for i in n:
 			var gear: Dictionary = Gear.PRESETS[i / 2 % Gear.PRESETS.size()]
@@ -2495,6 +2507,19 @@ func _twists() -> void:
 	Game._twist_bag = []
 	Game.load_settings()
 	_check(Game._twist_bag == ["moon"] and Game._last_twist == "bouncy", "and that is remembered after closing the game")
+	Game.choose_look("rain")
+	Game.choose_twist("moon")
+	Game.set_health(3)
+	Game.fixed_look = ""
+	Game.fixed_twist = "never"
+	Game.health = 0
+	Game.load_settings()
+	_check(Game.fixed_look == "rain" and Game.fixed_twist == "moon" and Game.health == 3, "weather, twist and health are remembered too")
+	Game.choose_look("sun")
+	Game.choose_twist("never")
+	var strong := await _round(sword, sword)
+	_check(strong[0].hp == 200.0 and strong[0].max_hp == 200.0, "very high health: 200 points")
+	Game.set_health(0)
 	_check(Twists.pick("never", "") == "" and Twists.pick("always", "moon") not in ["", "moon"] and Twists.pick("glass", "glass") == "glass", "never, always, and a chosen one")
 	# whole matches, one round after the other
 	for choice in ["always", "surprise"]:
@@ -3251,6 +3276,9 @@ func _padmenu() -> void:
 	await _pad_press(JOY_BUTTON_DPAD_DOWN)
 	await _pad_press(JOY_BUTTON_DPAD_RIGHT)
 	_check(Game.mouse == 2, "Settings: down to the mouse speed, right makes it faster")
+	await _pad_press(JOY_BUTTON_DPAD_DOWN)
+	await _pad_press(JOY_BUTTON_DPAD_RIGHT)
+	_check(Game.health == 1, "below it the health")
 	await _pad_press(JOY_BUTTON_DPAD_DOWN)
 	await _pad_press(JOY_BUTTON_DPAD_DOWN)
 	_check(focus.call() == "Back", "down again twice is Back")

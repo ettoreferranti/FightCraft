@@ -10,14 +10,15 @@ const NAMES := [
 ]
 
 # think: seconds between decisions. defend: how often an attack is answered.
-# attack: how often a chance is used. aim: shooting error. damage: on what their blows do.
+# attack: how often a chance is used. aim: shooting error. damage: on what their blows do; never above 1, nobody cheats: the better ones only fight better.
 # parry: how often a blocked blow is met at the last moment. shove: how often a push into a danger is seen.
+# cunning: how often they use an opening, chase archers and parry shots.
 # react: seconds until an attack is noticed (0: only when they happen to think).
 const LEVELS := [
-	{"name": "easy", "think": [0.7, 1.4], "defend": 0.15, "attack": 0.6, "aim": 0.12, "damage": 0.7, "react": 0.0, "parry": 0.0, "shove": 0.1, "glory": 0.7},
-	{"name": "normal", "think": [0.3, 0.75], "defend": 0.45, "attack": 1.0, "aim": 0.02, "damage": 1.0, "react": 0.0, "parry": 0.0, "shove": 0.35, "glory": 1.0},
-	{"name": "hard", "think": [0.2, 0.5], "defend": 0.55, "attack": 1.0, "aim": 0.0, "damage": 1.0, "react": 0.16, "parry": 0.15, "shove": 0.6, "glory": 1.5},
-	{"name": "legendary", "think": [0.1, 0.28], "defend": 0.85, "attack": 1.0, "aim": 0.0, "damage": 1.0, "react": 0.07, "parry": 0.35, "shove": 0.85, "glory": 2.0},
+	{"name": "easy", "think": [0.7, 1.4], "defend": 0.15, "attack": 0.6, "aim": 0.12, "damage": 0.7, "react": 0.0, "parry": 0.0, "shove": 0.1, "cunning": 0.0, "glory": 0.7},
+	{"name": "normal", "think": [0.3, 0.75], "defend": 0.45, "attack": 1.0, "aim": 0.02, "damage": 1.0, "react": 0.0, "parry": 0.0, "shove": 0.35, "cunning": 0.0, "glory": 1.0},
+	{"name": "hard", "think": [0.15, 0.4], "defend": 0.7, "attack": 1.0, "aim": 0.0, "damage": 1.0, "react": 0.2, "parry": 0.25, "shove": 0.6, "cunning": 0.4, "glory": 1.5},
+	{"name": "legendary", "think": [0.05, 0.15], "defend": 0.95, "attack": 1.0, "aim": 0.0, "damage": 1.0, "react": 0.14, "parry": 0.6, "shove": 0.9, "cunning": 1.0, "glory": 2.0},
 ]
 
 var level := -1 # -1: whatever the game is set to
@@ -25,6 +26,9 @@ var _saw := false # the enemy's current attack
 var _answer := -1.0 # seconds until it is answered
 var _tired := false
 var _parry := false # the answer will be a parry
+var _shots := {} # arrows it has thought about
+var _shot_in := -1.0 # seconds until the guard goes up against one
+var _opening := false # the enemy missed or reels, already used
 var _around := 1.0 # which way around a danger
 var _around_t := 0.0
 var _off := 0.0 # aiming error
@@ -93,7 +97,7 @@ func update(dt: float, fighters: Array) -> void:
 		move = Vector2(_strafe * 0.5, 1)
 	# hurt: go for a healing flask if it is closer than the enemy
 	var flask := _nearest_flask()
-	if _f.hp < 65.0 and flask != Vector3.INF and _f.global_position.distance_to(flask) < flat:
+	if _f.hp < _f.max_hp * 0.65 and flask != Vector3.INF and _f.global_position.distance_to(flask) < flat:
 		var tf := flask - _f.global_position
 		yaw = atan2(-tf.x, -tf.z)
 		move = Vector2(0, -1)
@@ -127,7 +131,8 @@ func update(dt: float, fighters: Array) -> void:
 	elif absf(to.y) > 1.7 and flat < want + 1.0: # right above or below: go around and find a way
 		_detour = randf_range(0.8, 1.8)
 		_detour_side = [-1.0, 1.0].pick_random()
-	if flat > 8.0 and _f.stamina > 70.0:
+	var archer: bool = skill.cunning > 0.9 and foe.st.ranged > 0.0 and not ranged # no rest for them
+	if flat > (4.5 if archer else 8.0) and _f.stamina > (40.0 if archer else 70.0):
 		_running = true
 	elif flat < 4.0 or _f.stamina < 35.0:
 		_running = false
@@ -135,6 +140,8 @@ func update(dt: float, fighters: Array) -> void:
 	_hold_block -= dt
 	if skill.react > 0.0:
 		_watch(foe, flat, skill, dt)
+		_watch_shots(skill, dt)
+		_find_opening(foe, flat < want + 0.6, skill)
 		if _tired and flat < 5.0 and not ranged: # catch some breath out of reach
 			move = Vector2(_strafe * 0.7, 1.0)
 	if ranged and skill.react > 0.0: # aim where the enemy will be
@@ -155,10 +162,13 @@ func update(dt: float, fighters: Array) -> void:
 			else:
 				_press(Dev.DODGE)
 		elif near and skill.react > 0.0:
-			if not _tired and _hold_block <= 0.0:
+			var wait: bool = skill.cunning > 0.9 and _answer >= 0.0 # first the guard, then the answer
+			if not _tired and _hold_block <= 0.0 and not wait:
 				# a raised guard is shoved aside, somebody reeling gets the big blow
 				if foe.state == Fighter.BLOCK:
 					_press([Dev.SHOVE, Dev.HEAVY, Dev.LIGHT].pick_random())
+				elif skill.cunning > 0.9 and foe.state == Fighter.STUN: # the big blow if it lands in time
+					_press(Dev.HEAVY if foe._stun_len - foe.state_t > _f.st.windup * Fighter.heavy_time(_f.st, true) else Dev.LIGHT)
 				elif foe.state == Fighter.STUN and foe.state_t < 0.15:
 					_press([Dev.LIGHT, Dev.HEAVY].pick_random())
 				else:
@@ -279,6 +289,41 @@ func _watch(foe: Fighter, flat: float, skill: Dictionary, dt: float) -> void:
 				_press(Dev.DODGE)
 			else:
 				_hold_block = 0.7
+
+
+## Good fighters turn arrows and knives back.
+func _watch_shots(skill: Dictionary, dt: float) -> void:
+	var arrows: Dictionary = _f.match_ref._arrows
+	for id in arrows:
+		var w: Dictionary = arrows[id]
+		var by: Fighter = _f.match_ref.fighters.get(w.owner)
+		if _shots.has(id) or w.vel == Vector3.ZERO or not by or by.is_friend(_f):
+			continue
+		var to: Vector3 = _f.center() - w.node.global_position
+		var t: float = to.dot(w.vel) / w.vel.length_squared()
+		if t < 0.0 or t > 0.35 or (to - w.vel * t).length() > 0.9:
+			continue
+		_shots[id] = true
+		if randf() < skill.defend * skill.cunning and _f.state in [Fighter.IDLE, Fighter.BLOCK]:
+			_shot_in = maxf(0.0, t - 0.1)
+	if _shot_in >= 0.0:
+		_shot_in -= dt
+		if _shot_in < 0.0:
+			_press(Dev.BLOCK)
+			_hold_block = 0.3
+
+
+## The enemy's blow is spent, or they reel: strike at once.
+func _find_opening(foe: Fighter, near: bool, skill: Dictionary) -> void:
+	var open: bool = foe.state == Fighter.STUN or foe.state == Fighter.ATTACK and foe.st.ranged <= 0.0 \
+		and foe.state_t > (foe.st.windup + foe.st.active) * Fighter.heavy_time(foe.st, foe.heavy)
+	if not open:
+		_opening = false
+	elif near and not _opening:
+		_opening = true
+		if randf() < skill.cunning:
+			_hold_block = 0.0
+			_think = 0.0
 
 
 ## Somebody sneaking is only noticed up close or in plain view nearby.

@@ -25,6 +25,8 @@ var settings_path := "user://settings.cfg"
 # settings of this computer only
 const SOUND := [["off", -80.0], ["quiet", -14.0], ["normal", 0.0]]
 const MOUSE := [["slow", 0.6], ["normal", 1.0], ["fast", 1.6], ["very fast", 2.4]]
+const HEALTH := [["low", 100.0], ["normal", 125.0], ["high", 160.0], ["very high", 200.0]]
+var health := 1 # of everybody at the start of a round, the host decides
 var blood := true
 var sound := 2
 var mouse := 1
@@ -542,6 +544,7 @@ func _check_all_ready() -> void:
 
 func choose_look(l: String) -> void:
 	fixed_look = l
+	_save_settings()
 	if phase == "lobby" and l: # so that Santa shows up in the list
 		look = l
 		_push()
@@ -579,6 +582,8 @@ func start_fight() -> void:
 		for s in slots:
 			s.crafted = s.loadout # given back after the round
 			s.loadout = Twists.hammer(s.loadout)
+	for s in slots:
+		s.hp = HEALTH[health][1]
 	if boss_fight:
 		_call_santa()
 	info = ""
@@ -702,6 +707,13 @@ func load_settings() -> void:
 	sound = clampi(int(c.get_value("sound", "level", 2)), 0, SOUND.size() - 1)
 	mouse = clampi(int(c.get_value("input", "mouse", 1)), 0, MOUSE.size() - 1)
 	bot_level = clampi(int(c.get_value("bots", "level", 1)), 0, Bot.LEVELS.size() - 1)
+	health = clampi(int(c.get_value("rules", "health", 1)), 0, HEALTH.size() - 1)
+	fixed_look = str(c.get_value("rules", "weather", ""))
+	if fixed_look not in Looks.ALL:
+		fixed_look = ""
+	fixed_twist = str(c.get_value("rules", "twist", "surprise"))
+	if fixed_twist not in Twists.all_choices():
+		fixed_twist = "surprise"
 	_twist_bag = Array(c.get_value("twists", "bag", [])).filter(func(t): return Twists.INFO.has(t))
 	_last_twist = str(c.get_value("twists", "last", ""))
 	_apply_sound()
@@ -714,6 +726,9 @@ func _save_settings() -> void:
 	c.set_value("sound", "level", sound)
 	c.set_value("input", "mouse", mouse)
 	c.set_value("bots", "level", bot_level)
+	c.set_value("rules", "health", health)
+	c.set_value("rules", "weather", fixed_look)
+	c.set_value("rules", "twist", fixed_twist)
 	c.set_value("twists", "bag", _twist_bag)
 	c.set_value("twists", "last", _last_twist)
 	c.save(settings_path)
@@ -746,6 +761,17 @@ func set_bot_level(level: int) -> void:
 	for f in (match_node.fighters.values() if match_node else []):
 		if f.info.bot:
 			f.info.level = level
+	_save_settings()
+
+
+## From the next round on.
+func set_health(amount: int) -> void:
+	health = amount
+	_save_settings()
+
+
+func choose_twist(t: String) -> void:
+	fixed_twist = t
 	_save_settings()
 
 

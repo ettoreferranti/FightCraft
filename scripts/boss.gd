@@ -14,6 +14,7 @@ const LANDS := 2.4 # how close to a landing is too close
 const WAVE := 9.0 # metres per second
 const WAVE_END := 11.0
 const POP := 2.8 # how far an exploding present reaches
+const TOUGH := 1.25 # his blows were tuned for 100 health, now it is normally 125
 const HELPED_AT := 50.0 # health of somebody who was helped up
 const HELP_TIME := 3.0
 
@@ -248,7 +249,7 @@ func _sweep() -> void:
 		if f in _hit_already or flat.length() > REACH + 0.3 or to.y > 4.5 or flat.length() > 0.8 and rad_to_deg(forward().angle_to(flat)) > 80.0:
 			continue
 		_hit_already.append(f)
-		if match_ref._hurt(f, 30.0, global_position, 2.6, 0.2, 0.35, "", true, self) == "parry":
+		if match_ref._hurt(f, 30.0 * TOUGH, global_position, 2.6, 0.2, 0.35, "", true, self) == "parry":
 			return
 
 
@@ -290,7 +291,7 @@ func _land() -> void:
 		var to := f.global_position - global_position
 		if to.slide(Vector3.UP).length() < LANDS and to.y < 2.0:
 			done.append(f.id)
-			match_ref._hurt(f, 30.0, global_position, 2.4, 0.2, 0.0, "STOMPED!", false)
+			match_ref._hurt(f, 30.0 * TOUGH, global_position, 2.4, 0.2, 0.0, "STOMPED!", false)
 	waves.append([global_position, LANDS - 0.6, done])
 	_follow_up(0.3)
 
@@ -306,7 +307,7 @@ func _roll_waves(dt: float) -> void:
 			if f.id in w[2] or not f.grounded or f.global_position.y > 0.6:
 				continue
 			if absf((f.global_position - w[0]).slide(Vector3.UP).length() - w[1]) < 0.4:
-				if match_ref._hurt(f, 15.0, w[0], 1.6, 0.2, 0.0, "", false) != "miss":
+				if match_ref._hurt(f, 15.0 * TOUGH, w[0], 1.6, 0.2, 0.0, "", false) != "miss":
 					w[2].append(f.id)
 
 
@@ -350,7 +351,7 @@ func _drop_gifts(dt: float) -> void:
 		for f: Fighter in _enemies():
 			var d := f.global_position.distance_to(at)
 			if d < POP and not f._ray(f.center(), at + Vector3.UP * 0.5, WORLD):
-				match_ref._hurt(f, lerpf(28.0, 12.0, d / POP), at, 1.8, 0.2, 0.0, "MERRY CHRISTMAS!", false)
+				match_ref._hurt(f, lerpf(28.0, 12.0, d / POP) * TOUGH, at, 1.8, 0.2, 0.0, "MERRY CHRISTMAS!", false)
 		for i in arena.blocks.size():
 			if arena.blocks[i].hp > 0.0 and arena.blocks[i].node.global_position.distance_to(at) < 2.0:
 				match_ref._damage_block(i, 70.0, id)

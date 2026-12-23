@@ -531,6 +531,12 @@ func _thing(stage: Node3D, what: String) -> void:
 		"sound1": _bars(stage, 1, 3, gold.albedo_color)
 		"sound2": _bars(stage, 3, 3, gold.albedo_color)
 		"mouse0", "mouse1", "mouse2", "mouse3": _bars(stage, int(what.right(1)) + 1, 4, Color("6db4ff"))
+		"health0", "health1", "health2", "health3":
+			var k := 0.62 + 0.19 * int(what.right(1))
+			var red := Gear.mat(Color("d8303a"))
+			for side in [-1, 1]:
+				Gear.add(stage, Gear.ball(0.17 * k), Vector3(0.125 * side, 0.12, 0) * k, red)
+			Gear.add(stage, Gear.cyl(0.262, 0.0, 0.4, 24), Vector3(0, -0.14, 0) * k, red).scale = Vector3(k, k, k * 0.6)
 		"blood0": _none(stage)
 		"blood1":
 			var red := Gear.mat(Color("b3121a"))
