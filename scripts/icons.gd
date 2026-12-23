@@ -155,6 +155,9 @@ func _looks(stage: Node3D, row: String, i: int) -> void:
 	elif row == "back":
 		turn = PI + 0.45
 		_look_at(1.25, 1.75)
+	elif row == "shoes":
+		turn = 0.7
+		_look_at(0.2, 0.75)
 	elif row == "outfit":
 		_look_at(0.98, 1.6)
 	else:

@@ -22,6 +22,7 @@ var _face_near := 0.0
 var _turn := 0.0
 var _bars: Array = []
 var _rig := Rig.new()
+var _feet_near := 0.0
 var _title := Label.new()
 var _desc := Label.new()
 var _money := Label.new()
@@ -307,7 +308,8 @@ func _process(dt: float) -> void:
 	var at: String = _shown()[_row].key if _page == 1 else ""
 	var ease_in := 1.0 - exp(-dt * 7.0)
 	_face_near = lerpf(_face_near, 1.0 if at in Wardrobe.FACE_ROWS else 0.0, ease_in)
-	_rig._grip.visible = _face_near < 0.3 # no hammer in front of the hat
+	_feet_near = lerpf(_feet_near, 1.0 if at == "shoes" else 0.0, ease_in)
+	_rig._grip.visible = maxf(_face_near, _feet_near) < 0.3 # no hammer in front of the hat
 	_turn = lerpf(_turn, PI if at == "back" else 0.0, ease_in)
-	_cam.position = Vector3(0, 1.25, -4.1).lerp(Vector3(0, 1.72, -2.1), _face_near)
+	_cam.position = Vector3(0, 1.25, -4.1).lerp(Vector3(0, 1.72, -2.1), _face_near).lerp(Vector3(0, 0.45, -1.9), _feet_near)
 	_rig.rotation.y = _turn + sin(Time.get_ticks_msec() * 0.0007) * 0.9

@@ -70,8 +70,8 @@ const ANKLE := 0.05
 var _bones := {} # limb -> {upper, lower, foot, length, fold}
 var _reach := [ARM, ARM, LEG, LEG] # right arm, left arm, right leg, left leg
 var _reach_now: Array = []
-var _cape: Node3D
-var _cape_low: Node3D
+var _cloths: Array = [] # capes, skirts, flaps
+var _portrait: Node3D # Lucy's face on her cloak
 var _cape_a := 0.0
 var _cape_b := 0.0
 var _vy := 0.0
@@ -161,20 +161,17 @@ func setup(l: Dictionary, color: Color, show := "") -> void:
 	Gear.add(_body, Gear.cyl(wide.x, wide.y, 0.46, 14), Vector3(0, 0.33, 0), armor).scale.z = 0.62
 	Gear.add(_body, Gear.ball(wide.x), Vector3(0, 0.55, 0), armor).scale = Vector3(1, 0.35, 0.62) # shoulders
 	Gear.add(_body, Gear.cyl(wide.y, wide.z, 0.16, 14), Vector3(0, 0.02, 0), dark).scale.z = 0.72
-	Gear.add(_body, Gear.cyl(wide.y + 0.015 * bulk, wide.y + 0.015 * bulk, 0.08, 14), Vector3(0, 0.08, 0), dark).scale.z = 0.86
+	Gear.add(_body, Gear.cyl(wide.y + 0.015 * bulk, wide.y + 0.015 * bulk, 0.08, 24), Vector3(0, 0.08, 0), dark).scale.z = 0.86 if _look.build == 3 else 0.82
 	var front := cloth if _look.outfit in [2, 3, 4] else armor
 	if _look.body == 1:
 		Gear.add(_body, Gear.ball(wide.x * 0.72), Vector3(0, 0.42, -wide.x * 0.3), front).scale = Vector3(1, 0.62, 0.62)
 	if _look.build == 3: # a proud belly
 		Gear.add(_body, Gear.ball(wide.y * 1.12), Vector3(0, 0.2, -0.03), front).scale = Vector3(1, 0.9, 0.86)
-	Wardrobe.add_outfit(_body, _look, suit, wide, 0.72 if _look.build != 3 else 0.88, _movers)
-	_cape = _pivot(_body, Vector3(0, 0.55, wide.x * 0.65))
-	Gear.add(_cape, Gear.box(0.4, 0.4, 0.03), Vector3(0, -0.19, 0), cloth)
-	_cape_low = _pivot(_cape, Vector3(0, -0.38, 0))
-	Gear.add(_cape_low, Gear.box(0.44, 0.4, 0.028), Vector3(0, -0.19, 0), cloth)
-	_cape.visible = _look.back in [0, 7]
-	if _look.back == 7:
-		Wardrobe.add_lucy(_cape, _cape_low, suit)
+	_cloths.clear()
+	_portrait = null
+	Wardrobe.add_outfit(_body, _look, suit, wide, 0.72 if _look.build != 3 else 0.88, _cloths, 0.088 * _thick + 0.02)
+	if _look.back in [0, 7]:
+		_add_cape(wide, cloth.albedo_color if _look.back == 0 else suit)
 	Wardrobe.add_back(_body, _look, color, wide.x * 0.62, _movers)
 	_head = _pivot(_body, Vector3(0, 0.6, 0))
 	Gear.add(_head, Gear.ball(0.17), Vector3(0, 0.17, 0), skin)
@@ -200,10 +197,11 @@ func setup(l: Dictionary, color: Color, show := "") -> void:
 		Gear.add(_head, Gear.box(0.05, 0.22, 0.34), Vector3(0, 0.48, 0.04), cloth) # plume
 	_arm_r = _limb(_body, Vector3(wide.x + 0.05 * bulk, 0.52, 0), armor, skin, ARM, tier)
 	_arm_l = _limb(_body, Vector3(-wide.x - 0.05 * bulk, 0.52, 0), armor, skin, ARM, tier)
-	var boots := grey if show and show != "color" else Gear.mat(Wardrobe.pick(_look, "color").col)
 	var apart := 0.13 * lerpf(1.0, wide.z / (0.2 * bulk), 0.6)
-	_leg_r = _limb(self, Vector3(apart, 0.85, 0), armor, boots, LEG, 0)
-	_leg_l = _limb(self, Vector3(-apart, 0.85, 0), armor, boots, LEG, 0)
+	_leg_r = _limb(self, Vector3(apart, 0.85, 0), armor, armor, LEG, 0)
+	_leg_l = _limb(self, Vector3(-apart, 0.85, 0), armor, armor, LEG, 0)
+	for leg in [_leg_r, _leg_l]:
+		Wardrobe.add_shoes(_bones[leg].lower, _bones[leg].foot, _look, suit, skin, grey if show and show not in ["color", "shoes"] else null, LEG * 0.5, _thick * 1.2, 1.0 if leg == _leg_r else -1.0)
 	_grip = _pivot(_arm_r, Vector3(0, -0.56, 0))
 	var weapon := Gear.build_weapon(l)
 	_grip.add_child(weapon)
@@ -247,7 +245,7 @@ func setup(l: Dictionary, color: Color, show := "") -> void:
 
 
 func _on_back(w: Node3D) -> void:
-	w.position = Vector3(0.05, 0.3, 0.2)
+	w.position = Vector3(0.05, 0.3, 0.24 if _look.back in [0, 7] else 0.2)
 	w.rotation_degrees = Vector3(0, 0, -40)
 
 
@@ -278,11 +276,14 @@ func dress_up(costume: String) -> void:
 	var cloth := Gear.mat(Color("1f7a3a")) if costume == "elf" else red
 	if costume in ["santa", "elf"]:
 		for c in _head.get_children() + _body.get_children():
-			if c is MeshInstance3D or c == _cape:
+			if c is MeshInstance3D or c == _portrait:
 				c.visible = false
 		for m in _movers:
 			m[0].visible = false
 		_movers.clear()
+		for c: Cloth in _cloths:
+			c.node.free()
+		_cloths.clear()
 		Gear.add(_head, Gear.ball(0.18), Vector3(0, 0.17, 0), Gear.mat(Color("e8b08c")))
 		for x in [-1.0, 1.0]:
 			Gear.add(_head, Gear.ball(0.027), Vector3(x * 0.06, 0.2, -0.165), Gear.mat(Color.BLACK))
@@ -354,8 +355,6 @@ func _limb(parent: Node3D, pos: Vector3, upper: Material, lower: Material, lengt
 	var foot: Node3D = null
 	if leg:
 		foot = _pivot(low, Vector3(0, -half, 0))
-		Gear.add(foot, Gear.box(0.115, 0.08, 0.17), Vector3(0, -0.01, 0.0), lower)
-		Gear.add(foot, Gear.ball(0.0575), Vector3(0, -0.018, -0.1), lower).scale = Vector3(1, 0.56, 1.5)
 	else:
 		Gear.add(low, Gear.ball(0.062), Vector3(0, -half, 0), lower)
 	_bones[n] = {"upper": up, "lower": low, "foot": foot, "length": length, "fold": 1.0 if leg else -1.0}
@@ -381,7 +380,7 @@ func _body_tilt() -> float:
 func _merge(parent: Node3D) -> void:
 	var groups := {} # how shiny it is -> shapes
 	for c in parent.get_children():
-		if c == _trail:
+		if c == _trail or c.has_meta("cloth"):
 			continue
 		if c is MeshInstance3D:
 			if not c.visible:
@@ -441,6 +440,8 @@ func _find_meshes() -> void:
 
 func _cover() -> void:
 	for m in _meshes:
+		if m.has_meta("cloth"): # has its own
+			continue
 		m.material_overlay = _skin if _flash > 0.0 or _blood > 0.0 else null
 
 
@@ -448,7 +449,9 @@ func _cover() -> void:
 func shade(col: Color) -> void:
 	_skin.set_shader_parameter("flash", col)
 	for m in _meshes:
-		m.material_overlay = _skin
+		m.material_overlay = null if m.has_meta("cloth") else _skin
+	for c: Cloth in _cloths:
+		c.flash(col)
 
 
 func flash(col: Color) -> void:
@@ -473,6 +476,8 @@ func bloody(amount: float) -> void:
 		return
 	_blood = amount
 	_skin.set_shader_parameter("blood", amount)
+	for c: Cloth in _cloths:
+		c.stain(amount)
 	_cover()
 
 
@@ -535,10 +540,45 @@ func pose(state: int, t: float, heavy: bool, speed: float, grounded: bool, pitch
 		for i in 4:
 			_bend(limbs[i], _reach_now[i])
 		_grip.position.y = -_reach_now[0]
+	_hang_cloth(dt)
 	_swing_chain(dt)
 	_draw_trail(state, t, heavy)
 	if holding_side and loadout.head == 6 and state != Fighter.ATTACK:
 		Gear.pull_bow(_side_w, 0.0)
+
+
+func _hang_cloth(dt: float) -> void:
+	if _cloths.is_empty() or not is_inside_tree() or dt <= 0.0:
+		return
+	var from := _body.global_transform.affine_inverse()
+	var legs := []
+	for leg in [_leg_l, _leg_r]:
+		legs.append([from * leg.global_position, from * _bones[leg].lower.global_position, from * _bones[leg].foot.global_position])
+	var ground: float = get_parent_node_3d().global_position.y if get_parent_node_3d() is Fighter else global_position.y - position.y - 9.0
+	for c: Cloth in _cloths:
+		c.step(dt, legs, ground)
+	if _portrait:
+		_portrait.transform = _cloths[-1].spot(2)
+
+
+func _add_cape(wide: Vector3, col: Color) -> void:
+	var x := wide.x * 0.92
+	var back := Wardrobe._torso(0.0, 0.5, wide, _look, false) + 0.03
+	var look := {"col": col, "col2": col.darkened(0.25), "bulge": Vector2(back - 0.02, 0.07), "fold": 0.028, "folds": 2.6}
+	if _look.back == 7:
+		look.merge({"col2": col.lightened(0.55), "pattern": Cloth.LUCY, "fold": 0.01, "folds": 1.7}, true)
+	var over: float = {1: 0.05, 2: 0.09}.get(_look.outfit, 0.0) # outside the skirt
+	_cloths.append(Cloth.new(_body, 1.0, [Vector3(-x, 0.575, 0.02), Vector3(x, 0.575, 0.02)], 0.96, 0.09, wide.z + over, 0.088 * _thick + 0.02 + over, look))
+	var collar := TorusMesh.new()
+	collar.inner_radius = 0.085
+	collar.outer_radius = 0.145
+	collar.rings = 20
+	collar.ring_segments = 8
+	Gear.add(_body, collar, Vector3(0, 0.61, 0.015), Gear.mat(col.darkened(0.12), 0.0, 0.92), Vector3(8, 0, 0)).scale = Vector3(1.15, 0.8, 1.0)
+	Gear.add(_body, Gear.ball(0.026), Vector3(0, 0.6, -0.128), Gear.mat(Color("d6a63a"), 1.0)).scale.z = 0.5
+	if _look.back == 7:
+		_portrait = _pivot(_body, Vector3.ZERO)
+		Wardrobe.add_lucy(_portrait)
 
 
 ## The hips sit as high as the straighter leg allows, so a foot is always on the ground
@@ -587,15 +627,12 @@ func _momentum(dt: float, grounded: bool, state: int) -> void:
 		_dip_v += (-_dip * 170.0 - _dip_v * 19.0) * h
 		_dip = clampf(_dip + _dip_v * h, -0.03, 0.34)
 		left -= h
-	# the cape trails behind, its lower half a moment later
+	# long hair trails behind, its end a moment later
 	var local := global_basis.inverse() * _lean
 	var blow := clampf(-local.z * 0.13, -0.05, 0.95) + clampf(-_vy * 0.13, -0.15, 1.3)
 	blow += sin(_clock * 9.0) * 0.05 * clampf(_lean.length() / 4.0, 0.15, 1.0)
 	_cape_a = lerpf(_cape_a, -blow - 0.1, 1.0 - exp(-dt * 9.0))
 	_cape_b = lerpf(_cape_b, _cape_a, 1.0 - exp(-dt * 6.0))
-	_cape.rotation.x = minf(_cape_a - _body.rotation.x * 0.7, -0.08)
-	_cape_low.rotation.x = clampf((_cape_b - _cape_a) * 1.6 + sin(_clock * 9.0 - 1.2) * 0.07 * clampf(_lean.length() / 4.0, 0.0, 1.0), -0.9, 0.9)
-
 	_move_parts(dt)
 
 
@@ -615,14 +652,6 @@ func _move_parts(dt: float) -> void:
 				n.rotation.z = side * (0.1 + flying * (0.9 + 0.7 * sin(_clock * 42.0)))
 			"wing":
 				n.rotation.y = -side * (0.35 + 0.1 * sin(_clock * 2.2) + going * 0.25 + flying * 0.55 * sin(_clock * 24.0))
-			"skirt": # as wide as the step, and tilted with it
-				var ahead := maxf(_leg_r.rotation.x + _bones[_leg_r].upper.rotation.x, _leg_l.rotation.x + _bones[_leg_l].upper.rotation.x)
-				var behind := minf(_leg_r.rotation.x, _leg_l.rotation.x)
-				n.rotation.x = clampf((ahead + behind) * 0.4, -0.7, 0.7) - _body.rotation.x
-				n.scale.z = 1.0 + clampf(ahead - behind, 0.0, 1.8) * 0.75
-			"apron":
-				var thigh := maxf(_leg_r.rotation.x + _bones[_leg_r].upper.rotation.x, _leg_l.rotation.x + _bones[_leg_l].upper.rotation.x)
-				n.rotation.x = clampf(thigh, -0.1, 1.5) - _body.rotation.x
 			"wag": # happier the faster you go
 				n.rotation.z = sin(_clock * (7.0 + 9.0 * going)) * (0.35 + 0.3 * going)
 			"tilt": # now and then she tilts her head
@@ -773,6 +802,8 @@ func _set_pose(state: int, t: float, heavy: bool, speed: float, grounded: bool, 
 	if _flash > 0.0:
 		_flash -= dt * 6.0
 		_skin.set_shader_parameter("flash", Color(_flash_col, maxf(_flash, 0.0) * 0.7))
+		for c: Cloth in _cloths:
+			c.flash(Color(_flash_col, maxf(_flash, 0.0) * 0.7))
 		if _flash <= 0.0:
 			_cover()
 	var skate := smoothstep(0.4, 1.8, speed) * (1.0 - _crouch) if on_ice and grounded else 0.0
