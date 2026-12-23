@@ -40,6 +40,8 @@ extends Node
 ##   whirl          weapons on a chain: tap, whirl, let go (dir=... for pictures)
 ##   crown [part=rules|show] [dir=]  steal the crown (pictures need a window)
 ##   crownhost, crownjoin   the same over the network, one each in two games on this computer
+##   climb level=1 [seed=0] [first=1] [n=4]  an ordinary fight: somebody waits up on a platform or behind walls. How long until a computer fighter gets there?
+##   stroll n=3 level=1 [fights=2] [seed=0]  somebody takes the crown and only walks round the edge, over the walkways: do they get caught?
 ##   reign n=4 level=1 [teams] [fights=3]  computer fighters steal the crown: how long, how often it changes heads
 ##   padplay        playing with a controller
 ##   feed           who defeated whom, and being the last of your team
@@ -5084,3 +5086,134 @@ func _reign() -> void:
 		heads.append(m.crown.moves)
 		_check(m.over, "it ends after %.0f s: %d times on another head, lying around %.0f s, %d fell, points %s" % [t, m.crown.moves, free, falls, pts])
 	print("  note  n=%d level %s%s: seconds %s, heads %s" % [n, _args.get("level", "1"), " teams" if _args.has("teams") else "", times, heads])
+
+
+func _stroll() -> void:
+	var n := int(_args.get("n", "3"))
+	var kept := []
+	var won := 0
+	for i in int(_args.get("fights", "2")):
+		Game.leave()
+		await _steps(2)
+		Game.start_local()
+		Game._req_add("test1", Gear.PRESETS[0])
+		for k in n:
+			Game.add_bot_of(int(_args.get("level", "1")))
+		Game.set_royal(true)
+		Game.begin()
+		Game._req_loadout(Game.my_slots()[0].id, Gear.PRESETS[0], true)
+		await _steps(3)
+		var m: Match = Game.match_node
+		var c := m.crown
+		var me: Fighter = m.fighters.values()[0]
+		for v in m.views:
+			v.dev = ""
+		var way := [] # up each ramp, along the walkway, down at the end, and on to the next wall
+		var up := [] # which walls have a walkway
+		for q in 4:
+			var t := Transform3D(Basis(Vector3.UP, -q * PI / 2.0), Vector3.ZERO)
+			var high := m.arena.decks.any(func(d): return d.node.global_position.distance_to(t * Vector3(2, 2.4, 18.5)) < 6.0)
+			up.append(high)
+			way.append_array([t * Vector3(17, 0, 18.5), t * Vector3(9, 0, 18.5), t * Vector3(-9, 0, 18.5), t * Vector3(-14, 0, 18.3), t * Vector3(-17, 0, 17)] if high else [t * Vector3(15, 0, 17.5), t * Vector3(0, 0, 17.5), t * Vector3(-15, 0, 17.5)])
+		m.clock = Match.COUNTDOWN
+		await _steps(2)
+		var at := 1 + randi() % 2 # on a walkway with a head start, the others where they begin
+		var wall := up.find(true)
+		for q in wall:
+			at += 5 if up[q] else 3
+		_put(me, way[at] + Vector3.UP * 2.6, 0)
+		await _steps(20)
+		Game.event.rpc("crown_on", [me.id])
+		var t := 0.0
+		var stuck := 0.0
+		var turn := 0.0
+		var before := Vector3.ZERO
+		while not m.over and c.wearer == me:
+			await _steps(1)
+			t += 1.0 / 60.0
+			var to: Vector3 = (way[at] - me.global_position).slide(Vector3.UP)
+			if to.length() < 0.9:
+				at = (at + 1) % way.size()
+			stuck = stuck + 1.0 / 60.0 if me.global_position.distance_to(before) < 0.02 else 0.0
+			before = me.global_position
+			if _args.has("trace") and int(t * 60.0) % 60 == 0:
+				print("  trace ", roundi(t * 10.0) / 10.0, " ", me.global_position.snapped(Vector3.ONE * 0.1), " to ", at, " bots ", m.bots.map(func(b): return "%s s%d b%d %s" % [b._f.global_position.snapped(Vector3.ONE * 0.1), b._f.state, b._f.stamina, b._climbs]))
+			turn -= 1.0 / 60.0
+			if stuck > 0.3:
+				stuck = 0.0
+				turn = 0.5
+				_press(me, Dev.JUMP)
+			me.in_yaw = atan2(-to.x, -to.z)
+			_press(me, -1, Vector2(0, -1) if turn <= 0.0 else Vector2(1, -0.6).normalized())
+		kept.append(roundi(t))
+		print("  note  %d s; speed %.1f, the others %s" % [t, me.st.speed, m.bots.map(func(b): return "%.1f%s" % [b._f.st.speed, " bow" if b._f.st.ranged > 0.0 else ""])])
+		won += int(m.over)
+	print("  note  seconds until it was off: %s" % [kept])
+	print("  note  n=%d level %s: the walker won %d of %d" % [n, _args.get("level", "1"), won, kept.size()])
+	_check(won * 4 <= kept.size(), "walking round the edge with the crown does not win the round")
+
+
+func _climb() -> void:
+	var times := []
+	var never := 0
+	var first := int(_args.get("first", "1"))
+	for number in range(first, first + int(_args.get("n", "4"))):
+		Game.leave()
+		await _steps(2)
+		Game.fixed_seed = number if not _args.has("seed") else int(_args.seed)
+		Game.start_local()
+		Game._req_add("test1", Gear.PRESETS[0])
+		Game.add_bot_of(int(_args.get("level", "1")))
+		if _args.has("big"):
+			Game.set_big(true)
+		Game.begin()
+		Game._req_loadout(Game.my_slots()[0].id, Gear.PRESETS[0].merged({"ranged": 0}, true), true)
+		Game.slots[1].loadout = Game.slots[1].loadout.merged({"ranged": 0}, true)
+		await _steps(3)
+		var m: Match = Game.match_node
+		m.clock = 10.0
+		var me: Fighter = m.fighters.values()[0]
+		var bot: Fighter = m.fighters.values()[1]
+		for v in m.views:
+			v.dev = ""
+		var places := []
+		for d in m.arena.decks:
+			var at: Vector3 = d.node.global_position + Vector3.UP * 0.3
+			if places.all(func(p): return p.distance_to(at) > 7.0):
+				places.append(at)
+		places.append(Vector3(0, 0.05, 0))
+		for at: Vector3 in places.slice(0, 5):
+			_put(me, at, 0)
+			_put(bot, m.arena.spawns.reduce(func(a, b): return a if a.distance_to(at) > b.distance_to(at) else b), 0)
+			var t := 0.0
+			while t < 25.0:
+				await _steps(1)
+				t += 1.0 / 60.0
+				me.global_position = at
+				me.hp = 100.0
+				bot.hp = maxf(bot.hp, 60.0)
+				var to := bot.global_position - at
+				if absf(to.y) < 0.9 and Vector2(to.x, to.z).length() < 2.4 and bot._ray(bot.center(), me.center(), Fighter.WORLD).is_empty():
+					break
+			times.append(roundi(t))
+			never += int(t >= 25.0)
+			if t >= 25.0:
+				var b: Bot = m.bots[0]
+				print("  note  arena %d: not to %s, stands at %s, way %s leg %d %s" % [number, at.snapped(Vector3.ONE * 0.1), bot.global_position.snapped(Vector3.ONE * 0.1), b._way.slice(b._leg, b._leg + 3), b._leg, b._climbs])
+				print("  why   ", {"state": bot.state, "breath": roundi(bot.stamina), "move": bot.in_move, "detour": b._detour, "hop": b._hop, "known": b._known.get(me.id), "ready": m.paths.ready})
+		var clock := Time.get_ticks_usec()
+		for k in 20:
+			m.paths.way(m.arena.spawns[k % 4], places[k % places.size()])
+		var search := (Time.get_ticks_usec() - clock) / 20000.0
+		var fresh := Paths.new(m.arena)
+		var worst := 0.0
+		var steps := 0
+		while not fresh.ready:
+			clock = Time.get_ticks_usec()
+			fresh.update(1.0 / 60.0)
+			worst = maxf(worst, (Time.get_ticks_usec() - clock) / 1000.0)
+			steps += 1
+		print("  note  map: %d places, drawn in %d steps of at most %.1f ms; finding a way takes %.1f ms" % [m.paths.size(), steps, worst, search])
+	times.sort()
+	print("  note  level %s: %d of %d places never reached; seconds %s" % [_args.get("level", "1"), never, times.size(), times])
+	_check(never <= maxi(1, times.size() / 8), "computer fighters get to somebody up on a platform (%d of %d)" % [times.size() - never, times.size()])

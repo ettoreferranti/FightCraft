@@ -306,6 +306,7 @@ play uses the same path.
 | `game.gd` | Session, players, networking |
 | `match.gd` | One round: rules, hits, arrows, effects |
 | `fighter.gd`, `rig.gd` | Movement and combat; model and animation |
+| `paths.gd` | The map computer fighters find their way with: walking, climbing, jumping down |
 | `crown.gd` | Steal the crown: points, losing it, coming back |
 | `boss.gd`, `dragon.gd`, `dragon_body.gd` | The giant Santa; the dragon and its looks |
 | `twists.gd` | Silly rules for a single round |
