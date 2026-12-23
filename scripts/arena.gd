@@ -132,6 +132,8 @@ func _generate() -> void:
 	if big: # four more, between the others
 		var lean := _rng.randi_range(-4, 4)
 		var more := Vector3(16 + lean, 0.1, 16 - lean)
+		if spawns.any(func(p): return p.distance_to(more) < 13.0 or p.distance_to(Vector3(-more.z, 0.1, more.x)) < 13.0): # too close: halfway
+			more = (side.rotated(Vector3.UP, PI / 4.0) * 0.9).snapped(Vector3.ONE * 0.5)
 		spawns.append_array([-more, more, Vector3(-more.z, 0.1, more.x), Vector3(more.z, 0.1, -more.x)])
 	for i in spawns.size():
 		spawns[i].y = 0.1

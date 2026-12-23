@@ -38,6 +38,9 @@ extends Node
 ##   hazards dir=.. pictures of all of those (needs a window)
 ##   heft           heavy swings are hard to stop, chains tangle
 ##   whirl          weapons on a chain: tap, whirl, let go (dir=... for pictures)
+##   crown [part=rules|show] [dir=]  steal the crown (pictures need a window)
+##   crownhost, crownjoin   the same over the network, one each in two games on this computer
+##   reign n=4 level=1 [teams] [fights=3]  computer fighters steal the crown: how long, how often it changes heads
 ##   padplay        playing with a controller
 ##   feed           who defeated whom, and being the last of your team
 ##   balance        bots duel: heavy and chain weapons (which=0..5) against fast ones
@@ -4859,3 +4862,225 @@ func _menus() -> void:
 		img.resize(106, 106)
 		sheet.blend_rect(img, Rect2i(0, 0, 106, 106), Vector2i(i % 16, i / 16) * 110)
 	sheet.save_png(String(_args.dir).path_join("icons.png"))
+
+
+func _crown() -> void:
+	Game.fixed_seed = 7
+	Game.fixed_look = "sun"
+	Game.fixed_twist = "never"
+	Game.start_local()
+	Game._req_add("test1", Gear.PRESETS[0])
+	Game._req_add("test2", Gear.PRESETS[0])
+	Game._req_add("test3", Gear.PRESETS[0])
+	Game.set_boss_fight()
+	Game.set_royal(true)
+	_check(Game.royal and not Game.boss_fight, "the crown or a boss, not both")
+	Game.set_teams(true)
+	_check(Game.royal and Game.teams, "but also in teams")
+	if _args.has("dir"):
+		await _wait(2.0)
+		await _shot("crown_lobby")
+	Game.set_teams(false)
+	Game.begin()
+	for s in Game.my_slots():
+		Game._req_loadout(s.id, s.loadout, true)
+	await _steps(3)
+	var m: Match = Game.match_node
+	var c := m.crown
+	for v in m.views:
+		v.dev = ""
+		v._intro = 0.0
+	if _args.has("dir"):
+		await _shot("crown_intro")
+	m.clock = Match.COUNTDOWN
+	await _steps(40)
+	var fs: Array = m.fighters.values()
+	var a: Fighter = fs[0]
+	var b: Fighter = fs[1]
+	var o: Fighter = fs[2]
+	_check(c.wearer == null and c.spot.length() < 9.0 and c.spot.y < 0.3, "it lies in the middle, %.1f m from the centre" % c.spot.length())
+	if _args.has("dir"):
+		_put(a, c.spot + Vector3(0, 0.05, 3.0), 0)
+		m.views[0].yaw = 0.0
+		await _wait(0.6)
+		await _shot("crown_lies")
+	_put(a, c.spot + Vector3.UP * 0.05, 0)
+	await _steps(3)
+	_check(c.wearer == a and a.crowned, "walk over it to wear it")
+	await _steps(125)
+	_check(int(c.points[a.id]) == 2, "a point for each second (%.1f)" % c.points[a.id])
+	_press(a, -1, Vector2(0, -1), 1 << Dev.SPRINT)
+	await _steps(5)
+	_check(not a.sprinting, "whoever wears it cannot sprint")
+	_press(a, -1)
+	var spot := Vector3(-19, 0.05, 4)
+	_put(a, spot, 0)
+	_put(b, spot + Vector3(0, 0, 1.2), 0)
+	await _steps(5)
+	if _args.has("dir"):
+		m.views[1].yaw = 0.0
+		await _wait(0.6)
+		await _shot("crown_worn")
+	_press(b, Dev.LIGHT)
+	await _steps(30)
+	_check(a.hp < a.max_hp and c.wearer == a, "a light blow leaves it on (%.0f left)" % a.hp)
+	_put(a, spot, 0)
+	_put(b, spot + Vector3(0, 0, 1.2), 0)
+	await _steps(30)
+	_press(b, Dev.SHOVE)
+	var t := 0
+	while c.wearer and t < 40:
+		await _steps(1)
+		t += 1
+	_check(c.wearer == null and not a.crowned, "a shove knocks it off")
+	_check(c.spot.distance_to(a.global_position) > 1.0 and c.spot.y < 1.0 and m.arena.zone_at(c.spot, ["fire", "spikes"]).is_empty(), "it lands a few metres away (%.1f)" % c.spot.distance_to(a.global_position))
+	await _steps(40)
+	_put(b, c.spot + Vector3.UP * 0.05, 0)
+	await _steps(3)
+	_check(c.wearer == b, "now the other one has it")
+	b.die()
+	await _steps(5)
+	_check(c.wearer == null and not m.over, "falling loses it, and the round goes on")
+	if _args.has("dir"):
+		await _wait(1.0)
+		await _shot("crown_down")
+	b.state_t = maxf(b.state_t, Crown.BACK - 0.5)
+	await _steps(36)
+	_check(b.state != Fighter.DEAD and b.hp == b.max_hp and b.global_position.distance_to(a.global_position) > 8.0, "back again, away from the others")
+	_check(b.take_hit(20.0, a.global_position, 1.0) == "miss", "and safe at first")
+	await _steps(100)
+	_check(b.take_hit(5.0, a.global_position, 1.0) == "hit", "but not for long")
+	for at in [Vector3(-20.5, 0.05, -14), Vector3(20.5, 0.05, 12)]: # in a corner it stays inside
+		_put(o, c.spot + Vector3.UP * 0.05, 0)
+		await _steps(80)
+		_put(o, at, 0)
+		await _steps(70)
+		if c.wearer == o:
+			c._fall_off(at.normalized())
+		_check(c.wearer == null and absf(c.spot.x) < m.arena.half and absf(c.spot.z) < m.arena.half, "it stays inside the arena")
+		await _steps(80)
+	_put(b, c.spot + Vector3.UP * 0.05, 0)
+	await _steps(3)
+	_put(a, Vector3(-16, 0.05, 1), 0)
+	_put(o, Vector3(-16, 0.05, -4), 0)
+	c.points[b.id] = c.goal - 1.0
+	c.worn[b.id] = 29.0
+	a.die()
+	await _steps(70)
+	_check(m.over and c.winner == b.id, "%d points win, also with somebody down" % c.goal)
+	_check(o.take_hit(20.0, b.global_position, 1.0) == "miss", "then nobody gets hurt any more")
+	if _args.has("dir"):
+		await _shot("crown_won")
+	var ids := [a.id, b.id]
+	while Game.phase == "fight":
+		await get_tree().physics_frame
+	_check(Game.slot(ids[1]).wins == 1 and Game.slot(ids[0]).wins == 0, "and that is one win: " + Game.info)
+	_check("crown" in Game.slot(ids[1]).why, "glory: " + Game.slot(ids[1]).why)
+
+
+func _crownhost() -> void:
+	_check(Game.start_host() == "", "hosting")
+	Game.add_player("host_dev")
+	while Game.slots.size() < 2:
+		await get_tree().process_frame
+	await _wait(0.5)
+	Game.set_royal(true)
+	Game.begin()
+	Game.send_loadout(Game.my_slots()[0].id, Gear.PRESETS[0], true)
+	while Game.phase != "fight":
+		await get_tree().process_frame
+	var m: Match = Game.match_node
+	var me: Fighter = m.fighters.values()[0]
+	var other: Fighter = m.fighters.values()[1]
+	await _wait(4.2)
+	_put(other, m.crown.spot + Vector3.UP * 0.05, 0)
+	await _wait(2.5)
+	_check(m.crown.wearer == other, "the other one took it")
+	other.die()
+	await _wait(5.5)
+	_check(other.state != Fighter.DEAD, "and is back after falling")
+	_put(me, m.crown.spot + Vector3.UP * 0.05, 0)
+	await _wait(1.0)
+	m.crown.points[me.id] = m.crown.goal - 6.0
+	while Game.phase == "fight":
+		await get_tree().process_frame
+	_check(Game.slots[0].wins == 1 and Game.slots[1].wins == 0, "the host won")
+	await _wait(1.0)
+
+
+func _crownjoin() -> void:
+	await _wait(1.0)
+	Game.join("127.0.0.1")
+	while Game.phase != "lobby":
+		await get_tree().process_frame
+	Game.add_player("join_dev")
+	while Game.phase != "craft":
+		await get_tree().process_frame
+	_check(Game.royal, "the other computer knows it is about the crown")
+	Game.send_loadout(Game.my_slots()[0].id, Gear.PRESETS[1], true)
+	while Game.phase != "fight":
+		await get_tree().process_frame
+	var m: Match = Game.match_node
+	var v: PlayerView = m.views[0]
+	var me: Fighter = v.fighter
+	var c := m.crown
+	var seen := {}
+	while Game.phase == "fight":
+		if is_instance_valid(c):
+			if c.visible and not c.wearer and c._look.get_parent() == c:
+				seen.lies = true
+			if c.wearer == me and c._look.get_parent() == me.rig._head and c.points.get(me.id, 0.0) >= 1.0:
+				seen.mine = true
+			if c.wearer and c.wearer != me:
+				seen.theirs = true
+			if me.state == Fighter.DEAD:
+				seen.fell = true
+			elif seen.has("fell") and me.hp > 50.0 and v._pos.distance_to(me.global_position) < 1.5:
+				seen.back = true
+			if c.points.values().any(func(p): return p >= c.goal):
+				seen.won = true
+		await get_tree().process_frame
+	_check(["lies", "mine", "theirs", "fell", "back", "won"].all(func(k): return seen.has(k)), "it sees the crown lying, worn, lost, itself coming back, and the points %s" % [seen.keys()])
+	_check(Game.phase == "craft" and Game.slots[0].wins == 1, "and the result")
+
+
+func _reign() -> void:
+	var n := int(_args.get("n", "4"))
+	var times := []
+	var heads := []
+	for i in int(_args.get("fights", "3")):
+		Game.leave()
+		await _steps(2)
+		Game.fixed_seed = -1
+		Game.fixed_look = _args.get("weather", "")
+		Game.fixed_twist = _args.get("twist", "never")
+		Game.start_local()
+		for k in n:
+			Game.add_bot_of(int(_args.get("level", "1")))
+		if _args.has("big"):
+			Game.set_big(true)
+		Game.set_teams(_args.has("teams"))
+		Game.set_royal(true)
+		Game.begin()
+		if Game.phase == "craft":
+			Game._check_all_ready()
+		await _steps(3)
+		var m: Match = Game.match_node
+		var free := 0.0
+		var falls := 0
+		var was := {}
+		var t := 0.0
+		while not m.over and t < 200.0:
+			await _steps(1)
+			t += 1.0 / 60.0
+			free += 1.0 / 60.0 if not m.crown.wearer else 0.0
+			for f in m.fighters.values():
+				var dead: bool = f.state == Fighter.DEAD
+				falls += int(dead and not was.get(f.id, false))
+				was[f.id] = dead
+		var pts: Array = m.crown.points.values().map(func(p): return int(p))
+		pts.sort()
+		times.append(roundi(t))
+		heads.append(m.crown.moves)
+		_check(m.over, "it ends after %.0f s: %d times on another head, lying around %.0f s, %d fell, points %s" % [t, m.crown.moves, free, falls, pts])
+	print("  note  n=%d level %s%s: seconds %s, heads %s" % [n, _args.get("level", "1"), " teams" if _args.has("teams") else "", times, heads])

@@ -42,6 +42,7 @@ var _wheel_at := -9.0
 static var _tag_font: Font
 var _alone := false # the only one left of a team
 var _alone_t := 0.0
+var crowned_t := 0.0 # how long it still says that you wear the crown
 var _tags := {} # fighter id -> how visible the name is
 
 
@@ -79,6 +80,15 @@ func look_from(in_bush: bool, bush: int) -> void:
 
 func _ready() -> void:
 	_cam.make_current()
+
+
+## Fallen, but back in the fight somewhere else.
+func come_back(at: Vector3, facing: float) -> void:
+	subject = fighter
+	_pos = at
+	yaw = facing
+	pitch = 0.0
+	_lock = null
 
 
 func message(text: String, time: float) -> void:
@@ -230,7 +240,7 @@ func _spectate(pressed: int) -> void:
 	var mates := alive.filter(func(f): return f.is_friend(fighter))
 	if mates: # your own team first
 		alive = mates
-	if game_match.over or alive.is_empty() or subject.state == Fighter.DEAD and subject.state_t < 1.8:
+	if game_match.crown or game_match.over or alive.is_empty() or subject.state == Fighter.DEAD and subject.state_t < 1.8:
 		return
 	if subject.state == Fighter.DEAD:
 		subject = alive[0]
@@ -292,7 +302,7 @@ func _process(dt: float) -> void:
 func _watch_team(dt: float) -> void:
 	_alone_t -= dt
 	var mates: Array = game_match.fighters.values().filter(func(f): return f != fighter and f.is_friend(fighter))
-	var alone := mates.size() > 0 and fighter.state != Fighter.DEAD and not game_match.over \
+	var alone := mates.size() > 0 and not game_match.crown and fighter.state != Fighter.DEAD and not game_match.over \
 		and mates.all(func(f): return f.state == Fighter.DEAD)
 	if alone and not _alone:
 		_alone_t = 4.0
@@ -378,11 +388,15 @@ func _draw_dragon(d: Dragon, s: Vector2, w: float) -> void:
 		_bar(Rect2(s.x * 0.5 - w * 0.3, 42, w * 0.6, 8), d.wings, Color("8fd0ff"))
 	if d.prey == subject.id and subject == fighter:
 		_text(Vector2(s.x * 0.5, s.y * 0.68), "Press any buttons, fast, to break free!", int(minf(30, s.x * 0.036)), Color("ffe08a"))
-	var at := d.center()
+	_pointer(d.center(), s, Color(1.0, 0.35, 0.2, 0.85))
+
+
+## An arrow at the edge of the picture towards something out of sight. False if it is in sight.
+func _pointer(at: Vector3, s: Vector2, col: Color) -> bool:
 	var behind := _cam.is_position_behind(at)
 	var p := _cam.unproject_position(at)
 	if not behind and Rect2(Vector2.ZERO, s).grow(-20).has_point(p):
-		return
+		return false
 	var way := (p - s * 0.5) * (-1.0 if behind else 1.0)
 	if way.length() < 1.0:
 		way = Vector2.UP
@@ -390,7 +404,29 @@ func _draw_dragon(d: Dragon, s: Vector2, w: float) -> void:
 	var k := minf((s.x * 0.5 - 46.0) / maxf(absf(way.x), 0.001), (s.y * 0.5 - 90.0) / maxf(absf(way.y), 0.001))
 	var tip := s * 0.5 + way * k
 	var wide := way.orthogonal()
-	_hud.draw_colored_polygon([tip + way * 18.0, tip - way * 12.0 + wide * 15.0, tip - way * 12.0 - wide * 15.0], Color(1.0, 0.35, 0.2, 0.85))
+	_hud.draw_colored_polygon([tip + way * 18.0, tip - way * 12.0 + wide * 15.0, tip - way * 12.0 - wide * 15.0], col)
+	return true
+
+
+## Points of each side towards the goal, and where the crown is.
+func _draw_crown(s: Vector2) -> void:
+	var c := game_match.crown
+	crowned_t -= get_process_delta_time()
+	if c.wearer == fighter and crowned_t > 0.0 and not game_match.over:
+		_text(Vector2(s.x * 0.5, s.y * 0.66), "The crown is yours: keep away from the others!", int(minf(30, s.x * 0.036)), Color(1.0, 0.81, 0.25, clampf(crowned_t * 2.0, 0.0, 1.0)))
+	if c.wearer != subject and (c.wearer or c.visible):
+		var gold := Color("ffcf3f")
+		var at := c.shown_at()
+		if not _pointer(at, s, gold):
+			_crown_sign(_cam.unproject_position(at), 1.0, gold)
+	if fighter.state == Fighter.DEAD and not game_match.over:
+		_text(Vector2(s.x * 0.5, s.y * 0.62), "Back in %d" % maxi(1, ceili(Crown.BACK - fighter.state_t)), int(minf(40, s.x * 0.05)), Color.WHITE)
+
+
+func _crown_sign(at: Vector2, k: float, col: Color) -> void:
+	for d in [[Vector2(1.5, 1.5), Color(0, 0, 0, 0.7)], [Vector2.ZERO, col]]:
+		var o: Vector2 = at + d[0]
+		_hud.draw_colored_polygon([o + Vector2(-10, 0) * k, o + Vector2(-12, -13) * k, o + Vector2(-5, -6) * k, o + Vector2(0, -16) * k, o + Vector2(5, -6) * k, o + Vector2(12, -13) * k, o + Vector2(10, 0) * k], d[1])
 
 
 ## The boss's health across the top, and who needs help.
@@ -496,11 +532,20 @@ func _draw_hud() -> void:
 		if slot.is_empty() or slot.has("foe"):
 			continue
 		var c: Color = Game.color_of(slot)
+		var crown := game_match.crown
+		if crown: # one line for each side: its points instead of everybody's health
+			if Game.teams and slot.team == shown_team:
+				continue
+			var has: float = crown.points.get(Crown.side(slot), 0.0)
+			_bar(Rect2(x - 220, y - 6, 130, 12), has / crown.goal, c.lightened(0.15))
+			_text(Vector2(x - 244, y + 6), str(int(has)), 17, Color.WHITE)
+			if crown.wearer and Crown.side(crown.wearer.info) == Crown.side(slot):
+				_crown_sign(Vector2(x - 274, y + 7), 0.8, Color("ffcf3f"))
 		for i in (0 if Game.teams and slot.team == shown_team else Game.WINS_NEEDED): # wins once per team
 			var at := Vector2(x - i * 22 - 8, y)
 			_hud.draw_circle(at, 8, Color(0, 0, 0, 0.6))
 			_hud.draw_circle(at, 6, c if i < slot.wins else Color(1, 1, 1, 0.15))
-		if f != subject:
+		if f != subject and not crown:
 			_bar(Rect2(x - 220, y - 5, 130, 9), f.hp / f.max_hp, c)
 		shown_team = slot.team
 		y += 26
@@ -510,6 +555,8 @@ func _draw_hud() -> void:
 			int(minf(30, s.x * 0.038)), Color(1.0, 0.88, 0.54, clampf(_alone_t, 0.0, 1.0)))
 	if Game.boss_fight:
 		_draw_boss(s)
+	if game_match.crown:
+		_draw_crown(s)
 	if Game.teams or Game.boss_fight: # an arrow over everybody on your side, also behind walls
 		for f: Fighter in all:
 			var over := f.shown_position() + Vector3.UP * 2.25
@@ -560,6 +607,10 @@ func _draw_hud() -> void:
 	elif Game.boss_fight and game_match.clock < Match.COUNTDOWN + 1.5:
 		_text(Vector2(s.x * 0.5, s.y * 0.2), "THE %s!" % String(Game.BOSSES[Game.boss_kind()][0]).to_upper(), int(minf(70, s.x * 0.08)), Color("ff6a5a"))
 		_text(Vector2(s.x * 0.5, s.y * 0.2 + minf(38, s.x * 0.044)), Game.BOSSES[Game.boss_kind()][1], int(minf(22, s.x * 0.027)), Color.WHITE)
+	if game_match.crown and game_match.clock < Match.COUNTDOWN + 1.5:
+		var under := s.y * 0.6
+		_text(Vector2(s.x * 0.5, under), "STEAL THE CROWN!", int(minf(60, s.x * 0.07)), Color("ffcf3f"))
+		_text(Vector2(s.x * 0.5, under + minf(36, s.x * 0.042)), "Wear it for %d seconds. A shove or a hard blow makes it fall!" % game_match.crown.goal, int(minf(22, s.x * 0.027)), Color.WHITE)
 	if n > 0:
 		_text(Vector2(s.x * 0.5, s.y * 0.42), str(n), 110, Color("ffe08a"))
 	elif _msg_t > 0.0:
