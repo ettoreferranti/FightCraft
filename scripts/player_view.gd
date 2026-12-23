@@ -34,6 +34,7 @@ var _wheel := false # turned since the last step
 var _wheel_at := -9.0
 
 
+static var _tag_font: Font
 var _tags := {} # fighter id -> how visible the name is
 
 
@@ -285,9 +286,24 @@ func _draw_names(s: Vector2) -> void:
 		var at := _cam.unproject_position(over)
 		if not Rect2(Vector2.ZERO, s).has_point(at):
 			continue
-		var col := Game.color_of(f.info).lightened(0.4)
-		col.a = _tags[f.id]
-		_text(at - Vector2(0, 19 if friend else 8), Game.slot_name(f.info), roundi(clampf(190.0 / far, 17.0, 27.0)), col)
+		_tag(at - Vector2(0, 14 if friend else 6), Game.slot_name(f.info), roundi(clampf(150.0 / far, 17.0, 22.0)), Game.color_of(f.info).lightened(0.45), _tags[f.id])
+
+
+## Small, narrow and clean, with a soft shadow instead of an outline, like in Counter-Strike.
+func _tag(at: Vector2, text: String, size_px: int, col: Color, seen: float) -> void:
+	if not _tag_font:
+		var plain := SystemFont.new() # the first of these that the computer has
+		plain.font_names = ["DIN Alternate", "Avenir Next Condensed", "Bahnschrift", "Roboto Condensed", "Arial Narrow", "sans-serif"]
+		plain.font_weight = 700
+		var spaced := FontVariation.new()
+		spaced.base_font = plain
+		spaced.spacing_glyph = 1
+		_tag_font = spaced
+	at.x -= _tag_font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size_px).x * 0.5
+	at = at.round() # sharp letters
+	for by in [[Vector2(0, 1), 0.35], [Vector2(1, 1), 0.7], [Vector2(2, 2), 0.25]]:
+		_hud.draw_string(_tag_font, at + by[0], text, HORIZONTAL_ALIGNMENT_LEFT, -1, size_px, Color(0, 0, 0, by[1] * seen))
+	_hud.draw_string(_tag_font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size_px, Color(col, seen))
 
 
 func _draw_hud() -> void:
@@ -329,8 +345,8 @@ func _draw_hud() -> void:
 			var at := _cam.unproject_position(over)
 			if not Rect2(Vector2.ZERO, s).has_point(at):
 				continue
-			_hud.draw_colored_polygon([at + Vector2(-11, -14), at + Vector2(11, -14), at], Color(0, 0, 0, 0.7))
-			_hud.draw_colored_polygon([at + Vector2(-7, -12), at + Vector2(7, -12), at + Vector2(0, -3)], Game.color_of(f.info).lightened(0.25))
+			_hud.draw_colored_polygon([at + Vector2(-6, -9), at + Vector2(8, -9), at + Vector2(1, -1)], Color(0, 0, 0, 0.55))
+			_hud.draw_colored_polygon([at + Vector2(-7, -10), at + Vector2(7, -10), at + Vector2(0, -2)], Game.color_of(f.info).lightened(0.35))
 	if not subject.side_st.is_empty():
 		var side: String = Gear.part(subject.info.loadout, "ranged").name
 		var key: String = {"kbm": "Mouse wheel", "keys": "J"}.get(dev, "D-pad up")
