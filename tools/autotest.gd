@@ -25,6 +25,7 @@ extends Node
 ##   hide [dir=]    hiding in bushes and surprise attacks (pictures need a window)
 ##   seek [level=]  how long computer fighters look for somebody hidden
 ##   lurk n=2       how often legendary ones hide in real fights
+##   cloth [dir=]   capes and tabards while running, dodging and lying down; what they cost
 ##   ambush         legendary computer fighters lie in wait; rustling leaves
 ##   names [dir=]   typing a name in the lobby, and names over the fighters (pictures need a window)
 ##   boss [dir=]    the giant Santa (pictures need a window)
@@ -1686,7 +1687,11 @@ func _dressup() -> void:
 	we.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	we.environment.ambient_light_color = Color("b9c4dd")
 	vp.add_child(we)
-	var sheets := {"hats": [], "heads": [], "bodies": [], "backs": [], "random": [], "lucy": []}
+	var sheets := {"hats": [], "heads": [], "bodies": [], "backs": [], "random": [], "lucy": [], "shoes": [], "capes": []}
+	for i in 26:
+		sheets.shoes.append({"hat": 1, "back": 1, "outfit": 3, "shoes": i % 13, "color": 0 if i < 13 else 1 + i % 8, "armor": 1})
+	for i in 14:
+		sheets.capes.append({"hat": 1, "back": 0 if i % 2 else 7, "outfit": i % 7, "shoes": i % 13, "build": i % 4, "body": i % 3, "color": i % 9})
 	for i in 7:
 		sheets.lucy.append({"hat": 19, "back": 7, "armor": 1})
 	for i in Wardrobe.OPTIONS.hat.size():
@@ -1704,8 +1709,11 @@ func _dressup() -> void:
 	for name in sheets:
 		var rigs := []
 		var close: bool = name in ["hats", "heads"]
-		var cols := 10 if close or name == "random" else 7
+		var feet: bool = name == "shoes"
+		var cols := 13 if feet else 10 if close or name == "random" else 7
 		var cell := Vector2(1.0, 1.35) if close else (Vector2(1.55, 2.4) if cols == 7 else Vector2(1.4, 2.6))
+		if feet:
+			cell = Vector2(0.56, 0.95)
 		for i in sheets[name].size():
 			var r := Rig.new()
 			vp.add_child(r)
@@ -1716,15 +1724,22 @@ func _dressup() -> void:
 			r.setup(l, Game.COLORS[i % Game.COLORS.size()])
 			r.position = Vector3(-(i % cols) * cell.x, -(i / cols) * cell.y, 0)
 			var turn: float = 3.6 if name == "backs" else (i * 0.9 if name == "lucy" else 0.4)
+			if feet:
+				turn = 0.9 if i < 13 else 0.35
+			if name == "capes":
+				turn = 2.6 + i * 0.35
 			r.rotation.y = turn
 			for k in 30:
 				var at := r.position
-				r.pose(Fighter.IDLE, 0, false, 0, true, 0, 0.02)
+				if name == "capes": # caught in the middle of a run
+					r.position += Vector3(0, 0, -5.0 * 0.02 * k).rotated(Vector3.UP, turn)
+				r.pose(Fighter.IDLE, 0, false, 5.0 if name == "capes" else 0.0, true, 0, 0.02)
 				r.position = at
 				r.rotation.y = turn
+			r._body.visible = not feet
 			rigs.append(r)
 		var rows := ceili(sheets[name].size() / float(cols))
-		cam.position = Vector3(-(cols - 1) * cell.x * 0.5, (1.65 if close else 1.05) - (rows - 1) * cell.y * 0.5, -6)
+		cam.position = Vector3(-(cols - 1) * cell.x * 0.5, (0.24 if feet else 1.65 if close else 1.05) - (rows - 1) * cell.y * 0.5, -6)
 		cam.rotation_degrees.y = 180
 		vp.size = Vector2i(1900, int(1900.0 * rows * cell.y / (cols * cell.x)))
 		cam.size = rows * cell.y
@@ -1744,9 +1759,16 @@ func _dressup() -> void:
 		p._row = 1
 		p.loadout.look = Wardrobe.random()
 		p._refresh()
-	get_tree().root.find_children("*", "CraftPanel", true, false)[0]._open(0)
+	var first: CraftPanel = get_tree().root.find_children("*", "CraftPanel", true, false)[0]
+	first._open(0)
 	await _wait(1.0)
 	await _shot("workbench")
+	first._open(1)
+	first.loadout.look.shoes = 10
+	first._row = first._shown().find_custom(func(r): return r.key == "shoes")
+	first._refresh()
+	await _wait(3.0)
+	await _shot("workbench_shoes")
 
 
 func _glory() -> void:
@@ -2118,6 +2140,105 @@ func _lurk() -> void:
 	Game.bot_level = 1
 	print("  note  %d fights of %d: hid %d times, jumped out %d times, seconds %s" % [times.size(), n, hides, pounces, times])
 	_check(hides > 0, "they do hide")
+
+
+func _cloth() -> void:
+	var looks := [{"back": 0, "outfit": 0, "shoes": 0}, {"back": 7, "outfit": 2, "shoes": 7}]
+	var gear := []
+	for l in looks:
+		gear.append(Gear.PRESETS[0].merged({"offhand": 0, "ranged": 0, "armor": 1, "look": Wardrobe.DEFAULT.merged(l.merged({"hat": 1}), true)}, true))
+	var fs := await _round(gear[0], gear[1], "sun")
+	var m: Match = Game.match_node
+	_put(fs[0], Vector3(13.4, 0.05, 6), 0)
+	_put(fs[1], Vector3(15.4, 0.05, 6), 0)
+	await _wait(1.3)
+	var rig: Rig = fs[0].rig
+	var cape: Cloth = rig._cloths[-1]
+	var hem := func() -> Vector3: return cape._shape[6]
+	_check(hem.call().y < -0.3 and hem.call().z < 0.4, "standing still, the cape hangs down %s" % hem.call())
+	_check(rig._cloths.size() == 3 and fs[1].rig._cloths.size() == 2, "cape, front and back; cape and robe")
+	var film := func(name: String) -> void:
+		if not _args.has("dir"):
+			return
+		for i in 2: # from behind and from the side
+			var w: PlayerView = m.views[i]
+			w.set_process(false)
+			var mid: Vector3 = (fs[0].global_position + fs[1].global_position) * 0.5 + Vector3.UP * 0.9
+			if name == "cloth_step": # the robe alone
+				mid = fs[1].global_position + Vector3.UP * 0.9
+			w._cam.look_at_from_position(mid + (Vector3(0.8, 0.5, 3.4) if i == 0 else Vector3(-2.6, 0.5, -2.6)), mid)
+		await _shot(name)
+	await film.call("cloth_still")
+	for f in fs:
+		_press(f, -1, Vector2(0, -1))
+	# legs must not stick through the long robe
+	var robe: Cloth = fs[1].rig._cloths[0]
+	var bare := func() -> float:
+		var r: Rig = fs[1].rig
+		var inv := r._body.global_transform.affine_inverse()
+		var out := 0.0
+		for leg in [r._leg_l, r._leg_r]:
+			var knee: Vector3 = inv * r._bones[leg].lower.global_position
+			for c in 4:
+				var line := robe._shape.slice(c * 7, c * 7 + 7)
+				for i in 6:
+					if knee.y <= line[i].y and knee.y > line[i + 1].y:
+						var on: Vector3 = line[i].lerp(line[i + 1], (line[i].y - knee.y) / (line[i].y - line[i + 1].y))
+						out = maxf(out, (knee - on).dot(robe._out(c)) + 0.06)
+		return out
+	var through := 0.0
+	var high := -9.0
+	var turning := 0.0
+	var trail := -9.0
+	var most := 0.0
+	var worst := 0.0
+	for i in 45:
+		await _steps(1)
+		await get_tree().process_frame
+		most = maxf(most, hem.call().z)
+		through = maxf(through, bare.call())
+		for c: Cloth in rig._cloths + fs[1].rig._cloths:
+			for line in c._at.size():
+				for k in 6:
+					worst = maxf(worst, absf(c._at[line][k].distance_to(c._at[line][k + 1]) * 6.0 / c._length - 1.0))
+	_check(most > 0.35, "running, it flies out behind (%.2f m)" % most)
+	_check(worst < 0.35, "and hardly stretches (%.0f%%)" % (worst * 100.0))
+	await film.call("cloth_run")
+	for way in [Vector2(1, 0), Vector2(-1, 0), Vector2(0, 1), Vector2.ZERO]:
+		_press(fs[1], -1, way)
+		for i in 60:
+			await _steps(1)
+			await get_tree().process_frame
+			if i < 30:
+				turning = maxf(turning, bare.call())
+			else:
+				through = maxf(through, bare.call())
+			for f in fs: # both capes, both edges
+				var q: Cloth = f.rig._cloths[-1]
+				for k in 14:
+					high = maxf(high, q._shape[k].y - q._pins[0].y)
+			if i >= 30 and way != Vector2.ZERO:
+				trail = maxf(trail, fs[1].rig._cloths[-1]._shape[6].y)
+	_check(high < 0.12, "the capes stay below the shoulders (%.2f m)" % high)
+	_check(trail < 0.3, "and hang down behind a runner (%.2f m)" % trail)
+	_check(through < 0.03, "knees stay inside the long robe, whichever way you go (%.2f m)" % through)
+	_check(turning < 0.08, "or hardly show in a quick turn (%.2f m)" % turning)
+	await film.call("cloth_step")
+	for f in fs:
+		_press(f, -1, Vector2.ZERO)
+	await _wait(0.6)
+	fs[0].rig.flash(Color.WHITE)
+	fs[0].hp = 15.0
+	await _wait(0.5)
+	await film.call("cloth_blood")
+	# what it costs: eight fighters' worth, over and over
+	var legs := [[Vector3(-0.13, 0, 0), Vector3(-0.13, -0.4, -0.1), Vector3(-0.13, -0.8, 0)], [Vector3(0.13, 0, 0), Vector3(0.13, -0.4, 0.1), Vector3(0.13, -0.8, 0.2)]]
+	var from := Time.get_ticks_usec()
+	for i in 100:
+		for f in 8:
+			for c: Cloth in rig._cloths:
+				c.step(0.016, legs, -9.0)
+	print("  note  cloth of eight fighters: %.2f ms per picture" % ((Time.get_ticks_usec() - from) / 100000.0))
 
 
 func _name_field(at: int) -> LineEdit:

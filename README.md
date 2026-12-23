@@ -131,7 +131,7 @@ At the workbench, up and down pick what to change, left and right what it become
 
 **Your fighter** is the workbench's second tab: press Q (arrow keys player: L,
 controller: LB or RB) or click it. Pick a skin tone,
-body, build, hair, face, beard, clothes, second colour, something for the back (wings, turtle
+body, build, hair, face, beard, clothes, second colour, 13 kinds of shoes (from steel boots to bunny slippers), something for the back (wings, turtle
 shell, wind-up key) and one of 18 silly hats (one of them is Lucy the toy poodle, who also has her own cloak under *On the back*), or let "Surprise me" decide. It only changes
 looks, never the fight, and is remembered. Computer fighters dress themselves.
 
