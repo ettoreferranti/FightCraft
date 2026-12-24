@@ -65,8 +65,8 @@ on the same network are listed by themselves; otherwise type the address shown o
 host's screen. Up to 8 fighters (4 in the small arena), and split-screen players can join too.
 All computers need the same version of the game.
 
-To give the game to somebody else with a Mac, run `tools/mac.sh` and send them `build/mac/FightCraft.zip`. They need nothing
-else. The first time, macOS blocks it: *System Settings > Privacy & Security > Open Anyway*.
+To give the game to somebody else with a Mac, run `tools/mac.sh` and send them `build/mac/FightCraft.zip`, or
+`FightCraft-Intel.zip` for an Intel Mac (macOS 11 or newer). They need nothing else. The first time, macOS blocks it: *System Settings > Privacy & Security > Open Anyway*.
 
 The game uses UDP port 24545 (and 24546 and 24549 to find games).
 
