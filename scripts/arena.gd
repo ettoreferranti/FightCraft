@@ -716,6 +716,9 @@ func _environment() -> void:
 		env.ambient_light_color = Color("7483c4")
 		env.glow_enabled = true
 		env.glow_intensity = 0.5
+	if RenderingServer.get_current_rendering_method() == "gl_compatibility": # old Macs: the same light comes out much brighter
+		sun.light_energy *= 0.6
+		env.ambient_light_energy *= 0.7
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
